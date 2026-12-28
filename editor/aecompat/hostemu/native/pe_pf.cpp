@@ -971,7 +971,7 @@ namespace {
 // PF_InData offsets
 constexpr int kInUtils = 176, kInEffectRef = 184, kInQuality = 192,
               kInVersion = 196, kInApplId = 204, kInNumParams = 208,
-              kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
+              kInCurrentTime = 224, kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
               kInTimeScale = 240, kInWidth = 252, kInHeight = 256,
               kInExtent = 260, kInDownX = 276, kInDownY = 284, kInPar = 292,
               kInGlobal = 304, kInSequence = 312, kInFrame = 320,
@@ -1340,8 +1340,17 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
         p.slider_max = f32bits((uint32_t)rt.cpu.read_raw_int(u + 60, 4));
         p.has_value = true;
     } else if (t == "SLIDER" || t == "FIXED") {
-        p.value = s32(rt.cpu.read_raw_int(u + 0, 4));
-        p.dephault = s32(rt.cpu.read_raw_int(u + 64, 4));
+        // PF_SliderDef/PF_FixedSliderDef: value, phase, value_desc[32],
+        // valid_min/max, slider_min/max, dephault (patch 0042 fixes
+        // the dephault offset 64 -> 56 and reads the ranges).
+        // FIXED values are PF_Fixed 16.16; expose real numbers.
+        const double unit = t == "FIXED" ? 65536.0 : 1.0;
+        p.value = s32(rt.cpu.read_raw_int(u + 0, 4)) / unit;
+        p.valid_min = s32(rt.cpu.read_raw_int(u + 40, 4)) / unit;
+        p.valid_max = s32(rt.cpu.read_raw_int(u + 44, 4)) / unit;
+        p.slider_min = s32(rt.cpu.read_raw_int(u + 48, 4)) / unit;
+        p.slider_max = s32(rt.cpu.read_raw_int(u + 52, 4)) / unit;
+        p.dephault = s32(rt.cpu.read_raw_int(u + 56, 4)) / unit;
         p.has_value = true;
     } else if (t == "CHECKBOX") {
         p.value = rt.cpu.read_raw_int(u + 0, 1) ? 1 : 0;
@@ -1357,6 +1366,28 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
     } else if (t == "ANGLE") {
         p.value = s32(rt.cpu.read_raw_int(u + 0, 4)) / 65536.0;
         p.dephault = s32(rt.cpu.read_raw_int(u + 4, 4)) / 65536.0;
+        p.valid_min = s32(rt.cpu.read_raw_int(u + 8, 4)) / 65536.0;
+        p.valid_max = s32(rt.cpu.read_raw_int(u + 12, 4)) / 65536.0;
+        p.has_value = true;
+    } else if (t == "COLOR") {
+        // PF_ColorDef: PF_Pixel value, PF_Pixel dephault (a,r,g,b u8).
+        auto px = [&](int off, double* out) {
+            for (int i = 0; i < 4; i++)
+                out[i] = rt.cpu.read_raw_int(u + off + i, 1);
+        };
+        double v[4], d[4];
+        px(0, v);
+        px(4, d);
+        p.value = v[0]; p.value2 = v[1]; p.value3 = v[2]; p.value4 = v[3];
+        p.dephault = d[0]; p.dephault2 = d[1];
+        p.dephault3 = d[2]; p.dephault4 = d[3];
+        p.has_value = true;
+    } else if (t == "POINT") {
+        // PF_PointDef: PF_Fixed value_x/y, dephault_x/y (16.16).
+        p.value = s32(rt.cpu.read_raw_int(u + 0, 4)) / 65536.0;
+        p.value2 = s32(rt.cpu.read_raw_int(u + 4, 4)) / 65536.0;
+        p.dephault = s32(rt.cpu.read_raw_int(u + 8, 4)) / 65536.0;
+        p.dephault2 = s32(rt.cpu.read_raw_int(u + 12, 4)) / 65536.0;
         p.has_value = true;
     }
     return p;
@@ -1381,8 +1412,13 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
         rt.cpu.write_raw_int(u + 56, bits32((float)p.slider_min), 4);
         rt.cpu.write_raw_int(u + 60, bits32((float)p.slider_max), 4);
     } else if (t == "SLIDER" || t == "FIXED") {
-        rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)v, 4);
-        rt.cpu.write_raw_int(u + 64, (uint32_t)(int32_t)p.dephault, 4);
+        const double unit = t == "FIXED" ? 65536.0 : 1.0;
+        rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)std::llround(v * unit), 4);
+        rt.cpu.write_raw_int(u + 40, (uint32_t)(int32_t)std::llround(p.valid_min * unit), 4);
+        rt.cpu.write_raw_int(u + 44, (uint32_t)(int32_t)std::llround(p.valid_max * unit), 4);
+        rt.cpu.write_raw_int(u + 48, (uint32_t)(int32_t)std::llround(p.slider_min * unit), 4);
+        rt.cpu.write_raw_int(u + 52, (uint32_t)(int32_t)std::llround(p.slider_max * unit), 4);
+        rt.cpu.write_raw_int(u + 56, (uint32_t)(int32_t)std::llround(p.dephault * unit), 4);
     } else if (t == "CHECKBOX") {
         rt.cpu.write_raw_int(u + 0, v ? 1 : 0, 1);
         rt.cpu.write_raw_int(u + 1, p.dephault ? 1 : 0, 1);
@@ -1392,6 +1428,29 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
         rt.cpu.write_raw_int(u + 16, (uint32_t)p.num_choices, 4);
     } else if (t == "ANGLE") {
         rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
+        rt.cpu.write_raw_int(u + 4, (uint32_t)(int32_t)(p.dephault * 65536), 4);
+        rt.cpu.write_raw_int(u + 8, (uint32_t)(int32_t)(p.valid_min * 65536), 4);
+        rt.cpu.write_raw_int(u + 12, (uint32_t)(int32_t)(p.valid_max * 65536), 4);
+    } else if (t == "COLOR") {
+        const double vals[4] = {p.has_value ? p.value : p.dephault,
+                                p.has_value ? p.value2 : p.dephault2,
+                                p.has_value ? p.value3 : p.dephault3,
+                                p.has_value ? p.value4 : p.dephault4};
+        const double defs[4] = {p.dephault, p.dephault2, p.dephault3,
+                                p.dephault4};
+        for (int i = 0; i < 4; i++) {
+            rt.cpu.write_raw_int(u + i,
+                (uint32_t)std::clamp(std::lround(vals[i]), 0L, 255L), 1);
+            rt.cpu.write_raw_int(u + 4 + i,
+                (uint32_t)std::clamp(std::lround(defs[i]), 0L, 255L), 1);
+        }
+    } else if (t == "POINT") {
+        rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
+        rt.cpu.write_raw_int(u + 4,
+            (uint32_t)(int32_t)((p.has_value ? p.value2 : p.dephault2) * 65536), 4);
+        rt.cpu.write_raw_int(u + 8, (uint32_t)(int32_t)(p.dephault * 65536), 4);
+        rt.cpu.write_raw_int(u + 12,
+            (uint32_t)(int32_t)(p.dephault2 * 65536), 4);
     }
 }
 void NativeAeHost::write_layer_def(uint64_t addr, uint64_t data, int w, int h,
@@ -1422,6 +1481,8 @@ void NativeAeHost::refresh_in_data() {
     rt.cpu.write_raw_int(in_addr_ + kInVersion + 2, 28, 2);
     w32(kInApplId, 0x46585443);
     w32(kInNumParams, (uint32_t)params.size());
+    w32(kInCurrentTime,
+        (uint32_t)(int32_t)std::llround(time_seconds * 30.0));
     w32(kInTimeStep, 1);
     w32(kInTotalTime, 300);
     w32(kInLocalStep, 1);
@@ -1510,6 +1571,27 @@ void NativeAeHost::set_param(const std::string& name, double value) {
             return;
         }
     throw std::runtime_error("no param " + name);
+}
+void NativeAeHost::set_param_at(int index, const double v[4]) {
+    if (index <= 0 || index >= (int)params.size()) return;
+    GuestParam& p = params[index];
+    std::string t = p.type_name();
+    if (t == "COLOR") {
+        // Host colour components are a,r,g,b in 0..1; guest is u8.
+        p.value = std::clamp(v[0], 0.0, 1.0) * 255.0;
+        p.value2 = std::clamp(v[1], 0.0, 1.0) * 255.0;
+        p.value3 = std::clamp(v[2], 0.0, 1.0) * 255.0;
+        p.value4 = std::clamp(v[3], 0.0, 1.0) * 255.0;
+    } else if (t == "POINT") {
+        p.value = v[0];
+        p.value2 = v[1];
+    } else if (t == "POPUP") {
+        // Host choice properties are 0-based; PF popup is 1-based.
+        p.value = std::llround(v[0]) + 1;
+    } else {
+        p.value = v[0];
+    }
+    p.has_value = true;
 }
 std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
                                         int w, int h) {

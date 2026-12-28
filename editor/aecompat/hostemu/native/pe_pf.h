@@ -88,6 +88,11 @@ struct GuestParam {
     std::string name;
     int param_type = 9, param_id = 0, flags = 0, ui_flags = 0;
     double value = 0, dephault = 0;
+    // Extra components (patch 0042): POINT x/y in value/value2,
+    // COLOR a,r,g,b (0..255) in value..value4. Defaults mirror in
+    // dephault2..4 so the host UI can seed from the guest default.
+    double value2 = 0, value3 = 0, value4 = 0;
+    double dephault2 = 0, dephault3 = 0, dephault4 = 0;
     bool has_value = false;
     std::string names;        // popup choices
     int num_choices = 0;
@@ -119,6 +124,14 @@ class NativeAeHost {
     PfOut global_setup();
     const std::vector<GuestParam>& params_setup();
     void set_param(const std::string& name, double value);
+    // Set parameter `index` (0 = input layer, ignored) from host
+    // components: scalar in v[0], POINT in v[0..1], COLOR a,r,g,b
+    // in v[0..3] as 0..1. Index-based so duplicate guest names and
+    // animated host properties map unambiguously (patch 0042).
+    void set_param_at(int index, const double v[4]);
+    // Layer-local frame time for PF_InData.current_time (patch
+    // 0042); time_scale stays 30, so current_time = seconds * 30.
+    double time_seconds = 0;
     // float ARGB pixels in/out (width*height*4 floats)
     std::vector<float> render(const std::vector<float>& pixels, int w, int h);
     void shutdown();

@@ -7,7 +7,12 @@
 // writable+executable pages.  See README-native.md.
 #include <jni.h>
 #include "ae_hostemu/pe_pf.h"
+#include "ae_native_effect.h"
 #include <cstdio>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
 
 namespace {
 std::vector<uint8_t> bytes_of(JNIEnv* env, jbyteArray arr) {
@@ -48,6 +53,58 @@ Session* open_session(const std::vector<uint8_t>& data) {
 }
 }  // namespace
 
+// ---- Scene-resident effect sessions (patch 0042) ----
+// Kotlin registers each imported plug-in once under its effect id;
+// the renderer installed into amengine's registry (ae_native_effect.h)
+// then runs the guest from chain() on every frame the layer renders.
+// Sessions persist across frames so GLOBAL/sequence data and the
+// interpreter state behave like a resident AE effect; a per-session
+// mutex serialises renders (the guest is single-threaded state).
+namespace {
+struct RegisteredEffect {
+    std::unique_ptr<Session> session;
+    std::mutex lock;
+    bool sequence_started = false;
+};
+std::mutex gRegistryLock;
+std::map<std::string, std::shared_ptr<RegisteredEffect>> gRegistry;
+
+bool render_registered(const std::string& effectId, int width, int height,
+                       float* argb,
+                       const std::vector<am::AeNativeParamValue>& params,
+                       double timeSeconds) {
+    std::shared_ptr<RegisteredEffect> entry;
+    {
+        std::lock_guard<std::mutex> lock(gRegistryLock);
+        auto it = gRegistry.find(effectId);
+        if (it == gRegistry.end()) return false;
+        entry = it->second;
+    }
+    std::lock_guard<std::mutex> lock(entry->lock);
+    try {
+        auto* host = entry->session->host;
+        if (!entry->sequence_started) {
+            host->send("SEQUENCE_SETUP");
+            entry->sequence_started = true;
+        }
+        host->time_seconds = timeSeconds;
+        for (const auto& p : params) host->set_param_at(p.index, p.v.data());
+        std::vector<float> in(argb, argb + (size_t)width * height * 4);
+        std::vector<float> out = host->render(in, width, height);
+        if (out.size() != in.size()) return false;
+        std::memcpy(argb, out.data(), out.size() * sizeof(float));
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+bool known_registered(const std::string& effectId) {
+    std::lock_guard<std::mutex> lock(gRegistryLock);
+    return gRegistry.count(effectId) != 0;
+}
+}  // namespace
+
 extern "C" {
 
 // Probe: load + ABOUT/GLOBAL_SETUP/PARAMS_SETUP, return JSON report.
@@ -66,12 +123,26 @@ Java_app_absentmotion_aecompat_AeNativePlugin_nativeProbe(
                           ",\"params\":[";
         for (size_t i = 0; i < params.size(); ++i) {
             if (i) out += ",";
-            char buf[64];
-            snprintf(buf, sizeof(buf), "%g", params[i].value);
-            out += "{\"name\":\"" + json_escape(params[i].name) +
-                   "\",\"type\":\"" + params[i].type_name() +
+            // Patch 0042: full parameter schema so the host can
+            // build a real parameter UI (defaults, ranges, popup
+            // choices, colour/point components) for the scene
+            // effect stack. Additive fields; older readers ignore.
+            const auto& p = params[i];
+            char buf[512];
+            snprintf(buf, sizeof(buf),
+                     "%g,\"default\":%g,\"min\":%g,\"max\":%g,"
+                     "\"sliderMin\":%g,\"sliderMax\":%g,"
+                     "\"value2\":%g,\"value3\":%g,\"value4\":%g,"
+                     "\"default2\":%g,\"default3\":%g,\"default4\":%g,"
+                     "\"paramId\":%d,\"numChoices\":%d",
+                     p.value, p.dephault, p.valid_min, p.valid_max,
+                     p.slider_min, p.slider_max, p.value2, p.value3,
+                     p.value4, p.dephault2, p.dephault3, p.dephault4,
+                     p.param_id, p.num_choices);
+            out += "{\"name\":\"" + json_escape(p.name) +
+                   "\",\"type\":\"" + p.type_name() +
                    "\",\"value\":" + buf + ",\"names\":\"" +
-                   json_escape(params[i].names) + "\"}";
+                   json_escape(p.names) + "\"}";
         }
         out += "],\"missingImports\":[";
         for (size_t i = 0; i < s->rt.missing_imports.size(); ++i) {
@@ -124,6 +195,46 @@ Java_app_absentmotion_aecompat_AeNativePlugin_nativeRender(
     } catch (const std::exception&) {
         return nullptr;
     }
+}
+
+
+// Register (or replace) a plug-in binary under `effectId` and make
+// sure the chain() renderer is installed. Returns false when the
+// binary does not load / has no EffectMain; the previous session
+// for the id is kept in that case.
+JNIEXPORT jboolean JNICALL
+Java_app_absentmotion_aecompat_AeNativePlugin_nativeRegisterEffect(
+    JNIEnv* env, jobject, jstring effectId, jbyteArray plugin) {
+    try {
+        const char* idChars = env->GetStringUTFChars(effectId, nullptr);
+        if (!idChars) return JNI_FALSE;
+        std::string id(idChars);
+        env->ReleaseStringUTFChars(effectId, idChars);
+        auto entry = std::make_shared<RegisteredEffect>();
+        entry->session.reset(open_session(bytes_of(env, plugin)));
+        entry->session->host->about();
+        entry->session->host->global_setup();
+        entry->session->host->params_setup();
+        {
+            std::lock_guard<std::mutex> lock(gRegistryLock);
+            gRegistry[id] = entry;
+        }
+        am::RegisterAeNativeRenderer(render_registered);
+        am::RegisterAeNativeKnown(known_registered);
+        return JNI_TRUE;
+    } catch (const std::exception&) {
+        return JNI_FALSE;
+    }
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_absentmotion_aecompat_AeNativePlugin_nativeEffectRegistered(
+    JNIEnv* env, jobject, jstring effectId) {
+    const char* idChars = env->GetStringUTFChars(effectId, nullptr);
+    if (!idChars) return JNI_FALSE;
+    std::string id(idChars);
+    env->ReleaseStringUTFChars(effectId, idChars);
+    return known_registered(id) ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

@@ -46,6 +46,14 @@ struct Vec256 {
         return w[0] == o.w[0] && w[1] == o.w[1] && w[2] == o.w[2] && w[3] == o.w[3];
     }
 };
+// 512-bit vector register (AVX-512 zmm) as 8x64 lanes, little-endian.
+struct Vec512 {
+    uint64_t w[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    bool operator==(const Vec512& o) const {
+        for (int i = 0; i < 8; ++i) if (w[i] != o.w[i]) return false;
+        return true;
+    }
+};
 
 class X86 {
   public:
@@ -56,6 +64,15 @@ class X86 {
     bool zf = false, sf = false, cf = false, of = false;
     bool pf = false, af = false, df = false;
     Vec256 ymm[16];
+    // AVX-512 state.  Mirrors the Python model: the low 256 bits of
+    // zmm0-15 are kept in sync with ymm[0-15] around every EVEX
+    // instruction (sync_zmm_in before, sync_zmm_out after); legacy/VEX
+    // instructions touch ymm only, so zmm bits 256-511 survive them
+    // exactly as in x86_min.py.  k0-k7 are the opmask registers.
+    Vec512 zmm[32];
+    uint64_t k[8] = {};
+    void sync_zmm_in();   // zmm[i].low256 = ymm[i]   (i < 16)
+    void sync_zmm_out();  // ymm[i] = zmm[i].low256   (i < 16)
     std::vector<double> st;           // x87 stack, st[0] is top (as Python)
     uint16_t fpu_cw = 0x037F, fpu_sw = 0;
     uint32_t mxcsr = 0x1F80;
@@ -151,6 +168,51 @@ class X86 {
     void exec_vex(int first, uint64_t start, uint64_t seg_base, bool addr32);
     bool vex_0f38(int op, const VecCtx& c);
     bool vex_0f3a(int op, const VecCtx& c);
+    // BMI1/BMI2/ADX + FMA + AES-NI/VAES + SHA-NI in 0F38 space and
+    // PCLMULQDQ/aeskeygenassist/sha1rnds4/rorx in 0F3A space; each
+    // returns false when the encoding is not theirs (rm already
+    // decoded by the caller, passed in).
+    bool bmi_0f38(int op, const VecCtx& c, const Rm& rm);
+    bool fma_aes_sha_0f38(int op, const VecCtx& c, const Rm& rm);
+    bool crypto_0f3a(int op, const VecCtx& c, const Rm& rm);
+    // VEX-encoded AVX-512 mask-register ops (kmov/kand/.../kshift)
+    // and AVX2 VSIB gathers; tried before the SSE tables in exec_vex.
+    bool exec_kop(int op, const VecCtx& c);
+    bool exec_gather_vex(int op, const VecCtx& c);
+    bool vex_vnni_bf16(int op, const VecCtx& c);
+    // EVEX / AVX-512 (F/BW/DQ/VL major subset, mirroring x86_min.py).
+    struct EvexCtx {
+        int prefix = 0, pp = 0, w = 0, ll = 0;
+        int width = 128;              // bits: 128/256/512
+        int ridx = 0;                 // dest reg (0-31) or digit|ext
+        bool is_reg = false;
+        uint64_t rmv = 0;             // rm reg index (0-31) or address
+        int src1 = 0;                 // vvvv | V'<<4 (0-31)
+        int mask = 0;                 // aaa opmask index (0 = none)
+        bool zeroing = false, broadcast = false;
+        uint64_t start = 0;
+        int op = 0, map = 0;          // map: 0x0F / 0x38 / 0x3A
+        bool vsib = false;
+        uint64_t vsib_base = 0;
+        int vsib_index = 0, vsib_scale = 1;
+    };
+    void exec_evex(uint64_t start, uint64_t seg_base, bool addr32);
+    bool evex_exec(EvexCtx& c);
+    bool evex_0f(EvexCtx& c);
+    bool evex_fp(EvexCtx& c);
+    bool evex_packed_int(EvexCtx& c);
+    bool evex_38(EvexCtx& c);
+    bool evex_3a(EvexCtx& c);
+    bool evex_pmov(EvexCtx& c);
+    bool evex_gather(EvexCtx& c);
+    bool evex_scatter(EvexCtx& c);
+    Vec512 evex_src2(const EvexCtx& c, int width_bits = -1) const;
+    Vec512 evex_src1(const EvexCtx& c, int width_bits = -1) const;
+    Vec512 evex_dest_old(const EvexCtx& c, int width_bits = -1) const;
+    void evex_set_dest(EvexCtx& c, const Vec512& v, int lane_bits,
+                       int width_bits = -1);
+    void evex_set_dest_k(EvexCtx& c, uint64_t bits);
+    void evex_scalar_dest(EvexCtx& c, uint64_t low_val, bool pd);
     void exec_x87(int op, int rex, bool rex_present, uint64_t seg_base,
                   bool addr32, uint64_t start);
     Vec256 vec_src(const Rm& rm, int bytes) const;  // reg or mem load

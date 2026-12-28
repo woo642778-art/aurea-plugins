@@ -45,8 +45,15 @@ FRAME_SETUP → RENDER → FRAME_SETDOWN을 구동한다.
   PCLMULQDQ/VPCLMULQDQ, SHA-NI, AVX2 gather, k 명령, CPUID 광고를
   실제 지원 범위에 맞춤. 인코딩은 GNU as 오라클, AES/SHA/PCLMUL
   수치는 호스트 CPU 실행 벡터로 검증 (`test_x86_64.py`).
-  미지원(VBMI/VNNI/BF16, scatter, compress/expand, vpconflictd,
-  directed 임베디드 라운딩 등)은 `UnsupportedOpcode`로 측정 가능.
+  VBMI/VBMI2(vpmultishiftqb, vpshufbitqmb, vpopcntb/w, funnel
+  shift imm/변수, compress/expand b/w), VNNI+VNNI-INT8 도트(EVEX+
+  VEX, 포화 변형), BF16(vdpbf16ps, vcvtneps2bf16, vcvtne2ps2bf16),
+  IFMA vpmadd52l/huq, CD vpconflictd/q, scatter, compress/expand
+  ps/pd/d/q(레지스터+메모리), 포화 pmov 다운컨버트까지 확장.
+  인코딩은 clang 통합 어셈블러로 자체 샘플을 조립해 실측했다.
+  미지원(FP16 산술, GFNI, directed 임베디드 라운딩 등)은
+  `UnsupportedOpcode`로 측정 가능. 이 과정에서 pmov 다운컨버트와
+  vcvtps2ph의 피연산자 방향(reg=소스, rm=목적지) 버그를 찾아 고쳤다.
   이 과정에서 RIP-relative + immediate 주소 계산 버그
   (mov/cmp imm 등)를 찾아 고쳤다.
 - SEH/C++ 예외 (`seh.py`): .pdata/.xdata 파싱, unwind code 해석
@@ -58,8 +65,15 @@ FRAME_SETUP → RENDER → FRAME_SETDOWN을 구동한다.
   Trap/메모리 오류의 게스트 예외 변환(div0/AV 등),
   RaiseException/_CxxThrowException/RtlUnwindEx/RtlCaptureContext/
   RtlLookupFunctionEntry/RtlVirtualUnwind 임포트 실구현.
-  미구현: FuncInfo4(__CxxFrameHandler4 — `missing_handlers` 기록),
-  vectored handler, collided unwind는 continue-search로 기록.
+  FuncInfo4(__CxxFrameHandler4 압축 포맷: 헤더 플래그, 가변 길이
+  정수, unwind/try/catch/IP 맵, separated 코드, catch funclet 부모
+  프레임, /EHa catch(...))와 vectored exception/continue handler
+  (등록 순서·first 삽입·제거·context 수정 후 재개, Rtl* 별칭),
+  SetUnhandledExceptionFilter까지 구현. 검증은 자체 손인코딩
+  FuncInfo4 테이블+합성 게스트 코드(`test_seh_fh4_vectored.py`) —
+  실제 MSVC 바이너리 대조는 not-run(서드파티 바이너리 없음).
+  미구현: collided unwind는 continue-search로 기록, BBT 플래그는
+  파싱만 하고 해석하지 않는다.
 - CRT 스타트업: `_initterm`/`_initterm_e`가 함수 포인터 테이블을
   실제로 순회 실행(게스트 _DllMainCRTStartup 구동), 정적 생성자
   (.CRT$XCU) 실행, atexit/_onexit/__dllonexit 등록·역순 실행,
@@ -142,9 +156,10 @@ FRAME_SETDOWN을 구동한다.
   ModRM/SIB 전 형태(RIP-relative+immediate 포함), 정수 코어 전체,
   SSE~SSE4.2, AVX/AVX2 VEX 128/256, EVEX AVX-512 주요 명령
   (zmm/k, 마스크, broadcast, gather), FMA, BMI1/2+ADX, AES-NI/VAES,
-  PCLMUL, SHA-NI, x87 최소+, 문자열 명령, 호스트 트램펄린
-  (register_host, Win64 arg/set_return). 지원 그룹 136종
-  (`SUPPORTED`). 미지원(VBMI/VNNI/BF16/scatter/compress 등)은
+  PCLMUL, SHA-NI, VBMI/VBMI2, VNNI(+INT8), BF16, IFMA, CD,
+  scatter, compress/expand, x87 최소+, 문자열 명령, 호스트
+  트램펄린(register_host, Win64 arg/set_return). 지원 그룹 146종
+  (`SUPPORTED`). 미지원(FP16 산술 등)은
   `UnsupportedOpcode`(바이트+RIP)로 보고된다 — 커버리지 측정 신호.
 - `pe_loader.py` — PE32/PE32+ 파싱, 섹션 매핑 + DIR64/HIGHLOW
   재배치, 임포트/익스포트/재배치 테이블.
@@ -156,8 +171,9 @@ FRAME_SETDOWN을 구동한다.
   스텁 + `missing_imports` 기록 (strict 모드에서는 예외).
   그 목록이 바이너리별 거리 지표다.
 - `seh.py` — .pdata/.xdata 파싱, virtual unwind, SEH/C++ 예외
-  2단계 디스패치, __C_specific_handler/__CxxFrameHandler3 호스트
-  구현. FuncInfo4는 `missing_handlers`에 기록하고 continue-search.
+  2단계 디스패치, __C_specific_handler/__CxxFrameHandler3/
+  __CxxFrameHandler4(FuncInfo4) 호스트 구현, vectored
+  exception/continue handler 레지스트리.
 - `exception_plugin.c` / `exception_plugin.cpp` — SEH/C++ 예외/CRT
   정적 초기화/TLS 자체 샘플. `build_sample_pe.build_exception_sample`
   으로 실제 PE 빌드.
@@ -197,12 +213,12 @@ FRAME_SETDOWN을 구동한다.
 
 - 자체 샘플 기준으로는 CRT 스타트업/정적 초기화/SEH/C++ 예외/TLS
   까지 종단 검증됐지만, 실제 .aex는 더 많은 WinAPI/CRT 임포트와
-  AE suite, FuncInfo4, 정적 CRT 내부 경로를 쓴다. 각각 스텁/기록
+  AE suite, 정적 CRT 내부 경로를 쓴다. 각각 스텁/기록
   으로 측정 가능하게 만들어 뒀지만, 실제 바이너리 없이는 커버리지
   %를 말할 수 없다 — **미측정**.
-- 명령어: AVX-512 주요 명령/FMA/BMI/AES/SHA까지 구현. VBMI/VNNI/
-  BF16/scatter/compress 등 미구현 명령을 쓰는 바이너리는 그
-  지점에서 UnsupportedOpcode로 멈춘다.
+- 명령어: AVX-512 주요 명령/FMA/BMI/AES/SHA/VBMI/VNNI/BF16/
+  scatter/compress까지 구현. FP16 산술 등 미구현 명령을 쓰는
+  바이너리는 그 지점에서 UnsupportedOpcode로 멈춘다.
 - ABI: PF 구조체 레이아웃은 공개 문서 기준 모델이다. 실제
   바이너리가 읽는 필드가 어긋나면 그 지점이 드러나도록 오프셋을
   전부 노출했다.

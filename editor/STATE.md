@@ -442,3 +442,77 @@ per-material PBR 유니폼, 다중 포스필드 UI. 푸시는 사용자 지시
   **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
   빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티
   .aex/.plugin/.zxp 파일. CI 블로커(워크플로 교체는 사용자 몫) 유지.
+
+## 호스트 연결 잔여 슬라이스 D (2026-12-28 밤, 패치 0042)
+
+로컬만, 푸시·워크플로 변경 없음, matchName 대체 없음.
+
+- 씬 이펙트 상시 연결: `.aex` 임포트가 빈 씬+리포트만 만들던 것을
+  실제 이펙트 스택 상주로 교체. 바이너리+probe 리포트를
+  `filesDir/ae-native-plugins/<sha256>.{aex,json}`에 영속 저장
+  (AeNativeEffectStore), 이펙트 id `ae.native.<sha256 앞 24자>`,
+  게스트 PARAMS_SETUP 스키마에서 파라미터 UI 정의 생성(게스트 순서,
+  float/angle/switch/choice/color/point; 미지원 타입은 설명에 명시하고
+  게스트 기본값 적용). EffectCatalog.read가 정의를 합류시키고
+  바이너리를 인터프리터에 등록(재시작 후에도 상주). C++ chain()이
+  ae.native.* 분기에서 체인 입력을 래스터화(프리뷰 긴 변 1280,
+  익스포트 3840 캡)해 게스트를 실행하고 F16 결과로 체인 입력을
+  교체 — 위/아래 이펙트와 정상 합성, 애니메이션 프로퍼티(p<인덱스>)
+  프레임 시간 평가, 입력/파라미터/시간 해시 결과 캐시 48개.
+  미등록 바이너리·게스트 실패는 입력 패스스루(대체 없음).
+  레지스트리 경계 ae_native_effect.h/.cpp(amengine 소유,
+  aehostemu가 렌더러 함수 포인터 등록; Android는 aehostemu→amengine
+  링크, iOS/PC는 단일 라이브러리에 인터프리터 소스 편입 — iOS는
+  기존에 인터프리터가 아예 링크되지 않아 AeNativePlugin external이
+  해소 불가였음). Importer.forApp에 aeNativeRunner 미배선이던 것도
+  연결하고 임포트 씬 레이어 스택에 인스턴스를 얹음.
+- PF 파라미터 충실도: COLOR/POINT 파싱·기록, SLIDER/FIXED 범위와
+  dephault 오프셋(64→56) 수정, FIXED 16.16 실수 노출, ANGLE 범위,
+  POPUP 호스트 0-기반↔게스트 1-기반 변환, 인덱스 기반 set_param_at,
+  PF_InData.current_time(레이어 시간×30). probe JSON에
+  default/min/max/slider/컴포넌트 필드 추가(가산).
+- CEP WebView backing: 다이얼로그를 플랫폼 분리(HelpScreen 패턴).
+  Android WebView 기존 동작 유지, iOS는 실제 WKWebView —
+  cep://panel 커스텀 스킴 핸들러가 패키지 파일을 메모리에서 서빙
+  (공유 cepUrlPolicy 재사용, 진입 문서는 브리지 주입본), 그 외
+  내비게이션 차단, non-persistent 데이터스토어,
+  WKScriptMessageHandler + document-start shim으로
+  window.__cepHost 제공, evalScript는 공유 CepEvalHost 경유.
+  데스크톱은 임베디드 WebView가 없어 명시적 미지원 다이얼로그
+  (기존 빈 화면 대체).
+- 검증(실측): 패치 0001~0042 깨끗한 v5.7.1(로컬 아카이브
+  ~/workspace/absentmotion-editor/upstream HEAD 50f3bc2) 순서 적용
+  42/42. `tools/ae_native_cep_check.py` 신규(verify_all 자동 편입):
+  샘플 PE 2종(GainInvert, Color/Point/Slider/Angle/Fixed) clang+
+  ld.lld 빌드, 인터프리터+레지스트리 C++ 컴파일, JNI 등록→레지스트리
+  렌더 수치 assert 38개 전부 pass. JUnit AeNativeEffectTest 추가.
+- **not-run**: Kotlin 컴파일·JUnit 실행(로컬 JVM 없음), Skia 의존
+  C++ 전체 컴파일(effects.cpp 체인 분기 포함), iOS 빌드/IPA,
+  WKWebView 디바이스 렌더, 실제 서드파티 .aex/.zxp. CI/디바이스 담당.
+- 잔여/한계: 게스트 출력은 F16으로 보존되나 입력은 8비트 래스터,
+  프리뷰 해상도 캡 1280(인터프리터 속도), CUSTOM/ARBITRARY/PATH/
+  POINT_3D/추가 LAYER 파라미터는 호스트 컨트롤 없음(게스트 기본값),
+  스마트 렌더(PF_Cmd_SMART_*)·GPU 렌더 미구현, 데스크톱 CEP 미지원.
+
+## 푸시 + 잔여 슬라이스 A~C 통합 (2026-12-28 밤)
+
+- 푸시 완료: 승인 1회, 75개 파일, main 헤드 `7aebefb7`
+  (패치 0035~0041, aecompat/hostemu/native, residual 등).
+  워크플로 파일 무변경. 이후 슬라이스 A~D 산출물은 로컬 미푸시.
+- A x86: VBMI/VBMI2/VNNI(+INT8)/BF16/IFMA/CD/scatter/compress·
+  expand/포화 pmov 확장(지원 146종), FuncInfo4 핸들러, vectored
+  handler 실구현. 테스트 88개 통과. 잔여 FP16 산술/GFNI/directed
+  rounding(UnsupportedOpcode 측정), 실제 MSVC FH4 바이너리 대조 미실측.
+- B Mach-O ARM64: FP16/BF16, SVE/SME 부분집합(VL/SVL 128 고정),
+  게스트 C++ 예외(unwind_info+LSDA), ObjC 카테고리/프로토콜/weak.
+  테스트 53개 통과. 잔여 gather/scatter·SVE2 crypto·SME2·가상 베이스
+  조정·ObjC 예외.
+- C C++ 네이티브: EVEX/AVX-512/FMA/BMI/AES/SHA/gather·scatter 등
+  Python 명령군 전부 이식, 골든 204케이스 비트 일치, 128×128
+  0.0246초(~145배). 패치 0036 내장 사본 교체. iOS 정적 링크 준비
+  (CMake+0042), iOS 빌드 not-run.
+- 통합 검증(실측): verify_all 빠른 등급 30스위트/507테스트 전부
+  통과, 새 실패 0. 패치 0001~0042 순서 적용 42/42(슬라이스 D 실측).
+- **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
+  빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티
+  .aex/.plugin/.zxp(Flinch 실측은 사용자 승인 대기). CI 블로커 유지.

@@ -73,6 +73,14 @@ int run_case() {
             int i; std::string h; iss >> i >> h;
             auto b = unhex(h);
             std::memcpy(cpu.ymm[i].w, b.data(), std::min<size_t>(b.size(), 32));
+        } else if (cmd == "ZMM") {
+            int i; std::string h; iss >> i >> h;
+            auto b = unhex(h);
+            std::memcpy(cpu.zmm[i].w, b.data(), std::min<size_t>(b.size(), 64));
+            if (i < 16) cpu.sync_zmm_out();
+        } else if (cmd == "K") {
+            int i; std::string v; iss >> i >> v;
+            cpu.k[i] = std::stoull(v, nullptr, 16);
         } else if (cmd == "MEM") {
             std::string a, h; iss >> a >> h;
             uint64_t addr = std::stoull(a, nullptr, 16);
@@ -98,6 +106,7 @@ int run_case() {
         }
     }
     if (!ran) do_run();
+    cpu.sync_zmm_in();  // low 256 of zmm0-15 reflects final ymm state
     printf("{\"name\":\"%s\",\"error\":\"%s\",\"executed\":%llu,\"regs\":[",
            name.c_str(), error.c_str(), (unsigned long long)cpu.executed);
     for (int i = 0; i < 16; ++i)
@@ -116,6 +125,14 @@ int run_case() {
         std::memcpy(&b, &d, 8);
         printf("%s\"%llx\"", i ? "," : "", (unsigned long long)b);
     }
+    printf("],\"zmm\":[");
+    for (int i = 0; i < 32; ++i) {
+        printf("%s\"%s\"", i ? "," : "",
+               hexs((const uint8_t*)cpu.zmm[i].w, 64).c_str());
+    }
+    printf("],\"k\":[");
+    for (int i = 0; i < 8; ++i)
+        printf("%s\"%llx\"", i ? "," : "", (unsigned long long)cpu.k[i]);
     printf("],\"dumps\":[");
     for (size_t i = 0; i < dumps.size(); ++i) {
         std::string h;

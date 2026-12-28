@@ -22,9 +22,13 @@ Scope / honest limits
 * Segment mapping into a flat image plus rebase (slide) application and
   a __stubs/__got binding plan (stub address assignment + classification
   of what a host must implement).
-* NOT done: Objective-C metadata interpretation (__objc_* sections are
-  listed, not decoded), TLS (__thread_vars / LC_THREAD / TLV
-  descriptors are reported, not initialised), code-signature
+* Compact unwind (__TEXT,__unwind_info) parsed into UnwindEntry
+  records (compressed + regular second-level pages, LSDA and
+  personality offsets) for the runtime's guest C++ exception unwinder.
+* NOT done: Objective-C metadata interpretation in the loader
+  (__objc_* sections are listed here and decoded by
+  macho_runtime.py after binds), TLS initialisation in the loader
+  (the runtime initialises TLV descriptors), code-signature
   validation, encrypted segments, dyld shared-cache images, chained
   pointer formats other than 1/2/3/6 (segmented/shared-cache/
   firmware/userland24 are reported as unknown-format pages), lazy
@@ -300,6 +304,37 @@ class ChainedFixups:
     pointer_formats: list = field(default_factory=list)
 
 
+# Compact-unwind encoding bits (mach-o/compact_unwind_encoding.h,
+# arm64): mode in bits27-24, has-LSDA bit30, personality index+1 in
+# bits29-28; frame mode saved-pair bits, frameless stack size in
+# bits23-12 (x16), DWARF mode eh_frame offset in bits23-0.
+UNWIND_ARM64_MODE_MASK = 0x0F000000
+UNWIND_ARM64_MODE_FRAMELESS = 0x02000000
+UNWIND_ARM64_MODE_DWARF = 0x03000000
+UNWIND_ARM64_MODE_FRAME = 0x04000000
+UNWIND_HAS_LSDA = 0x40000000
+
+
+@dataclass
+class UnwindEntry:
+    """One __unwind_info function entry (offsets from __TEXT base)."""
+    function_offset: int
+    encoding: int
+    lsda_offset: int = 0          # __gcc_except_tab offset, 0 = none
+    personality_offset: int = 0   # personality function offset, 0 = none
+
+    @property
+    def mode(self):
+        return self.encoding & UNWIND_ARM64_MODE_MASK
+
+    @property
+    def has_lsda(self):
+        # Frame/frameless modes carry the LSDA bit in the encoding;
+        # DWARF-mode entries reference the LSDA from the FDE
+        # augmentation and the index array still lists it.
+        return self.lsda_offset != 0
+
+
 @dataclass
 class FatSlice:
     cputype: int
@@ -449,6 +484,106 @@ class MachOImage:
     def read_at_vmaddr(self, vmaddr, size):
         off = self.vmaddr_to_offset(vmaddr)
         return self._raw[off:off + size]
+
+    # -- compact unwind (__TEXT,__unwind_info) --------------------------
+    def unwind_entries(self):
+        """Parse __unwind_info into sorted UnwindEntry records.
+
+        Format (dyld compact-unwind): header, common encodings,
+        personality array, first-level index of
+        (functionOffset, secondLevelPageOffset, lsdaIndexArrayOffset),
+        second-level pages (kind 2 regular {functionOffset, encoding}
+        pairs, kind 3 compressed u32 = delta | encodingIndex<<24),
+        and per-index LSDA arrays of (functionOffset, lsdaOffset).
+        Verified against a clang/ld64.lld synthetic C++ dylib.
+        Malformed data raises MachOError rather than guessing.
+        """
+        sec = self.section("__TEXT", "__unwind_info")
+        if sec is None:
+            return []
+        data = self._raw[sec.offset:sec.offset + sec.size]
+        if len(data) < 28:
+            raise MachOError("__unwind_info too small")
+
+        def u32(off):
+            if off < 0 or off + 4 > len(data):
+                raise MachOError(
+                    f"__unwind_info read out of bounds at {off}")
+            return struct.unpack_from("<I", data, off)[0]
+
+        def u16(off):
+            if off < 0 or off + 2 > len(data):
+                raise MachOError(
+                    f"__unwind_info read out of bounds at {off}")
+            return struct.unpack_from("<H", data, off)[0]
+
+        _version = u32(0)
+        common_off, common_count = u32(4), u32(8)
+        pers_off, pers_count = u32(12), u32(16)
+        index_off, index_count = u32(20), u32(24)
+        common = [u32(common_off + 4 * i) for i in range(common_count)]
+        personalities = [u32(pers_off + 4 * i)
+                         for i in range(pers_count)]
+        entries = []
+        for idx in range(index_count):
+            base = index_off + 12 * idx
+            func_off, page_off, lsda_off = u32(base), u32(base + 4), \
+                u32(base + 8)
+            # LSDA array for this index runs until the next index's
+            # array (or the second-level page / section end).
+            if idx + 1 < index_count:
+                lsda_end = u32(index_off + 12 * (idx + 1) + 8)
+            else:
+                lsda_end = page_off or len(data)
+            lsda_map = {}
+            pos = lsda_off
+            while pos + 8 <= lsda_end:
+                lsda_map[u32(pos)] = u32(pos + 4)
+                pos += 8
+            if not page_off:
+                continue
+            kind = u32(page_off)
+            entry_off = u16(page_off + 4)
+            entry_count = u16(page_off + 6)
+            enc_off = u16(page_off + 8)
+            enc_count = u16(page_off + 10)
+            page_encodings = [u32(page_off + enc_off + 4 * i)
+                              for i in range(enc_count)]
+            for i in range(entry_count):
+                if kind == 3:                 # compressed
+                    raw = u32(page_off + entry_off + 4 * i)
+                    func = func_off + (raw & 0xFFFFFF)
+                    enc_index = raw >> 24
+                    if enc_index < len(common):
+                        encoding = common[enc_index]
+                    elif enc_index - len(common) < len(page_encodings):
+                        encoding = page_encodings[enc_index
+                                                  - len(common)]
+                    else:
+                        raise MachOError(
+                            f"unwind encoding index {enc_index} "
+                            "out of range")
+                elif kind == 2:               # regular
+                    func = u32(page_off + entry_off + 8 * i)
+                    encoding = u32(page_off + entry_off + 8 * i + 4)
+                else:
+                    raise MachOError(
+                        f"unknown unwind second-level page kind {kind}")
+                pers_index = (encoding >> 28) & 3
+                personality = personalities[pers_index - 1] \
+                    if 1 <= pers_index <= len(personalities) else 0
+                entries.append(UnwindEntry(
+                    function_offset=func, encoding=encoding,
+                    lsda_offset=lsda_map.get(func, 0),
+                    personality_offset=personality))
+        entries.sort(key=lambda e: e.function_offset)
+        return entries
+
+    def section_bytes(self, segname, sectname):
+        sec = self.section(segname, sectname)
+        if sec is None:
+            return b""
+        return self._raw[sec.offset:sec.offset + sec.size]
 
     def symbol_named(self, name):
         for sym in self.symbols:

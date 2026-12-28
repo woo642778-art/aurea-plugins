@@ -269,9 +269,9 @@ class TestX86Min(unittest.TestCase):
 
     def test_unsupported_opcode_reported(self):
         cpu = X86Min()
-        # vpconflictd (AVX-512CD) is outside the implemented subset
+        # vaddph (AVX512-FP16) is outside the implemented subset
         # and must be reported, not silently mis-executed.
-        cpu.load(bytes([0x62, 0xF2, 0x7D, 0x48, 0xC4, 0xC1, 0xC3]))
+        cpu.load(bytes([0x62, 0xF5, 0x6C, 0x48, 0x58, 0xCB, 0xC3]))
         with self.assertRaises(UnsupportedOpcode):
             cpu.run()
 

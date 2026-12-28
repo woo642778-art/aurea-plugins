@@ -16,11 +16,23 @@ Implements, from the public PE/COFF and x64 unwind specifications:
     ThrowInfo/CatchableTypeArray (incl. base-class adjustment),
     exception-object copy into the catch slot, local unwind destructor
     funclets, catch funclet invocation
+  * __CxxFrameHandler4 FuncInfo4 (compressed format): header flags,
+    variable-length unsigned fields, unwind map (no-handler / dtor-obj
+    / dtor-ptr / frame-funclet entries), try-block map, catch-block
+    map (flags/type/offset/handler/continuation addresses), IP-to-
+    state map incl. separated-code segment lists, catch-funclet
+    parent-frame recovery, /EHa catch(...) for non-C++ codes
+  * vectored exception handlers and vectored continue handlers
+    (Add/RemoveVectoredExceptionHandler, Add/RemoveVectoredContinue-
+    Handler and the Rtl* spellings): registration order, first/last
+    insertion, EXCEPTION_POINTERS argument, continue-execution with a
+    possibly modified context, run once per exception before the
+    frame search (continue handlers after it, at the unhandled point)
 
-Not implemented (recorded, not faked): FuncInfo4 (__CxxFrameHandler4
-compressed format), collided-unwind disposition beyond continue-search,
-vectored exception handlers, guard-page/stack-overflow recovery.
-Guest bytes are only interpreted; no host code is generated.
+Not implemented (recorded, not faked): collided-unwind disposition
+beyond continue-search, guard-page/stack-overflow recovery, BBT
+basic-block-transformation flag interpretation (parsed, not acted
+on).  Guest bytes are only interpreted; no host code is generated.
 """
 from __future__ import annotations
 
@@ -125,6 +137,9 @@ class GuestExceptionSignal(Exception):
         self.segments_done = 0
         self.target = None              # ExecuteHandlerSignal once found
         self.unhandled_reason = None
+        self.vectored_done = False      # vectored handlers ran already
+        self.continue_done = False      # continue handlers ran already
+        self.fault_context = context    # original faulting context
 
 
 class ExecuteHandlerSignal(Exception):
@@ -244,8 +259,12 @@ class ExceptionDispatcher:
     def __init__(self, runtime):
         self.rt = runtime
         self.functions = []             # sorted RuntimeFunction list
-        self.missing_handlers = []      # e.g. __CxxFrameHandler4 / FH4
+        self.missing_handlers = []      # handlers we could not serve
         self.dispatch_log = []
+        # vectored handlers: [(handle, guest_addr)] in call order
+        self.vectored_handlers = []
+        self.continue_handlers = []
+        self._next_vectored_handle = 0x1000
 
     # ------------------------------------------------------------ pdata
     def load_pdata(self, pe, image_base):
@@ -510,6 +529,76 @@ class ExceptionDispatcher:
         struct.pack_into("<I", dc, 0x48, 0)                  # ScopeIndex
         self.rt.mem.write(addr, bytes(dc))
         return addr
+
+    # ------------------------------------------------- vectored handlers
+    def add_vectored_handler(self, first, addr, continue_handler=False):
+        """AddVectoredExceptionHandler(First, Handler) -> handle.
+        First != 0 inserts at the head of the call list."""
+        if not addr:
+            return 0
+        handle = self._next_vectored_handle
+        self._next_vectored_handle += 0x10
+        lst = self.continue_handlers if continue_handler \
+            else self.vectored_handlers
+        if first:
+            lst.insert(0, (handle, addr))
+        else:
+            lst.append((handle, addr))
+        return handle
+
+    def remove_vectored_handler(self, handle, continue_handler=False):
+        lst = self.continue_handlers if continue_handler \
+            else self.vectored_handlers
+        for i, (h, _addr) in enumerate(lst):
+            if h == handle:
+                del lst[i]
+                return 1
+        return 0
+
+    def run_vectored_handlers(self, signal, level,
+                              continue_handler=False):
+        """Call each registered handler with an EXCEPTION_POINTERS*.
+        Returns a ('continue', regs, rip, level) tuple when a handler
+        returns EXCEPTION_CONTINUE_EXECUTION (-1), else None.  Runs
+        at most once per exception signal."""
+        if continue_handler:
+            if signal.continue_done:
+                return None
+            signal.continue_done = True
+            handlers = list(self.continue_handlers)
+        else:
+            if signal.vectored_done:
+                return None
+            signal.vectored_done = True
+            handlers = list(self.vectored_handlers)
+        if not handlers or signal.fault_context is None:
+            return None
+        rt = self.rt
+        ctx = signal.fault_context
+        frame = Frame(index=-1, rip=ctx["rip"], rsp=ctx["rsp"],
+                      regs=dict(ctx["regs"]), establisher=ctx["rsp"],
+                      level=level, xmm=list(ctx.get("xmm") or [0] * 16))
+        for handle, addr in handlers:
+            rec = self._write_exception_record(signal)
+            ctx_addr = self._write_context(frame)
+            pointers = rt.alloc(16, 16)
+            rt.mem.write(pointers, struct.pack("<QQ", rec, ctx_addr))
+            result = rt.call_guest(addr, [pointers]) & 0xFFFFFFFF
+            result = result - (1 << 32) if result >> 31 else result
+            self.dispatch_log.append(
+                (signal.code, addr,
+                 "vectored-continue" if continue_handler
+                 else "vectored", result))
+            if result == -1:            # EXCEPTION_CONTINUE_EXECUTION
+                if signal.flags & EXCEPTION_NONCONTINUABLE:
+                    signal.unhandled_reason = \
+                        "vectored continue-execution on " \
+                        "noncontinuable exception"
+                    return None
+                regs, rip = self._read_context(ctx_addr)
+                return ("continue", regs, rip, level)
+            # EXCEPTION_CONTINUE_SEARCH (0) or anything else: next
+        return None
 
     # ------------------------------------------------------------ dispatch
     def dispatch_search(self, signal):
@@ -933,6 +1022,316 @@ def cxx_frame_handler3(rt, cpu):
                 dict(cpu.reg)
             # target_rip is filled in after the catch funclet runs;
             # use a placeholder the runtime resolves via _cxx_resume_addr
+            raise ExecuteHandlerSignal(
+                frame_index=signal_frame.index if signal_frame else -1,
+                target_rip=0, regs=regs, rsp=establisher, rax=None,
+                pending=pending,
+                level=stack_level(establisher) or
+                (signal_frame.level if signal_frame else -1))
+    cpu.set_return(ExceptionContinueSearch)
+
+
+# ----------------------------------------------------------------------
+# __CxxFrameHandler4 FuncInfo4 (compressed) semantics
+#
+# The UNWIND_INFO handler data is the FuncInfo4 record itself: one
+# header byte, then the fields the header flags select.  Counts,
+# levels and offsets are variable-length unsigned integers tagged by
+# the low bits of the first byte (bit0=0: 1 byte, value>>1; 01: 2
+# bytes; 011: 3; 0111: 4; 01111: 5 for full 32-bit values).  Map
+# fields are RVAs; each map starts with a compressed entry count.
+# IP-to-state entries are (function-relative IP, state+1); unwind-map
+# entry i destroys the object of state i and chains to state i-1;
+# try-block entries are (start, end, catch) levels plus the RVA of a
+# catch-block map whose entries carry a header byte selecting the
+# optional fields.  This is implemented from the public format
+# description and verified against hand-encoded tables (no MSVC
+# binary was available in this environment).
+# ----------------------------------------------------------------------
+FH4_IS_CATCH = 0x01
+FH4_IS_SEPARATED = 0x02
+FH4_BBT = 0x04
+FH4_UNWIND_MAP = 0x08
+FH4_TRYBLOCK_MAP = 0x10
+FH4_EHS = 0x20
+FH4_NO_EXCEPT = 0x40
+
+FH4_UNWIND_NO_HANDLER = 0
+FH4_UNWIND_DTOR_OBJ = 1
+FH4_UNWIND_DTOR_PTR = 2
+FH4_UNWIND_FRAME = 3
+
+
+class _FH4Reader:
+    """Cursor over guest memory for compressed FuncInfo4 fields."""
+
+    def __init__(self, rt, addr):
+        self.rt = rt
+        self.addr = addr
+
+    def byte(self):
+        v = self.rt.mem.read(self.addr, 1)[0]
+        self.addr += 1
+        return v
+
+    def rva(self):
+        v = _read_u32(self.rt.mem, self.addr)
+        self.addr += 4
+        return v
+
+    def uint(self):
+        first = self.byte()
+        if not first & 1:
+            return first >> 1
+        if first & 3 == 1:
+            return (first >> 2) | (self.byte() << 6)
+        if first & 7 == 3:
+            return (first >> 3) | (self.byte() << 5) \
+                | (self.byte() << 13)
+        if first & 15 == 7:
+            return (first >> 4) | (self.byte() << 4) \
+                | (self.byte() << 12) | (self.byte() << 20)
+        # 01111 tag: 5-byte form for full 32-bit values
+        return (first >> 5) | (self.byte() << 3) \
+            | (self.byte() << 11) | (self.byte() << 19) \
+            | (self.byte() << 27)
+
+
+class CxxFuncInfo4:
+    """Parsed FuncInfo4 record (see the format notes above)."""
+
+    def __init__(self, rt, handler_data_addr, func_begin_rva=0):
+        base = rt.load_base
+        r = _FH4Reader(rt, handler_data_addr)
+        self.header = r.byte()
+        self.bbt_flags = r.uint() if self.header & FH4_BBT else 0
+        self.unwind_map = []
+        if self.header & FH4_UNWIND_MAP:
+            mr = _FH4Reader(rt, base + r.rva())
+            for _ in range(mr.uint()):
+                self.unwind_map.append(self._read_unwind_entry(mr))
+        self.try_blocks = []
+        if self.header & FH4_TRYBLOCK_MAP:
+            mr = _FH4Reader(rt, base + r.rva())
+            for _ in range(mr.uint()):
+                start = mr.uint()
+                end = mr.uint()
+                catch_level = mr.uint() - 1
+                handlers = self._read_catch_blocks(
+                    rt, base + mr.rva(), func_begin_rva)
+                self.try_blocks.append({
+                    "try_low": start, "try_high": end,
+                    "catch_level": catch_level, "handlers": handlers})
+        ip_map_rva = r.rva()
+        if self.header & FH4_IS_SEPARATED:
+            ip_map_rva = self._separated_ip_map(rt, base + ip_map_rva,
+                                                func_begin_rva)
+        self.ip_map = []
+        if ip_map_rva:
+            mr = _FH4Reader(rt, base + ip_map_rva)
+            for _ in range(mr.uint()):
+                ip = mr.uint()
+                state = mr.uint() - 1
+                self.ip_map.append((ip, state))
+        # catch funclets: offset of the parent establisher slot
+        self.frame_offset = r.uint() \
+            if self.header & FH4_IS_CATCH else None
+
+    @staticmethod
+    def _read_unwind_entry(mr):
+        packed = mr.uint()
+        kind = packed & 3
+        entry = {"kind": kind, "prev_delta": packed >> 2,
+                 "handler_rva": 0, "object_offset": 0}
+        if kind in (FH4_UNWIND_DTOR_OBJ, FH4_UNWIND_DTOR_PTR,
+                    FH4_UNWIND_FRAME):
+            entry["handler_rva"] = mr.rva()
+        if kind in (FH4_UNWIND_DTOR_OBJ, FH4_UNWIND_DTOR_PTR):
+            entry["object_offset"] = mr.uint()
+        return entry
+
+    @staticmethod
+    def _separated_ip_map(rt, addr, func_begin_rva):
+        """Separated code: list of {function RVA, IP-map RVA} pairs
+        terminated by a zero function RVA."""
+        for i in range(4096):
+            func_rva = _read_u32(rt.mem, addr + i * 8)
+            if not func_rva:
+                return 0
+            if func_rva == func_begin_rva:
+                return _read_u32(rt.mem, addr + i * 8 + 4)
+        return 0
+
+    def _read_catch_blocks(self, rt, addr, func_begin_rva):
+        base = rt.load_base
+        mr = _FH4Reader(rt, addr)
+        handlers = []
+        for _ in range(mr.uint()):
+            header = mr.byte()
+            entry = {"header": header, "adjectives": 0,
+                     "disp_type": 0, "disp_catch_obj": 0,
+                     "disp_handler": 0, "ret_addrs": []}
+            if header & 0x01:                     # adjectives follow
+                entry["adjectives"] = mr.uint()
+            if header & 0x02:                     # type descriptor RVA
+                entry["disp_type"] = mr.rva()
+            if header & 0x04:                     # catch object offset
+                entry["disp_catch_obj"] = mr.uint()
+            entry["disp_handler"] = mr.rva()      # catch funclet RVA
+            cont = (header >> 4) & 3              # continuation addrs
+            for _ in range(cont if cont < 3 else 0):
+                if header & 0x08:                 # separated: plain RVA
+                    entry["ret_addrs"].append(mr.rva())
+                else:                             # func-relative offset
+                    entry["ret_addrs"].append(
+                        func_begin_rva + mr.uint())
+            handlers.append(entry)
+        return handlers
+
+    def state_for_ip(self, ip_offset):
+        state = -1
+        for ip, st in self.ip_map:
+            if ip_offset >= ip:
+                state = st
+            else:
+                break
+        return state
+
+
+def cxx_frame_handler4(rt, cpu):
+    """Host __CxxFrameHandler4(ExceptionRecord, EstablisherFrame,
+    ContextRecord, DispatcherContext)."""
+    rec_addr, establisher, ctx_addr, dc_addr = (cpu.arg(i)
+                                                for i in range(4))
+    mem = rt.mem
+    code, flags = struct.unpack("<II", mem.read(rec_addr, 8))
+    control_pc = struct.unpack("<Q", mem.read(dc_addr, 8))[0]
+    handler_data = struct.unpack("<Q", mem.read(dc_addr + 0x38, 8))[0]
+    base = rt.load_base
+    func_entry_addr = struct.unpack("<Q", mem.read(dc_addr + 0x10, 8))[0]
+    func_begin_rva = _read_u32(mem, func_entry_addr) \
+        if func_entry_addr else 0
+    establisher = effective_establisher(rt, establisher)
+    info = CxxFuncInfo4(rt, handler_data, func_begin_rva)
+    if info.header & FH4_IS_CATCH and info.frame_offset is not None:
+        # nested exception inside a catch funclet: the parent
+        # establisher is stored in the funclet frame
+        try:
+            parent = struct.unpack(
+                "<Q", mem.read(establisher + info.frame_offset, 8))[0]
+            if parent:
+                establisher = parent
+        except Exception:
+            pass
+    state = info.state_for_ip(control_pc - base - func_begin_rva)
+
+    def local_unwind_actions(from_state, to_state):
+        actions = []
+        for st in range(from_state, to_state, -1):
+            if not 0 <= st < len(info.unwind_map):
+                continue
+            entry = info.unwind_map[st]
+            if entry["kind"] == FH4_UNWIND_NO_HANDLER \
+                    or not entry["handler_rva"]:
+                continue
+
+            def make(entry=entry, est=establisher):
+                def run(rt_):
+                    handler = base + entry["handler_rva"]
+                    if entry["kind"] == FH4_UNWIND_FRAME:
+                        call_funclet(rt_, handler, [0, est], est)
+                    elif entry["kind"] == FH4_UNWIND_DTOR_PTR:
+                        obj = struct.unpack("<Q", rt_.mem.read(
+                            est + entry["object_offset"], 8))[0]
+                        if obj:
+                            rt_.call_guest(handler, [obj, est])
+                    else:                 # DTOR_OBJ: this = frame+off
+                        rt_.call_guest(
+                            handler,
+                            [est + entry["object_offset"], est])
+                return run
+            actions.append(make())
+        return actions
+
+    if flags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND):
+        for action in local_unwind_actions(state, -1):
+            action(rt)
+        cpu.set_return(ExceptionContinueSearch)
+        return
+
+    if code != CPP_EXCEPTION_CODE and info.header & FH4_EHS:
+        # /EHs: only C++ exceptions are caught here
+        cpu.set_return(ExceptionContinueSearch)
+        return
+    params = [struct.unpack("<Q", mem.read(rec_addr + 32 + 8 * i, 8))[0]
+              for i in range(4)]
+    obj_addr, throw_info_addr = params[1], params[2]
+    throw_info = _parse_throw_info(rt, throw_info_addr) \
+        if code == CPP_EXCEPTION_CODE and throw_info_addr else None
+
+    for tb in info.try_blocks:
+        if not (tb["try_low"] <= state <= tb["try_high"]):
+            continue
+        for handler in tb["handlers"]:
+            adjectives = handler["adjectives"]
+            is_ellipsis = bool(adjectives & 0x40) or \
+                handler["disp_type"] == 0
+            matched = None
+            if throw_info is not None:
+                if is_ellipsis:
+                    matched = throw_info["catchables"][0] \
+                        if throw_info["catchables"] else None
+                else:
+                    catch_name = _type_name(
+                        rt, base + handler["disp_type"])
+                    for catchable in throw_info["catchables"]:
+                        if catchable["type_name"] == catch_name:
+                            matched = catchable
+                            break
+            elif not is_ellipsis:
+                continue                  # /EHa: only catch(...)
+            if matched is None and not is_ellipsis:
+                continue
+            signal_frame = rt._dispatch_current[1] \
+                if getattr(rt, "_dispatch_current", None) else None
+            pending = local_unwind_actions(state, tb["catch_level"])
+            catch_slot = establisher + handler["disp_catch_obj"]
+            is_reference = bool(adjectives & 0x08)
+
+            def make_catch(matched=matched, handler=handler,
+                           catch_slot=catch_slot, obj_addr=obj_addr,
+                           is_reference=is_reference,
+                           is_ellipsis=is_ellipsis):
+                def run(rt_):
+                    if matched is not None and not is_ellipsis:
+                        adjusted = _adjust_object(rt_, obj_addr, matched)
+                        if is_reference:
+                            rt_.mem.write(catch_slot,
+                                          struct.pack("<Q", adjusted))
+                        elif matched["copy_fn"]:
+                            rt_.call_guest(matched["copy_fn"],
+                                           [catch_slot, adjusted])
+                        elif matched["size"] > 0:
+                            rt_.mem.write(
+                                catch_slot,
+                                rt_.mem.read(adjusted, matched["size"]))
+                    level = signal_frame.level if signal_frame else 0
+                    rt_._cxx_exception_stack.append(
+                        (obj_addr, throw_info_addr, level))
+                    resume = call_funclet(
+                        rt_, base + handler["disp_handler"],
+                        [0, establisher], establisher)
+                    # continuation: the funclet return value wins when
+                    # it is a plausible image address; otherwise the
+                    # recorded continuation address (ret_addrs) is used
+                    if not (base <= resume < base + 0x10000000) \
+                            and handler["ret_addrs"]:
+                        resume = base + handler["ret_addrs"][0]
+                    rt_._cxx_resume_addr = resume
+                return run
+            pending.append(make_catch())
+            regs = dict(signal_frame.regs) if signal_frame else \
+                dict(cpu.reg)
             raise ExecuteHandlerSignal(
                 frame_index=signal_frame.index if signal_frame else -1,
                 target_rip=0, regs=regs, rsp=establisher, rax=None,

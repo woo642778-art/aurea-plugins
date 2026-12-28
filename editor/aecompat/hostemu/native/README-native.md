@@ -6,53 +6,103 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
 
 ## 파일
 
-- `x86_64.h/.cpp` (2,797줄) — x86-64 인터프리터 코어. 희소 페이지
-  메모리(권한 검사), ModRM/SIB 전 형태, 정수 코어 전체, SSE~SSE4.1,
-  AVX VEX 128/256(3-operand, broadcast, perm2f128, maskmov 등),
-  x87 최소+, 문자열 명령, 호스트 트램펄린(Win64 arg/set_return).
-  레거시 SSE 상단 절반 보존, movd/movq(0F 7E/D6) 등 Python 의미론을
-  그대로 따랐다(골든 대조 기준).
-- `pe_pf.h/.cpp` (1,557줄) — PE32+ 로더(섹션 매핑, DIR64/HIGHLOW
-  재배치, 임포트/지연 임포트 IAT 트램펄린, TLS 콜백, 보안 쿠키,
-  DllMain), 게스트 힙, Win64 `call_guest` 중첩 호출, WinAPI/CRT 스텁
-  (malloc/memcpy/문자열/printf 포맷/수학/qsort·bsearch 콜백/
-  setjmp·longjmp/힙·가상메모리/동기화/TLS/인터록/파일·레지스트리
-  실패값), PF ABI 오프셋(`pf_abi.py`와 동일), PF_Cmd 수명주기 +
+- `x86_64.h/.cpp` (222 + 5,664줄) — x86-64 인터프리터 코어. 희소
+  페이지 메모리(권한 검사), ModRM/SIB 전 형태, 정수 코어 전체,
+  SSE~SSE4.1, AVX VEX 128/256, x87 최소+, 문자열 명령, 호스트
+  트램펄린(Win64 arg/set_return). 여기에 Python에만 있던 명령군을
+  전부 이식했다(2026-12-28 슬라이스 C):
+  - FMA(VEX+EVEX 132/213/231, packed+scalar, 단일 반올림 —
+    `std::fma/fmaf` + NaN/inf/정확한 0의 부호는 Python `_fma_lane`
+    규칙 명시), BMI1/BMI2/ADX, AES-NI/VAES(128/256/512),
+    PCLMULQDQ/VPCLMULQDQ, SHA-NI, AVX2 gather(VSIB), F16C.
+  - EVEX/AVX-512F/BW/DQ/VL 주요 부분집합: zmm0–31, k0–7
+    (merging/zeroing 마스킹), embedded broadcast, embedded
+    rounding RN만(directed는 `UnsupportedOpcode`), disp8 스케일
+    표, gather/scatter(마스킹, fault suppression), compress/expand
+    (b/w/d/q + ps/pd, 레지스터/메모리), 포화 pmov down-convert,
+    vpermt2/vpermi2/vpermb/vpternlog 등. zmm/ymm 동기화는 Python
+    모델 그대로다(레거시/VEX는 zmm 256–511비트를 보존,
+    vzeroupper/all은 Python처럼 상위 비트를 지운다).
+  - AVX-512VBMI/VBMI2(vpmultishiftqb, vpshufbitqmb, vpopcntb/w,
+    vpshld/vpshrd imm+variable), VNNI+VNNI-INT8 dot product
+    (EVEX+VEX, 포화 변형), BF16(vdpbf16ps — 정확한 정수 연산으로
+    단일 반올림, vcvtneps2bf16, vcvtne2ps2bf16; EVEX+VEX), IFMA
+    vpmadd52l/huq, CD vpconflictd/q.
+  - CPUID/XGETBV는 Python 스텁과 동일하게 광고한다(구현된 기능
+    기준: leaf1 PCLMUL/FMA/AES/F16C 등, leaf7 BMI/AVX512F·DQ·BW·VL/
+    ADX/SHA/VAES/VPCLMULQDQ, xgetbv=0xE7).
+  - NaN canonicalize: 산술 NaN은 Python-on-x86 음의 indefinite
+    QNaN, sqrt/rsqrt/rcp/FMA/scalef/getexp/getmant는 양의
+    `float("nan")`으로 고정해 ARM64(iOS) FPU의 NaN 부호/페이로드
+    차이와 무관하게 비트가 일치한다.
+- `pe_pf.h/.cpp` — PE32+ 로더(섹션 매핑, DIR64/HIGHLOW 재배치,
+  임포트/지연 임포트 IAT 트램펄린, TLS 콜백, 보안 쿠키, DllMain),
+  게스트 힙, Win64 `call_guest` 중첩 호출, WinAPI/CRT 스텁,
+  PF ABI 오프셋(`pf_abi.py`와 동일), PF_Cmd 수명주기 +
   inter/utils/SPBasicSuite + Handle/Iterate/World/PixelData/ANSI
   suite 서빙. 모르는 임포트/suite는 `missing_imports`/
   `missing_suites`에 기록한다 — 지어내지 않는다.
 - `ae_hostemu_jni.cpp` + `AeNativePlugin.kt` — 호스트 연결부.
   `probe(bytes)`(로드→ABOUT→GLOBAL_SETUP→PARAMS_SETUP JSON 리포트),
-  `render(bytes,w,h,pixels,paramValues)`. 패치 0036이 이 파일들과
-  코어를 `shared/cpp/ae_hostemu/` + 별도 `libaehostemu.so`
-  (예외/RTTI 켬 — amengine은 `-fno-exceptions`라 분리)로 넣고,
-  Importer에 MZ(PE) 분기를 추가한다(`aeNativeRunner` 콜백).
+  `render(bytes,w,h,pixels,paramValues)`. 패치 0036이 코어를
+  `shared/cpp/ae_hostemu/` + 별도 `libaehostemu.so`(예외/RTTI 켬 —
+  amengine은 `-fno-exceptions`라 분리)로 넣고 Importer에 MZ(PE)
+  분기를 추가한다. 패치 0042가 iOS AmEngine 프레임워크에
+  `ae_hostemu/{x86_64,pe_pf}.cpp` + `ae_hostemu_jni.cpp`를
+  소스별 `-fexceptions;-frtti`로 컴파일해 넣고
+  `ios/native/exports.txt`에 `_Java_app_absentmotion_aecompat_*`를
+  추가한다(iOS 정적 링크). 0036 내장 `x86_64.cpp/.h` 사본은
+  슬라이스 C에서 새 인터프리터로 교체했다.
 - `hostemu_cli.cpp` — 골든/벤치 드라이버 (`case`, `pe` 모드).
+  프로토콜에 `ZMM`/`K` 입력과 JSON `zmm`(32개)/`k`(8개) 출력 포함.
 - `golden_test.py` — Python 대조 골든 테스트 + PE 종단/성능 비교.
-- `CMakeLists.txt` — 로컬 빌드용 (호스트 빌드는 패치 0036의
-  `shared/cpp/CMakeLists.txt` aehostemu 타깃).
+- `CMakeLists.txt` — 로컬 빌드 + 단독 iOS 정적 라이브러리 준비
+  (`-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64`,
+  `libaehostemu.a`, 예외/RTTI·hidden visibility·PIC). 호스트
+  빌드는 패치 0036/0042의 타깃을 쓴다.
 
 ## 검증 (2026-12-28 실측, 로컬 g++ 13.3 -O2)
 
-- 골든: 어셈블리 케이스 88종(정수/메모리/문자열/SSE/SSSE3/SSE4.1/
-  AVX256/x87/트랩)을 Python `X86Min`과 C++ 양쪽에서 실행해
-  레지스터·플래그·ymm·x87 스택·메모리 덤프가 비트 단위 일치.
-  (CPUID/XGETBV는 제외 — C++ 스텁은 구현된 부분집합만 광고하고
-  Python 스텁과 의도적으로 다르다. 게스트에 없는 기능을 광고하지
-  않는 쪽이 안전하다.)
+- 골든: 어셈블리 케이스 **204종**(정수/메모리/문자열/SSE~SSE4.1/
+  AVX256/x87/FMA/BMI/AES/PCLMUL/SHA/VEX gather/k-op/EVEX 전 영역/
+  scatter/compress·expand/VBMI·VBMI2/VNNI·VNNI-INT8/BF16/IFMA/
+  vpconflict/포화 pmov/embedded rounding RN·directed unsupported/
+  EVEX.U unsupported/cpuid·xgetbv/vzeroupper·all의 zmm/트랩)을
+  Python `X86Min`과 C++ 양쪽에서 실행해 레지스터·rip·플래그·
+  ymm·zmm·k·x87 스택·메모리 덤프·에러 클래스가 비트 단위 일치.
+  전체 실행 37.0초, 실패 0.
 - PE 종단: `build_sample_pe.py`의 실제 PE32+ sample.aex를
-  DllMain→ABOUT→GLOBAL_SETUP→PARAMS_SETUP(파라미터 4개, 팝업
-  names 포함)→SEQUENCE_SETUP→FRAME_SETUP→RENDER→FRAME_SETDOWN
-  구동, 픽셀 체크섬이 Python `NativeAEHost`와 일치, 재배치 로드
-  베이스(0x7FF600000000)에서도 동작, 임포트
-  malloc/free/memcpy/snprintf 실호출, missing 0.
+  DllMain→ABOUT→GLOBAL_SETUP→PARAMS_SETUP(파라미터 4개)→
+  SEQUENCE_SETUP→FRAME_SETUP→RENDER→FRAME_SETDOWN 구동, 픽셀
+  체크섬이 Python `NativeAEHost`와 일치, missing 0.
 - 성능 128×128 float 렌더 (Gain2+Invert, 544,541 명령 — 양쪽
-  명령 수 동일): **C++ 0.023초 (약 23.7M 명령/초) vs Python
-  3.36초 (약 162k 명령/초), 약 146배.** 1080p 환산 시 C++ 약
-  2.9초/프레임 수준(명령 수 비례 추정, 실측 아님).
-- 패치 0036: 깨끗한 AbsentMotion v5.7.1에 0001~0038 순서 적용
-  40/40 `git apply --check` 통과(로컬 아카이브 트리). JNI 브리지는
-  스텁 jni.h로 로컬 컴파일·심볼 확인.
+  명령 수 동일): **C++ 0.0246초 (22.1M 명령/초) vs Python
+  3.57초 (152k 명령/초), 약 145배.** 1080p 환산 시 C++ 약
+  3.1초/프레임 수준(명령 수 비례 추정, 실측 아님).
+- 패치: 0036의 교체된 `x86_64.cpp/.h` 헝크가 빈 트리에 적용돼
+  네이티브 소스와 바이트 단위 동일함을 확인. 0042는
+  base+0001–0041 트리에 `git apply --check` 통과.
+- 로컬 CMake 빌드: `libaehostemu.a`(795KB) + `hostemu_cli` 생성
+  확인. ARM64/iOS 크로스 컴파일은 이 머신에 iOS SDK/libc++가
+  없어 not-run(소스에 인라인 asm·x86 인트린식 없음,
+  `__uint128_t`/`__builtin_*`만 사용 — clang arm64 지원 범위).
+
+## Python과의 의도적 divergence / Python 테이블 quirk
+
+비트 일치는 Python 참조 구현 기준이며, 아래는 그 기준을 따른
+결과다(아키텍처와 다를 수 있음):
+
+- `vcvtps2ph` 오버플로: C++는 inf로 포화, Python
+  `struct.pack('<e')`는 `OverflowError`. 골든에 오버플로 케이스
+  없음.
+- vrsqrt14/vrcp14: Python은 0F map 0x52/0x53에만 구현(실제
+  인코딩 0F38 4C/4E는 양쪽 다 unsupported).
+- vpblendmb/mw(0F38 66): Python 레인 크기가 W 기준 32/64
+  (실제 8/16) — C++도 동일하게 미러링.
+- vcvtph2ps disp8 스케일: Python 표 순서상 width/8(아키텍처는
+  width/16) — 골든 케이스로 고정.
+- scatter 중복 주소: 레인 순서로 써서 마지막 레인이 이김
+  (하드웨어 순서는 미정의).
 
 ## iOS W^X / JIT
 
@@ -65,13 +115,11 @@ entitlement가 필요 없다(Unicorn류 JIT 번역과 다른 점). 남는 것은
 
 ## 잔여 / not-run
 
-- Python 쪽이 동시 작업으로 확장한 EVEX/AVX-512, FMA, BMI1/2,
-  AES-NI/SHA, PCLMUL은 C++에 아직 없다(미지원 명령은
-  `UnsupportedOpcode`로 보고). CPUID도 그만큼만 광고한다.
 - 실제 서드파티 .aex 커버리지 미측정(자체 샘플만). SEH/C++ 예외
-  언와인딩 미구현(Python과 동일).
-- Kotlin 컴파일·JUnit, Android/iOS 빌드, 디바이스 실행 not-run.
-  iOS는 aehostemu 정적 링크/cinterop 연결이 추가로 필요하다
-  (패치 0036은 Android CMake + Kotlin 진입점까지).
-- Importer MZ 분기는 probe 리포트까지다. 씬 이펙트로의 상시
-  연결(파라미터 UI, 프레임 렌더 파이프라인)은 잔여.
+  언와인딩 미구현(Python과 동일). AVX-512 FP16(U bit)/GFNI/
+  BITALG/VP2INTERSECT/AMX 등은 양쪽 다 unsupported로 보고.
+- Kotlin 컴파일·JUnit, Android/iOS 빌드(IPA), 디바이스 실행
+  not-run. iOS 링크 설정은 패치 0042 + 로컬 CMake까지 준비됐고,
+  실제 iOS 빌드에서 AmEngine 링크·심볼 해소 확인이 남았다.
+- 씬 이펙트 상시 연결(파라미터 UI/렌더 파이프라인)은 패치 0042
+  범위이며 이 슬라이스에서 다루지 않았다.

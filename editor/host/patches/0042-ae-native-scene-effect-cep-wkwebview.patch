@@ -1,0 +1,2064 @@
+diff --git a/android/src/main/kotlin/app/absentmotion/ui/home/CepPanelDialog.kt b/android/src/main/kotlin/app/absentmotion/ui/home/CepPanelDialog.kt
+new file mode 100644
+index 0000000..148bdcb
+--- /dev/null
++++ b/android/src/main/kotlin/app/absentmotion/ui/home/CepPanelDialog.kt
+@@ -0,0 +1,156 @@
++// CEP panel dialog, Android WebView backing (patch 0042 split from
++// shared CepPanel.kt so iOS can use WKWebView; behaviour unchanged
++// from patch 0037). Package files are served from memory under
++// https://cep.invalid/, everything else is blocked; evalScript
++// routes through the shared CepEvalHost. AbsentMotion is Apache-2.0.
++package app.absentmotion.ui.home
++
++import android.webkit.JavascriptInterface
++import android.webkit.WebResourceRequest
++import android.webkit.WebResourceResponse
++import android.webkit.WebView
++import android.webkit.WebViewClient
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.viewinterop.AndroidView
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.aecompat.CEP_ORIGIN
++import app.absentmotion.aecompat.CepPackage
++import app.absentmotion.aecompat.cepMimeType
++import app.absentmotion.aecompat.cepUrlPolicy
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.ui.theme.Am
++import java.io.ByteArrayInputStream
++
++/** Native side of window.__cepHost (see CepPackage.cepBridgeScript). */
++internal class CepHostBridge(
++    context: android.content.Context,
++    private val webView: () -> WebView?,
++    private val onClose: () -> Unit,
++    onReport: (String) -> Unit,
++) {
++    private val host = CepEvalHost(context, onReport) { id, quoted ->
++        webView()?.post {
++            webView()?.evaluateJavascript(
++                "window.__cepHostCallback($id,$quoted)", null,
++            )
++        }
++    }
++
++    @JavascriptInterface
++    fun evalScript(id: Int, script: String) = host.evalScript(id, script)
++
++    @JavascriptInterface
++    fun close() {
++        webView()?.post { onClose() }
++    }
++}
++
++@Composable
++internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
++    val context = LocalContext.current
++    var report by remember { mutableStateOf<String?>(null) }
++    var webView by remember { mutableStateOf<WebView?>(null) }
++    DisposableEffect(Unit) {
++        onDispose { webView?.destroy() }
++    }
++    Dialog(onDismissRequest = onClose) {
++        Column(
++            Modifier.fillMaxWidth().background(Am.Panel).padding(12.dp),
++        ) {
++            Text(
++                pkg.name, color = Am.OnDark, fontSize = 16.sp,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Box(
++                Modifier.fillMaxWidth()
++                    .height(pkg.height.coerceIn(240, 720).dp),
++            ) {
++                AndroidView(
++                    factory = { base ->
++                        WebView(base).apply {
++                            settings.javaScriptEnabled = true
++                            settings.allowFileAccess = false
++                            settings.allowContentAccess = false
++                            settings.domStorageEnabled = false
++                            settings.blockNetworkLoads = true
++                            val bridge = CepHostBridge(
++                                base.applicationContext,
++                                { webView },
++                                onClose,
++                            ) { result -> report = result }
++                            addJavascriptInterface(bridge, "__cepHost")
++                            webViewClient = object : WebViewClient() {
++                                override fun shouldOverrideUrlLoading(
++                                    view: WebView?,
++                                    request: WebResourceRequest?,
++                                ): Boolean =
++                                    cepUrlPolicy(
++                                        request?.url?.toString() ?: "",
++                                        pkg.entry,
++                                    ) == null
++
++                                override fun shouldInterceptRequest(
++                                    view: WebView?,
++                                    request: WebResourceRequest?,
++                                ): WebResourceResponse? {
++                                    val path = cepUrlPolicy(
++                                        request?.url?.toString() ?: "",
++                                        pkg.entry,
++                                    ) ?: return WebResourceResponse(
++                                        "text/plain", "utf-8", 403,
++                                        "Blocked", emptyMap(),
++                                        ByteArrayInputStream(ByteArray(0)),
++                                    )
++                                    val bytes = pkg.files[path]
++                                        ?: return WebResourceResponse(
++                                            "text/plain", "utf-8", 404,
++                                            "Not Found", emptyMap(),
++                                            ByteArrayInputStream(ByteArray(0)),
++                                        )
++                                    return WebResourceResponse(
++                                        cepMimeType(path), "utf-8",
++                                        ByteArrayInputStream(bytes),
++                                    )
++                                }
++                            }
++                            loadDataWithBaseURL(
++                                CEP_ORIGIN + pkg.entry,
++                                pkg.entryHtml(cepCsInterfaceJs(base)),
++                                "text/html", "utf-8", null,
++                            )
++                            webView = this
++                        }
++                    },
++                    modifier = Modifier.fillMaxSize(),
++                )
++            }
++            val note = report
++            if (note != null) {
++                Text(
++                    stringResource(R.string.cep_panel_report, note),
++                    color = Am.OnDarkDim, fontSize = 12.sp,
++                    modifier = Modifier.padding(top = 8.dp),
++                )
++            }
++        }
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/aecompat/AeNativeEffectTest.kt b/android/src/test/kotlin/app/absentmotion/aecompat/AeNativeEffectTest.kt
+new file mode 100644
+index 0000000..3abb2ee
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/aecompat/AeNativeEffectTest.kt
+@@ -0,0 +1,98 @@
++package app.absentmotion.aecompat
++
++// Patch 0042: scene-resident AE native effects -- guest probe
++// report -> host effect definition (parameter UI schema) and the
++// persistent store. JUnit execution is not-run locally (no JVM);
++// CI runs it. The C++ guest execution itself is covered by
++// editor/tools/ae_native_cep_check.py against the sample PE.
++
++import org.json.JSONObject
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.File
++import java.nio.file.Files
++
++class AeNativeEffectTest {
++    private val report = JSONObject(
++        """
++        {"about":"GainInvert 1.0 (original sample).",
++         "params":[
++          {"name":"Input","type":"LAYER","value":0},
++          {"name":"Gain","type":"FLOAT_SLIDER","value":1.0,
++           "default":1.0,"min":0.0,"max":4.0,
++           "sliderMin":0.0,"sliderMax":4.0},
++          {"name":"Invert","type":"CHECKBOX","value":0,"default":0},
++          {"name":"Channels","type":"POPUP","value":1,"default":1,
++           "names":"All|Red|Green|Blue","numChoices":4},
++          {"name":"Tint","type":"COLOR","value":0,"default":0,
++           "value2":255,"default2":255,"value3":128,"default3":128,
++           "value4":0,"default4":0},
++          {"name":"Center","type":"POINT","value":960.0,
++           "default":960.0,"value2":540.0,"default2":540.0},
++          {"name":"Curve","type":"ARBITRARY_DATA","value":0}
++         ]}
++        """.trimIndent(),
++    )
++
++    @Test
++    fun definitionMapsGuestParamsInOrder() {
++        val definition = aeNativeDefinition("a".repeat(64), report)
++        assertEquals("ae.native." + "a".repeat(24), definition.id)
++        assertEquals("GainInvert 1.0 (original sample).", definition.name)
++        // Input layer skipped, unsupported type noted not faked.
++        assertEquals(
++            listOf("p1", "p2", "p3", "p4", "p5"),
++            definition.params.map { it.id },
++        )
++        assertTrue(definition.description.contains("Curve"))
++        val gain = definition.params[0]
++        assertEquals("float", gain.kind)
++        assertEquals(0f, gain.min)
++        assertEquals(4f, gain.max)
++        assertEquals("switch", definition.params[1].kind)
++        assertEquals("false", definition.params[1].default)
++        // Guest popup is 1-based; host choice is 0-based.
++        val channels = definition.params[2]
++        assertEquals("choice", channels.kind)
++        assertEquals(listOf("All", "Red", "Green", "Blue"), channels.options)
++        assertEquals("0", channels.default)
++        // Colour default alpha 0 (AE ignores it) becomes opaque.
++        assertEquals("color", definition.params[3].kind)
++        assertEquals("#ffff8000", definition.params[3].default)
++        assertEquals("point", definition.params[4].kind)
++        assertEquals("960.0,540.0", definition.params[4].default)
++    }
++
++    @Test
++    fun instanceCarriesStackProperties() {
++        val definition = aeNativeDefinition("b".repeat(64), report)
++        val instance = definition.instance()
++        assertEquals("effect", instance.name)
++        assertEquals(definition.id, instance["id"])
++        assertEquals(
++            listOf("p1", "p2", "p3", "p4", "p5"),
++            instance.children.map { it["name"] },
++        )
++    }
++
++    @Test
++    fun storeRoundTripsBinaryAndReport() {
++        val dir = Files.createTempDirectory("ae-native").toFile()
++        try {
++            val store = AeNativeEffectStore(dir)
++            val bytes = byteArrayOf(0x4D, 0x5A, 1, 2, 3)
++            val id = store.install(bytes, report.toString())
++            assertEquals(aeNativeEffectId(aeNativeSha256(bytes)), id)
++            val definitions = AeNativeEffectStore(dir).definitions()
++            assertEquals(1, definitions.size)
++            assertEquals(id, definitions[0].id)
++            assertTrue(
++                File(dir, "ae-native-plugins").listFiles()!!
++                    .any { it.name.endsWith(".aex") },
++            )
++        } finally {
++            dir.deleteRecursively()
++        }
++    }
++}
+diff --git a/ios/native/CMakeLists.txt b/ios/native/CMakeLists.txt
+index fbd6022..10a3ef0 100644
+--- a/ios/native/CMakeLists.txt
++++ b/ios/native/CMakeLists.txt
+@@ -13,13 +13,19 @@ endforeach()
+ set(SRC "${AM_ROOT}/shared/cpp")
+ set(SKIA "${AM_ROOT}/third_party/skia" CACHE PATH "Skia source")
+ set(SKIA_LIBS "" CACHE PATH "Skia libraries for this target")
+-set(ENGINE audio_dsp camera depth drawing easing effects ml_backend_bridge ml_jni_backend ml_ncnn_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
++set(ENGINE audio_dsp camera depth drawing easing effects ae_native_effect ml_backend_bridge ml_jni_backend ml_ncnn_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
+ list(TRANSFORM ENGINE PREPEND "${SRC}/")
+ list(TRANSFORM ENGINE APPEND ".cpp")
+ add_library(AmEngine SHARED ${ENGINE} "${AM_ROOT}/pc/native/desktop_jni.cpp" "${AM_ROOT}/pc/native/priority.cpp" "${AM_ROOT}/macos/native/gpu_metal.mm" "${AM_ROOT}/macos/native/metal_particles.mm" "${AM_ROOT}/pc/native/video_ffamp.cpp" "${AM_ROOT}/macos/native/video_ffamp.mm" "${AM_ROOT}/pc/native/media_ffamp.cpp" ffamp_ios.cpp jni_shim.cpp "${SRC}/audio_fx_jni.cpp" am_desktopnative.h am_ffampnative.h am_nativefxjni.h)
+ target_compile_definitions(AmEngine PRIVATE AM_DESKTOP AM_IOS NDEBUG SK_DISABLE_TRACING XML_STATIC U_DISABLE_RENAMING=1 U_STATIC_IMPLEMENTATION U_USING_ICU_NAMESPACE=0 AM_FREETYPE_FILES=1 SK_METAL)
+ target_include_directories(AmEngine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/jni" "${CMAKE_CURRENT_SOURCE_DIR}" "${AM_ROOT}/pc/native" "${SRC}" "${SKIA}" "${SKIA}/third_party/externals/expat/expat/lib" "${SKIA}/third_party/externals/icu/source/common")
+ target_compile_options(AmEngine PRIVATE -O2 -fno-rtti -fno-exceptions -fvisibility=hidden -w)
++# Patch 0042: AE native plug-in interpreter inside AmEngine (it was
++# not linked on iOS at all, so AeNativePlugin externals could not
++# resolve). Pure interpreter: guest bytes are data only, no JIT /
++# no W+X pages. Exceptions on for these three files only.
++target_sources(AmEngine PRIVATE "${SRC}/ae_hostemu/x86_64.cpp" "${SRC}/ae_hostemu/pe_pf.cpp" "${SRC}/ae_hostemu_jni.cpp")
++set_source_files_properties("${SRC}/ae_hostemu/x86_64.cpp" "${SRC}/ae_hostemu/pe_pf.cpp" "${SRC}/ae_hostemu_jni.cpp" PROPERTIES COMPILE_OPTIONS "-fexceptions;-frtti")
+ set_source_files_properties("${AM_ROOT}/macos/native/gpu_metal.mm" "${AM_ROOT}/macos/native/video_ffamp.mm" PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+ set_source_files_properties("${AM_ROOT}/pc/native/video_ffamp.cpp" "${AM_ROOT}/pc/native/media_ffamp.cpp" ffamp_ios.cpp PROPERTIES COMPILE_OPTIONS -fexceptions)
+ add_subdirectory("${AM_ROOT}/third_party/FFamp" ffamp EXCLUDE_FROM_ALL)
+diff --git a/ios/native/exports.txt b/ios/native/exports.txt
+index d3528e9..1c09ad3 100644
+--- a/ios/native/exports.txt
++++ b/ios/native/exports.txt
+@@ -7,3 +7,4 @@ _Java_app_absentmotion_media_FaceDetector_*
+ _Java_app_absentmotion_media_MotionTracker_*
+ _Java_app_absentmotion_media_ObjectTracker_*
+ _tool_run
++_Java_app_absentmotion_aecompat_*
+diff --git a/ios/src/standins/kotlin/android/webkit/WebKit.kt b/ios/src/standins/kotlin/android/webkit/WebKit.kt
+index c2edcd3..a3bc5e1 100644
+--- a/ios/src/standins/kotlin/android/webkit/WebKit.kt
++++ b/ios/src/standins/kotlin/android/webkit/WebKit.kt
+@@ -27,11 +27,10 @@ open class RenderProcessGoneDetail {
+     fun didCrash(): Boolean = false
+ }
+ 
+-// CEP panel bridge (patch 0037): the iOS WebView standin does not
+-// render web content, so a CEP panel shows blank on iOS until a
+-// WKWebView-backed view replaces this standin.  The API surface
+-// below exists so shared code compiles and the policy/bridge logic
+-// is identical; rendering itself is not-run on iOS.
++// API surface so shared code compiles on iOS. CEP panels no longer
++// render through this standin: patch 0042 gives them a real
++// WKWebView backing (ui/home/CepPanelIos.kt). Anything still using
++// this standin directly does not render web content.
+ annotation class JavascriptInterface
+ 
+ class WebResourceResponse(
+diff --git a/ios/src/standins/kotlin/app/absentmotion/ui/home/CepPanelIos.kt b/ios/src/standins/kotlin/app/absentmotion/ui/home/CepPanelIos.kt
+new file mode 100644
+index 0000000..df0adba
+--- /dev/null
++++ b/ios/src/standins/kotlin/app/absentmotion/ui/home/CepPanelIos.kt
+@@ -0,0 +1,310 @@
++@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
++
++// CEP panel dialog, iOS WKWebView backing (patch 0042). Before this
++// the shared dialog rendered through the android.webkit standin and
++// the panel area stayed blank on iOS. Now the panel HTML runs in a
++// real WKWebView with the same policy as Android: package files are
++// served from memory only (custom "cep" scheme handler translating
++// to the shared cepUrlPolicy), every other navigation/request is
++// blocked, data store is non-persistent, and window.__cepHost is
++// shimmed onto WKScriptMessageHandler at document start so the
++// injected CSInterface bridge works unchanged. evalScript routes
++// through the shared CepEvalHost (QuickJS AE DOM + scene apply).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE preserved.
++package app.absentmotion.ui.home
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.viewinterop.UIKitView
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.aecompat.CEP_ORIGIN
++import app.absentmotion.aecompat.CepPackage
++import app.absentmotion.aecompat.cepMimeType
++import app.absentmotion.aecompat.cepUrlPolicy
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.ui.theme.Am
++import kotlinx.cinterop.addressOf
++import kotlinx.cinterop.usePinned
++import platform.Foundation.NSData
++import platform.Foundation.NSDictionary
++import platform.Foundation.NSHTTPURLResponse
++import platform.Foundation.NSNumber
++import platform.Foundation.NSURL
++import platform.Foundation.NSURLRequest
++import platform.WebKit.WKNavigationAction
++import platform.WebKit.WKNavigationActionPolicy
++import platform.WebKit.WKNavigationDelegateProtocol
++import platform.WebKit.WKScriptMessage
++import platform.WebKit.WKScriptMessageHandlerProtocol
++import platform.WebKit.WKURLSchemeHandlerProtocol
++import platform.WebKit.WKURLSchemeTaskProtocol
++import platform.WebKit.WKUserContentController
++import platform.WebKit.WKUserScript
++import platform.WebKit.WKUserScriptInjectionTime
++import platform.WebKit.WKWebView
++import platform.WebKit.WKWebViewConfiguration
++import platform.WebKit.WKWebsiteDataStore
++import platform.darwin.NSObject
++import platform.darwin.dispatch_async
++import platform.darwin.dispatch_get_main_queue
++
++private const val CEP_SCHEME = "cep"
++private const val CEP_HOST = "panel"
++
++/** cep://panel/<path> -> shared policy path, or null to block. */
++private fun cepSchemePath(url: String, entry: String): String? {
++    val prefix = "$CEP_SCHEME://$CEP_HOST/"
++    if (!url.startsWith(prefix)) return null
++    return cepUrlPolicy(CEP_ORIGIN + url.removePrefix(prefix), entry)
++}
++
++private fun ByteArray.toNSData(): NSData =
++    if (isEmpty()) {
++        NSData()
++    } else {
++        usePinned { pinned ->
++            NSData.create(
++                bytes = pinned.addressOf(0),
++                length = size.toULong(),
++            )
++        }
++    }
++
++/**
++ * Serves package files from memory under cep://panel/. The entry
++ * document is served with the CSInterface bridge injected, exactly
++ * as Android's loadDataWithBaseURL body; subresources resolve
++ * relative to it and hit this handler. Unknown paths 404, policy
++ * violations 403 -- nothing ever reaches the network or disk.
++ */
++private class CepSchemeHandler(
++    private val pkg: CepPackage,
++    private val entryHtml: String,
++) : NSObject(), WKURLSchemeHandlerProtocol {
++    override fun webView(
++        webView: WKWebView,
++        startURLSchemeTask: WKURLSchemeTaskProtocol,
++    ) {
++        val url = startURLSchemeTask.request.URL?.absoluteString ?: ""
++        val path = cepSchemePath(url, pkg.entry)
++        val bytes = when {
++            path == null -> null
++            path == pkg.entry -> entryHtml.encodeToByteArray()
++            else -> pkg.files[path]
++        }
++        val status = when {
++            path == null -> 403
++            bytes == null -> 404
++            else -> 200
++        }
++        val response = NSHTTPURLResponse(
++            uRL = startURLSchemeTask.request.URL ?: NSURL(string = url),
++            statusCode = status.toLong(),
++            HTTPVersion = "HTTP/1.1",
++            headerFields = mapOf(
++                "Content-Type" to if (path != null && bytes != null) {
++                    cepMimeType(path) + "; charset=utf-8"
++                } else {
++                    "text/plain; charset=utf-8"
++                },
++                "Cache-Control" to "no-store",
++            ),
++        )
++        startURLSchemeTask.didReceiveResponse(response)
++        startURLSchemeTask.didReceiveData(
++            (bytes ?: ByteArray(0)).toNSData(),
++        )
++        startURLSchemeTask.didFinish()
++    }
++
++    override fun webView(
++        webView: WKWebView,
++        stopURLSchemeTask: WKURLSchemeTaskProtocol,
++    ) = Unit
++}
++
++/**
++ * window.__cepHost over WKScriptMessageHandler. The user script
++ * below defines the synchronous-looking object the injected bridge
++ * expects; messages arrive here as {kind, id, script} dictionaries.
++ */
++private class CepMessageHandler(
++    private val host: CepEvalHost,
++    private val onClose: () -> Unit,
++) : NSObject(), WKScriptMessageHandlerProtocol {
++    override fun userContentController(
++        userContentController: WKUserContentController,
++        didReceiveScriptMessage: WKScriptMessage,
++    ) {
++        val body = didReceiveScriptMessage.body as? NSDictionary
++            ?: return
++        when (body.objectForKey("kind") as? String) {
++            "eval" -> {
++                val id = (body.objectForKey("id") as? NSNumber)
++                    ?.intValue ?: return
++                val script = body.objectForKey("script") as? String
++                    ?: return
++                host.evalScript(id, script)
++            }
++            "close" -> dispatch_async(dispatch_get_main_queue()) {
++                onClose()
++            }
++        }
++    }
++}
++
++/** Block every navigation outside the in-memory cep scheme. */
++private class CepNavigationDelegate(
++    private val pkg: CepPackage,
++) : NSObject(), WKNavigationDelegateProtocol {
++    override fun webView(
++        webView: WKWebView,
++        decidePolicyForNavigationAction: WKNavigationAction,
++        decisionHandler: (WKNavigationActionPolicy) -> Unit,
++    ) {
++        val url = decidePolicyForNavigationAction.request.URL
++            ?.absoluteString ?: ""
++        val allowed = cepSchemePath(url, pkg.entry) != null ||
++            url.startsWith("about:blank")
++        decisionHandler(
++            if (allowed) {
++                WKNavigationActionPolicy.WKNavigationActionPolicyAllow
++            } else {
++                WKNavigationActionPolicy.WKNavigationActionPolicyCancel
++            },
++        )
++    }
++}
++
++private const val CEP_HOST_SHIM = """
++window.__cepHost = {
++  evalScript: function(id, script) {
++    window.webkit.messageHandlers.__cepHost.postMessage(
++      {kind: 'eval', id: id, script: String(script)});
++  },
++  close: function() {
++    window.webkit.messageHandlers.__cepHost.postMessage(
++      {kind: 'close'});
++  }
++};
++"""
++
++@Composable
++internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
++    val context = LocalContext.current
++    var report by remember { mutableStateOf<String?>(null) }
++    var webView by remember { mutableStateOf<WKWebView?>(null) }
++    DisposableEffect(Unit) {
++        onDispose {
++            webView?.stopLoading()
++            webView?.configuration?.userContentController
++                ?.removeScriptMessageHandlerForName("__cepHost")
++            webView?.navigationDelegate = null
++            webView = null
++        }
++    }
++    Dialog(onDismissRequest = onClose) {
++        Column(
++            Modifier.fillMaxWidth().background(Am.Panel).padding(12.dp),
++        ) {
++            Text(
++                pkg.name, color = Am.OnDark, fontSize = 16.sp,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Box(
++                Modifier.fillMaxWidth()
++                    .height(pkg.height.coerceIn(240, 720).dp),
++            ) {
++                UIKitView(
++                    factory = {
++                        val configuration = WKWebViewConfiguration()
++                        configuration.websiteDataStore =
++                            WKWebsiteDataStore.nonPersistentDataStore()
++                        configuration.setURLSchemeHandler(
++                            CepSchemeHandler(
++                                pkg,
++                                pkg.entryHtml(cepCsInterfaceJs(context)),
++                            ),
++                            forURLScheme = CEP_SCHEME,
++                        )
++                        val host = CepEvalHost(
++                            context.applicationContext,
++                            onReport = { result ->
++                                dispatch_async(
++                                    dispatch_get_main_queue(),
++                                ) { report = result }
++                            },
++                        ) { id, quoted ->
++                            dispatch_async(dispatch_get_main_queue()) {
++                                webView?.evaluateJavaScript(
++                                    "window.__cepHostCallback" +
++                                        "($id,$quoted)",
++                                    completionHandler = null,
++                                )
++                            }
++                        }
++                        val controller =
++                            configuration.userContentController
++                        controller.addScriptMessageHandler(
++                            CepMessageHandler(host, onClose),
++                            name = "__cepHost",
++                        )
++                        controller.addUserScript(
++                            WKUserScript(
++                                source = CEP_HOST_SHIM,
++                                injectionTime = WKUserScriptInjectionTime
++                                    .WKUserScriptInjectionTimeAtDocumentStart,
++                                forMainFrameOnly = true,
++                            ),
++                        )
++                        WKWebView(
++                            frame = platform.CoreGraphics.CGRectMake(
++                                0.0, 0.0, 0.0, 0.0,
++                            ),
++                            configuration = configuration,
++                        ).apply {
++                            navigationDelegate =
++                                CepNavigationDelegate(pkg)
++                            loadRequest(
++                                NSURLRequest(
++                                    uRL = NSURL(
++                                        string = "$CEP_SCHEME://" +
++                                            "$CEP_HOST/" + pkg.entry,
++                                    ),
++                                ),
++                            )
++                            webView = this
++                        }
++                    },
++                    modifier = Modifier.fillMaxSize(),
++                )
++            }
++            val note = report
++            if (note != null) {
++                Text(
++                    stringResource(R.string.cep_panel_report, note),
++                    color = Am.OnDarkDim, fontSize = 12.sp,
++                    modifier = Modifier.padding(top = 8.dp),
++                )
++            }
++        }
++    }
++}
+diff --git a/pc/native/CMakeLists.txt b/pc/native/CMakeLists.txt
+index 1511309..0e0c1b6 100644
+--- a/pc/native/CMakeLists.txt
++++ b/pc/native/CMakeLists.txt
+@@ -16,7 +16,7 @@ set(OUT "${AM_ROOT}/pc/build/native")
+ if(AM_ARCH)
+     set(OUT "${OUT}-${AM_ARCH}")
+ endif()
+-set(ENGINE audio_dsp audio_fx_jni camera depth drawing easing effects ml_backend_bridge ml_jni_backend ml_ncnn_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
++set(ENGINE audio_dsp audio_fx_jni camera depth drawing easing effects ae_native_effect ml_backend_bridge ml_jni_backend ml_ncnn_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
+ list(TRANSFORM ENGINE PREPEND "${SRC}/")
+ list(TRANSFORM ENGINE APPEND ".cpp")
+ add_library(amdesktop SHARED ${ENGINE} desktop_jni.cpp priority.cpp)
+@@ -52,12 +52,16 @@ if(NOT MSVC)
+         endif()
+     endforeach()
+ endif()
++# Patch 0042: AE native plug-in interpreter in the desktop engine
++# too, so AeNativePlugin resolves and scene-resident guest effects
++# render on PC/macOS exactly as on Android/iOS.
++target_sources(amdesktop PRIVATE "${SRC}/ae_hostemu/x86_64.cpp" "${SRC}/ae_hostemu/pe_pf.cpp" "${SRC}/ae_hostemu_jni.cpp")
+ target_sources(amdesktop PRIVATE "${SRC}/tracker/tracker.cpp" "${SRC}/tracker_jni.cpp" "${SRC}/whisper_jni.cpp" "${SRC}/absent_bg_jni.cpp" "${SRC}/absent_bg/absent_bg.cpp" "${SRC}/faces/yunet.cpp" "${SRC}/faces/nanotrack.cpp" "${SRC}/faces_jni.cpp")
+ target_link_libraries(amdesktop PRIVATE whisper)
+ if(MSVC)
+-    set_source_files_properties("${SRC}/tracker/tracker.cpp" "${SRC}/tracker_jni.cpp" "${SRC}/whisper_jni.cpp" "${SRC}/absent_bg_jni.cpp" "${SRC}/absent_bg/absent_bg.cpp" "${SRC}/faces/yunet.cpp" "${SRC}/faces/nanotrack.cpp" "${SRC}/faces_jni.cpp" PROPERTIES COMPILE_OPTIONS "/EHsc")
++    set_source_files_properties("${SRC}/tracker/tracker.cpp" "${SRC}/tracker_jni.cpp" "${SRC}/whisper_jni.cpp" "${SRC}/absent_bg_jni.cpp" "${SRC}/absent_bg/absent_bg.cpp" "${SRC}/faces/yunet.cpp" "${SRC}/faces/nanotrack.cpp" "${SRC}/faces_jni.cpp" "${SRC}/ae_hostemu/x86_64.cpp" "${SRC}/ae_hostemu/pe_pf.cpp" "${SRC}/ae_hostemu_jni.cpp" PROPERTIES COMPILE_OPTIONS "/EHsc")
+ else()
+-    set_source_files_properties("${SRC}/tracker/tracker.cpp" "${SRC}/tracker_jni.cpp" "${SRC}/whisper_jni.cpp" "${SRC}/absent_bg_jni.cpp" "${SRC}/absent_bg/absent_bg.cpp" "${SRC}/faces/yunet.cpp" "${SRC}/faces/nanotrack.cpp" "${SRC}/faces_jni.cpp" PROPERTIES COMPILE_OPTIONS "-fexceptions")
++    set_source_files_properties("${SRC}/tracker/tracker.cpp" "${SRC}/tracker_jni.cpp" "${SRC}/whisper_jni.cpp" "${SRC}/absent_bg_jni.cpp" "${SRC}/absent_bg/absent_bg.cpp" "${SRC}/faces/yunet.cpp" "${SRC}/faces/nanotrack.cpp" "${SRC}/faces_jni.cpp" "${SRC}/ae_hostemu/x86_64.cpp" "${SRC}/ae_hostemu/pe_pf.cpp" "${SRC}/ae_hostemu_jni.cpp" PROPERTIES COMPILE_OPTIONS "-fexceptions")
+ endif()
+ 
+ set(RNNOISE_DIR "${AM_ROOT}/third_party/rnnoise")
+diff --git a/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt b/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt
+new file mode 100644
+index 0000000..cb284b2
+--- /dev/null
++++ b/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt
+@@ -0,0 +1,42 @@
++// CEP panel dialog, desktop (patch 0042 split). There is no
++// embedded WebView in the desktop build, so the panel cannot
++// render here; say so plainly instead of showing the blank area
++// the Android WebView stub produced before. The .zxp still parses
++// and the same package opens on Android/iOS. AbsentMotion is
++// Apache-2.0.
++package app.absentmotion.ui.home
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.aecompat.CepPackage
++import app.absentmotion.ui.theme.Am
++
++@Composable
++internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
++    Dialog(onDismissRequest = onClose) {
++        Column(
++            Modifier.fillMaxWidth().background(Am.Panel).padding(12.dp),
++        ) {
++            Text(
++                pkg.name, color = Am.OnDark, fontSize = 16.sp,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Text(
++                stringResource(R.string.cep_panel_desktop_unsupported),
++                color = Am.OnDarkDim, fontSize = 12.sp,
++                modifier = Modifier.padding(top = 8.dp),
++            )
++        }
++    }
++}
+diff --git a/shared/cpp/CMakeLists.txt b/shared/cpp/CMakeLists.txt
+index d3537ee..afd8181 100644
+--- a/shared/cpp/CMakeLists.txt
++++ b/shared/cpp/CMakeLists.txt
+@@ -55,9 +55,14 @@ target_compile_options(deep_filter PRIVATE -O3 -fvisibility=hidden)
+ # pages: guest bytes are data only (iOS W^X safe by design).
+ add_library(aehostemu SHARED ae_hostemu/x86_64.cpp ae_hostemu/pe_pf.cpp ae_hostemu_jni.cpp)
+ target_compile_options(aehostemu PRIVATE -O2 -fexceptions -frtti -fvisibility=hidden -Wall)
+-target_link_libraries(aehostemu PRIVATE m log)
+-
+-add_library(amengine SHARED ndk_images.cpp preview.cpp camera.cpp depth.cpp drawing.cpp effects.cpp ml_backend_bridge.cpp ml_jni_backend.cpp ml_ncnn_backend.cpp easing.cpp encoder_copy.cpp engine.cpp gl_yuv.cpp interpolation.cpp jni.cpp model.cpp motion.cpp particles.cpp pieces3d.cpp scene.cpp shapes.cpp styles.cpp text.cpp textanim.cpp warp.cpp xml.cpp denoise_jni.cpp audio_dsp.cpp audio_fx_jni.cpp)
++# Patch 0042: aehostemu registers its guest renderer into
++# amengine's scene-effect registry (ae_native_effect.h), so it
++# links amengine for that one exported symbol. amengine itself
++# never links aehostemu; chain() calls through the function
++# pointer, so there is no load cycle.
++target_link_libraries(aehostemu PRIVATE m log amengine)
++
++add_library(amengine SHARED ndk_images.cpp preview.cpp camera.cpp depth.cpp drawing.cpp effects.cpp ae_native_effect.cpp ml_backend_bridge.cpp ml_jni_backend.cpp ml_ncnn_backend.cpp easing.cpp encoder_copy.cpp engine.cpp gl_yuv.cpp interpolation.cpp jni.cpp model.cpp motion.cpp particles.cpp pieces3d.cpp scene.cpp shapes.cpp styles.cpp text.cpp textanim.cpp warp.cpp xml.cpp denoise_jni.cpp audio_dsp.cpp audio_fx_jni.cpp)
+ target_include_directories(amengine PRIVATE ${SKIA_DIR} ${SKIA_DIR}/third_party/externals/expat/expat/lib ${SKIA_DIR}/third_party/externals/icu/source/common)
+ target_compile_definitions(amengine PRIVATE
+     NDEBUG SK_GANESH SK_GRAPHITE SK_VULKAN SK_GL SK_ENABLE_PRECOMPILE SK_DISABLE_TRACING
+diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
+index be412e4..dfdbe65 100644
+--- a/shared/cpp/ae_hostemu/pe_pf.cpp
++++ b/shared/cpp/ae_hostemu/pe_pf.cpp
+@@ -971,7 +971,7 @@ namespace {
+ // PF_InData offsets
+ constexpr int kInUtils = 176, kInEffectRef = 184, kInQuality = 192,
+               kInVersion = 196, kInApplId = 204, kInNumParams = 208,
+-              kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
++              kInCurrentTime = 224, kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
+               kInTimeScale = 240, kInWidth = 252, kInHeight = 256,
+               kInExtent = 260, kInDownX = 276, kInDownY = 284, kInPar = 292,
+               kInGlobal = 304, kInSequence = 312, kInFrame = 320,
+@@ -1340,8 +1340,17 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
+         p.slider_max = f32bits((uint32_t)rt.cpu.read_raw_int(u + 60, 4));
+         p.has_value = true;
+     } else if (t == "SLIDER" || t == "FIXED") {
+-        p.value = s32(rt.cpu.read_raw_int(u + 0, 4));
+-        p.dephault = s32(rt.cpu.read_raw_int(u + 64, 4));
++        // PF_SliderDef/PF_FixedSliderDef: value, phase, value_desc[32],
++        // valid_min/max, slider_min/max, dephault (patch 0042 fixes
++        // the dephault offset 64 -> 56 and reads the ranges).
++        // FIXED values are PF_Fixed 16.16; expose real numbers.
++        const double unit = t == "FIXED" ? 65536.0 : 1.0;
++        p.value = s32(rt.cpu.read_raw_int(u + 0, 4)) / unit;
++        p.valid_min = s32(rt.cpu.read_raw_int(u + 40, 4)) / unit;
++        p.valid_max = s32(rt.cpu.read_raw_int(u + 44, 4)) / unit;
++        p.slider_min = s32(rt.cpu.read_raw_int(u + 48, 4)) / unit;
++        p.slider_max = s32(rt.cpu.read_raw_int(u + 52, 4)) / unit;
++        p.dephault = s32(rt.cpu.read_raw_int(u + 56, 4)) / unit;
+         p.has_value = true;
+     } else if (t == "CHECKBOX") {
+         p.value = rt.cpu.read_raw_int(u + 0, 1) ? 1 : 0;
+@@ -1357,6 +1366,28 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
+     } else if (t == "ANGLE") {
+         p.value = s32(rt.cpu.read_raw_int(u + 0, 4)) / 65536.0;
+         p.dephault = s32(rt.cpu.read_raw_int(u + 4, 4)) / 65536.0;
++        p.valid_min = s32(rt.cpu.read_raw_int(u + 8, 4)) / 65536.0;
++        p.valid_max = s32(rt.cpu.read_raw_int(u + 12, 4)) / 65536.0;
++        p.has_value = true;
++    } else if (t == "COLOR") {
++        // PF_ColorDef: PF_Pixel value, PF_Pixel dephault (a,r,g,b u8).
++        auto px = [&](int off, double* out) {
++            for (int i = 0; i < 4; i++)
++                out[i] = rt.cpu.read_raw_int(u + off + i, 1);
++        };
++        double v[4], d[4];
++        px(0, v);
++        px(4, d);
++        p.value = v[0]; p.value2 = v[1]; p.value3 = v[2]; p.value4 = v[3];
++        p.dephault = d[0]; p.dephault2 = d[1];
++        p.dephault3 = d[2]; p.dephault4 = d[3];
++        p.has_value = true;
++    } else if (t == "POINT") {
++        // PF_PointDef: PF_Fixed value_x/y, dephault_x/y (16.16).
++        p.value = s32(rt.cpu.read_raw_int(u + 0, 4)) / 65536.0;
++        p.value2 = s32(rt.cpu.read_raw_int(u + 4, 4)) / 65536.0;
++        p.dephault = s32(rt.cpu.read_raw_int(u + 8, 4)) / 65536.0;
++        p.dephault2 = s32(rt.cpu.read_raw_int(u + 12, 4)) / 65536.0;
+         p.has_value = true;
+     }
+     return p;
+@@ -1381,8 +1412,13 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
+         rt.cpu.write_raw_int(u + 56, bits32((float)p.slider_min), 4);
+         rt.cpu.write_raw_int(u + 60, bits32((float)p.slider_max), 4);
+     } else if (t == "SLIDER" || t == "FIXED") {
+-        rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)v, 4);
+-        rt.cpu.write_raw_int(u + 64, (uint32_t)(int32_t)p.dephault, 4);
++        const double unit = t == "FIXED" ? 65536.0 : 1.0;
++        rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)std::llround(v * unit), 4);
++        rt.cpu.write_raw_int(u + 40, (uint32_t)(int32_t)std::llround(p.valid_min * unit), 4);
++        rt.cpu.write_raw_int(u + 44, (uint32_t)(int32_t)std::llround(p.valid_max * unit), 4);
++        rt.cpu.write_raw_int(u + 48, (uint32_t)(int32_t)std::llround(p.slider_min * unit), 4);
++        rt.cpu.write_raw_int(u + 52, (uint32_t)(int32_t)std::llround(p.slider_max * unit), 4);
++        rt.cpu.write_raw_int(u + 56, (uint32_t)(int32_t)std::llround(p.dephault * unit), 4);
+     } else if (t == "CHECKBOX") {
+         rt.cpu.write_raw_int(u + 0, v ? 1 : 0, 1);
+         rt.cpu.write_raw_int(u + 1, p.dephault ? 1 : 0, 1);
+@@ -1392,6 +1428,29 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
+         rt.cpu.write_raw_int(u + 16, (uint32_t)p.num_choices, 4);
+     } else if (t == "ANGLE") {
+         rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
++        rt.cpu.write_raw_int(u + 4, (uint32_t)(int32_t)(p.dephault * 65536), 4);
++        rt.cpu.write_raw_int(u + 8, (uint32_t)(int32_t)(p.valid_min * 65536), 4);
++        rt.cpu.write_raw_int(u + 12, (uint32_t)(int32_t)(p.valid_max * 65536), 4);
++    } else if (t == "COLOR") {
++        const double vals[4] = {p.has_value ? p.value : p.dephault,
++                                p.has_value ? p.value2 : p.dephault2,
++                                p.has_value ? p.value3 : p.dephault3,
++                                p.has_value ? p.value4 : p.dephault4};
++        const double defs[4] = {p.dephault, p.dephault2, p.dephault3,
++                                p.dephault4};
++        for (int i = 0; i < 4; i++) {
++            rt.cpu.write_raw_int(u + i,
++                (uint32_t)std::clamp(std::lround(vals[i]), 0L, 255L), 1);
++            rt.cpu.write_raw_int(u + 4 + i,
++                (uint32_t)std::clamp(std::lround(defs[i]), 0L, 255L), 1);
++        }
++    } else if (t == "POINT") {
++        rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
++        rt.cpu.write_raw_int(u + 4,
++            (uint32_t)(int32_t)((p.has_value ? p.value2 : p.dephault2) * 65536), 4);
++        rt.cpu.write_raw_int(u + 8, (uint32_t)(int32_t)(p.dephault * 65536), 4);
++        rt.cpu.write_raw_int(u + 12,
++            (uint32_t)(int32_t)(p.dephault2 * 65536), 4);
+     }
+ }
+ void NativeAeHost::write_layer_def(uint64_t addr, uint64_t data, int w, int h,
+@@ -1422,6 +1481,8 @@ void NativeAeHost::refresh_in_data() {
+     rt.cpu.write_raw_int(in_addr_ + kInVersion + 2, 28, 2);
+     w32(kInApplId, 0x46585443);
+     w32(kInNumParams, (uint32_t)params.size());
++    w32(kInCurrentTime,
++        (uint32_t)(int32_t)std::llround(time_seconds * 30.0));
+     w32(kInTimeStep, 1);
+     w32(kInTotalTime, 300);
+     w32(kInLocalStep, 1);
+@@ -1511,6 +1572,27 @@ void NativeAeHost::set_param(const std::string& name, double value) {
+         }
+     throw std::runtime_error("no param " + name);
+ }
++void NativeAeHost::set_param_at(int index, const double v[4]) {
++    if (index <= 0 || index >= (int)params.size()) return;
++    GuestParam& p = params[index];
++    std::string t = p.type_name();
++    if (t == "COLOR") {
++        // Host colour components are a,r,g,b in 0..1; guest is u8.
++        p.value = std::clamp(v[0], 0.0, 1.0) * 255.0;
++        p.value2 = std::clamp(v[1], 0.0, 1.0) * 255.0;
++        p.value3 = std::clamp(v[2], 0.0, 1.0) * 255.0;
++        p.value4 = std::clamp(v[3], 0.0, 1.0) * 255.0;
++    } else if (t == "POINT") {
++        p.value = v[0];
++        p.value2 = v[1];
++    } else if (t == "POPUP") {
++        // Host choice properties are 0-based; PF popup is 1-based.
++        p.value = std::llround(v[0]) + 1;
++    } else {
++        p.value = v[0];
++    }
++    p.has_value = true;
++}
+ std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
+                                         int w, int h) {
+     width = w;
+diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
+index 9a5fc7c..5239602 100644
+--- a/shared/cpp/ae_hostemu/pe_pf.h
++++ b/shared/cpp/ae_hostemu/pe_pf.h
+@@ -88,6 +88,11 @@ struct GuestParam {
+     std::string name;
+     int param_type = 9, param_id = 0, flags = 0, ui_flags = 0;
+     double value = 0, dephault = 0;
++    // Extra components (patch 0042): POINT x/y in value/value2,
++    // COLOR a,r,g,b (0..255) in value..value4. Defaults mirror in
++    // dephault2..4 so the host UI can seed from the guest default.
++    double value2 = 0, value3 = 0, value4 = 0;
++    double dephault2 = 0, dephault3 = 0, dephault4 = 0;
+     bool has_value = false;
+     std::string names;        // popup choices
+     int num_choices = 0;
+@@ -119,6 +124,14 @@ class NativeAeHost {
+     PfOut global_setup();
+     const std::vector<GuestParam>& params_setup();
+     void set_param(const std::string& name, double value);
++    // Set parameter `index` (0 = input layer, ignored) from host
++    // components: scalar in v[0], POINT in v[0..1], COLOR a,r,g,b
++    // in v[0..3] as 0..1. Index-based so duplicate guest names and
++    // animated host properties map unambiguously (patch 0042).
++    void set_param_at(int index, const double v[4]);
++    // Layer-local frame time for PF_InData.current_time (patch
++    // 0042); time_scale stays 30, so current_time = seconds * 30.
++    double time_seconds = 0;
+     // float ARGB pixels in/out (width*height*4 floats)
+     std::vector<float> render(const std::vector<float>& pixels, int w, int h);
+     void shutdown();
+diff --git a/shared/cpp/ae_hostemu_jni.cpp b/shared/cpp/ae_hostemu_jni.cpp
+index df3f66a..e7c0a77 100644
+--- a/shared/cpp/ae_hostemu_jni.cpp
++++ b/shared/cpp/ae_hostemu_jni.cpp
+@@ -7,7 +7,12 @@
+ // writable+executable pages.  See README-native.md.
+ #include <jni.h>
+ #include "ae_hostemu/pe_pf.h"
++#include "ae_native_effect.h"
+ #include <cstdio>
++#include <cstring>
++#include <map>
++#include <memory>
++#include <mutex>
+ 
+ namespace {
+ std::vector<uint8_t> bytes_of(JNIEnv* env, jbyteArray arr) {
+@@ -48,6 +53,58 @@ Session* open_session(const std::vector<uint8_t>& data) {
+ }
+ }  // namespace
+ 
++// ---- Scene-resident effect sessions (patch 0042) ----
++// Kotlin registers each imported plug-in once under its effect id;
++// the renderer installed into amengine's registry (ae_native_effect.h)
++// then runs the guest from chain() on every frame the layer renders.
++// Sessions persist across frames so GLOBAL/sequence data and the
++// interpreter state behave like a resident AE effect; a per-session
++// mutex serialises renders (the guest is single-threaded state).
++namespace {
++struct RegisteredEffect {
++    std::unique_ptr<Session> session;
++    std::mutex lock;
++    bool sequence_started = false;
++};
++std::mutex gRegistryLock;
++std::map<std::string, std::shared_ptr<RegisteredEffect>> gRegistry;
++
++bool render_registered(const std::string& effectId, int width, int height,
++                       float* argb,
++                       const std::vector<am::AeNativeParamValue>& params,
++                       double timeSeconds) {
++    std::shared_ptr<RegisteredEffect> entry;
++    {
++        std::lock_guard<std::mutex> lock(gRegistryLock);
++        auto it = gRegistry.find(effectId);
++        if (it == gRegistry.end()) return false;
++        entry = it->second;
++    }
++    std::lock_guard<std::mutex> lock(entry->lock);
++    try {
++        auto* host = entry->session->host;
++        if (!entry->sequence_started) {
++            host->send("SEQUENCE_SETUP");
++            entry->sequence_started = true;
++        }
++        host->time_seconds = timeSeconds;
++        for (const auto& p : params) host->set_param_at(p.index, p.v.data());
++        std::vector<float> in(argb, argb + (size_t)width * height * 4);
++        std::vector<float> out = host->render(in, width, height);
++        if (out.size() != in.size()) return false;
++        std::memcpy(argb, out.data(), out.size() * sizeof(float));
++        return true;
++    } catch (const std::exception&) {
++        return false;
++    }
++}
++
++bool known_registered(const std::string& effectId) {
++    std::lock_guard<std::mutex> lock(gRegistryLock);
++    return gRegistry.count(effectId) != 0;
++}
++}  // namespace
++
+ extern "C" {
+ 
+ // Probe: load + ABOUT/GLOBAL_SETUP/PARAMS_SETUP, return JSON report.
+@@ -66,12 +123,26 @@ Java_app_absentmotion_aecompat_AeNativePlugin_nativeProbe(
+                           ",\"params\":[";
+         for (size_t i = 0; i < params.size(); ++i) {
+             if (i) out += ",";
+-            char buf[64];
+-            snprintf(buf, sizeof(buf), "%g", params[i].value);
+-            out += "{\"name\":\"" + json_escape(params[i].name) +
+-                   "\",\"type\":\"" + params[i].type_name() +
++            // Patch 0042: full parameter schema so the host can
++            // build a real parameter UI (defaults, ranges, popup
++            // choices, colour/point components) for the scene
++            // effect stack. Additive fields; older readers ignore.
++            const auto& p = params[i];
++            char buf[512];
++            snprintf(buf, sizeof(buf),
++                     "%g,\"default\":%g,\"min\":%g,\"max\":%g,"
++                     "\"sliderMin\":%g,\"sliderMax\":%g,"
++                     "\"value2\":%g,\"value3\":%g,\"value4\":%g,"
++                     "\"default2\":%g,\"default3\":%g,\"default4\":%g,"
++                     "\"paramId\":%d,\"numChoices\":%d",
++                     p.value, p.dephault, p.valid_min, p.valid_max,
++                     p.slider_min, p.slider_max, p.value2, p.value3,
++                     p.value4, p.dephault2, p.dephault3, p.dephault4,
++                     p.param_id, p.num_choices);
++            out += "{\"name\":\"" + json_escape(p.name) +
++                   "\",\"type\":\"" + p.type_name() +
+                    "\",\"value\":" + buf + ",\"names\":\"" +
+-                   json_escape(params[i].names) + "\"}";
++                   json_escape(p.names) + "\"}";
+         }
+         out += "],\"missingImports\":[";
+         for (size_t i = 0; i < s->rt.missing_imports.size(); ++i) {
+@@ -126,4 +197,44 @@ Java_app_absentmotion_aecompat_AeNativePlugin_nativeRender(
+     }
+ }
+ 
++
++// Register (or replace) a plug-in binary under `effectId` and make
++// sure the chain() renderer is installed. Returns false when the
++// binary does not load / has no EffectMain; the previous session
++// for the id is kept in that case.
++JNIEXPORT jboolean JNICALL
++Java_app_absentmotion_aecompat_AeNativePlugin_nativeRegisterEffect(
++    JNIEnv* env, jobject, jstring effectId, jbyteArray plugin) {
++    try {
++        const char* idChars = env->GetStringUTFChars(effectId, nullptr);
++        if (!idChars) return JNI_FALSE;
++        std::string id(idChars);
++        env->ReleaseStringUTFChars(effectId, idChars);
++        auto entry = std::make_shared<RegisteredEffect>();
++        entry->session.reset(open_session(bytes_of(env, plugin)));
++        entry->session->host->about();
++        entry->session->host->global_setup();
++        entry->session->host->params_setup();
++        {
++            std::lock_guard<std::mutex> lock(gRegistryLock);
++            gRegistry[id] = entry;
++        }
++        am::RegisterAeNativeRenderer(render_registered);
++        am::RegisterAeNativeKnown(known_registered);
++        return JNI_TRUE;
++    } catch (const std::exception&) {
++        return JNI_FALSE;
++    }
++}
++
++JNIEXPORT jboolean JNICALL
++Java_app_absentmotion_aecompat_AeNativePlugin_nativeEffectRegistered(
++    JNIEnv* env, jobject, jstring effectId) {
++    const char* idChars = env->GetStringUTFChars(effectId, nullptr);
++    if (!idChars) return JNI_FALSE;
++    std::string id(idChars);
++    env->ReleaseStringUTFChars(effectId, idChars);
++    return known_registered(id) ? JNI_TRUE : JNI_FALSE;
++}
++
+ }  // extern "C"
+diff --git a/shared/cpp/ae_native_effect.cpp b/shared/cpp/ae_native_effect.cpp
+new file mode 100644
+index 0000000..266838a
+--- /dev/null
++++ b/shared/cpp/ae_native_effect.cpp
+@@ -0,0 +1,58 @@
++// Added 2026-12-28 (aurea-plugins editor, patch 0042): scene-resident
++// AE native effect registry. See ae_native_effect.h. AbsentMotion is
++// Apache-2.0; LICENSE/NOTICE preserved.
++#include "ae_native_effect.h"
++
++#include <mutex>
++#include <utility>
++
++namespace am {
++namespace {
++std::mutex gLock;
++AeNativeRenderer gRenderer;
++AeNativeKnown gKnown;
++}  // namespace
++
++void RegisterAeNativeRenderer(AeNativeRenderer renderer) {
++    std::lock_guard<std::mutex> lock(gLock);
++    gRenderer = std::move(renderer);
++}
++
++void RegisterAeNativeKnown(AeNativeKnown known) {
++    std::lock_guard<std::mutex> lock(gLock);
++    gKnown = std::move(known);
++}
++
++bool IsAeNativeEffectId(const std::string& id) {
++    static const std::string kPrefix = "ae.native.";
++    return id.size() > kPrefix.size() &&
++           id.compare(0, kPrefix.size(), kPrefix) == 0;
++}
++
++bool AeNativeEffectAvailable(const std::string& id) {
++    if (!IsAeNativeEffectId(id)) return false;
++    AeNativeRenderer renderer;
++    AeNativeKnown known;
++    {
++        std::lock_guard<std::mutex> lock(gLock);
++        renderer = gRenderer;
++        known = gKnown;
++    }
++    if (!renderer) return false;
++    return !known || known(id);
++}
++
++bool RenderAeNativeEffect(const std::string& effectId, int width, int height,
++                          float* argb,
++                          const std::vector<AeNativeParamValue>& params,
++                          double timeSeconds) {
++    AeNativeRenderer renderer;
++    {
++        std::lock_guard<std::mutex> lock(gLock);
++        renderer = gRenderer;
++    }
++    if (!renderer || !argb || width <= 0 || height <= 0) return false;
++    return renderer(effectId, width, height, argb, params, timeSeconds);
++}
++
++}  // namespace am
+diff --git a/shared/cpp/ae_native_effect.h b/shared/cpp/ae_native_effect.h
+new file mode 100644
+index 0000000..f748936
+--- /dev/null
++++ b/shared/cpp/ae_native_effect.h
+@@ -0,0 +1,83 @@
++#pragma once
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0042). AbsentMotion
++// is Apache-2.0; LICENSE/NOTICE are preserved and this file is an
++// addition by the aurea-plugins editor project.
++//
++// Scene-resident AE native effects: a guest .aex binary imported by
++// the user becomes a real entry in a layer's effect stack (effect id
++// "ae.native.<sha256-prefix>"), so chain() in effects.cpp runs it on
++// every render -- preview, scrub and export -- with the layer's
++// animated property values, exactly like a built-in or compat
++// effect. There is no matchName catalog substitution: the guest
++// binary itself executes in the x86-64 interpreter
++// (shared/cpp/ae_hostemu/).
++//
++// This header is the boundary between the two libraries that cannot
++// link each other directly on Android: amengine (effects.cpp,
++// -fno-exceptions) owns this registry; libaehostemu (exceptions,
++// interpreter + PF host) installs the renderer function pointer and
++// the per-plugin sessions behind it. On iOS/PC both halves live in
++// one library and the same registration runs. With no renderer
++// registered (plug-in file missing, library unavailable) chain()
++// leaves the layer input untouched and reports the effect inactive
++// through AeNativeEffectAvailable -- never a fake substitute.
++
++#include <array>
++#include <cstdint>
++#include <functional>
++#include <string>
++#include <vector>
++
++namespace am {
++
++// One animated parameter value at frame time. `index` is the guest
++// PF parameter index (0 is the input layer and is never sent).
++// Components follow the host property encoding: scalar/choice/
++// checkbox/angle in v[0]; point in v[0..1] (layer pixels); colour in
++// v[0..3] as a,r,g,b in 0..1.
++struct AeNativeParamValue {
++    int index = 0;
++    std::array<double, 4> v{0, 0, 0, 0};
++};
++
++// Render `effectId` over tightly packed float ARGB pixels
++// (width*height*4, unpremultiplied, top-left origin) in place.
++// Returns false when the plug-in is not registered or the guest
++// failed; the caller then keeps the unmodified input. Called on the
++// render thread; implementations serialise guest sessions
++// internally. `timeSeconds` is the layer-local time so time-aware
++// guests see the frame being rendered.
++using AeNativeRenderer = std::function<bool(
++    const std::string& effectId, int width, int height, float* argb,
++    const std::vector<AeNativeParamValue>& params, double timeSeconds)>;
++
++// Install (or clear with nullptr) the renderer. Exported with
++// default visibility so libaehostemu can register across the
++// Android library boundary; thread-safe.
++#if defined(_WIN32)
++#define AM_AE_NATIVE_EXPORT __declspec(dllexport)
++#else
++#define AM_AE_NATIVE_EXPORT __attribute__((visibility("default")))
++#endif
++AM_AE_NATIVE_EXPORT void RegisterAeNativeRenderer(AeNativeRenderer renderer);
++
++// True when `id` names a scene-resident native effect, whether or
++// not its binary is currently registered.
++bool IsAeNativeEffectId(const std::string& id);
++
++// True when a renderer is installed and reports `id` registered.
++// The renderer answers through AeNativeRendererKnown below; a null
++// known-check means "assume registered" so single-library builds
++// that register sessions lazily still render.
++using AeNativeKnown = std::function<bool(const std::string& effectId)>;
++AM_AE_NATIVE_EXPORT void RegisterAeNativeKnown(AeNativeKnown known);
++bool AeNativeEffectAvailable(const std::string& id);
++
++// Run the registered renderer; false when none is installed.
++bool RenderAeNativeEffect(const std::string& effectId, int width, int height,
++                          float* argb,
++                          const std::vector<AeNativeParamValue>& params,
++                          double timeSeconds);
++
++}  // namespace am
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index ac60292..6588975 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -1,5 +1,6 @@
+ #include "effects.h"
+ #include "ml_backend_bridge.h"  // Added 2026-12-28 (patch 0018 ML backend path)
++#include "ae_native_effect.h"  // Added 2026-12-28 (patch 0042 scene AE native effects)
+ #include "audio_spectrum.h"  // Added 2026-12-27 (batch 8 audio)
+ #include "depth.h"
+ 
+@@ -2722,7 +2723,11 @@ bool EffectRuntime::active(const Layer& layer) const {
+     return std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
+         if (e.hidden) return false;
+         const Definition* d = find(e.id);
+-        return BuiltIn(e.id) || pieces3d::IsEffect(e.id) || (d && d->shader);
++        // Patch 0042: a registered guest binary is a live stack
++        // effect; unregistered (file not imported on this device)
++        // it passes through instead of substituting anything.
++        return BuiltIn(e.id) || pieces3d::IsEffect(e.id) ||
++               (d && d->shader) || AeNativeEffectAvailable(e.id);
+     });
+ }
+ 
+@@ -2807,6 +2812,8 @@ void EffectRuntime::forgetHeld(bool caches) {
+         fHeld.clear();
+     }
+     fHistory.clear();
++    fAeNativeCache.clear();
++    fAeNativeOrder.clear();
+     {
+         // ML results key on (layer, frame, params) only -- the input
+         // content hash arrives with frame readback -- so a held-cache
+@@ -3083,7 +3090,8 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+         for (size_t j = from; j < end; j++) {
+             const LayerEffect& next = layer.effects[j];
+             if (next.hidden || next.id == kLift || (layer.video && next.id == "absent.datamosh")) continue;
+-            if (next.id == kPuppet || BuiltIn(next.id)) return false;
++            if (next.id == kPuppet || BuiltIn(next.id) ||
++                IsAeNativeEffectId(next.id)) return false;
+             const Definition* d = find(next.id);
+             if (d && d->shader && (!d->pointwise || d->blurred)) return false;
+         }
+@@ -3097,7 +3105,8 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             const LayerEffect& next = layer.effects[j];
+             if (next.hidden || next.id == kLift || (layer.video && next.id == "absent.datamosh")) continue;
+             const Definition* d = find(next.id);
+-            if (!BuiltIn(next.id) && !(d && d->shader)) continue;
++            if (!BuiltIn(next.id) && !(d && d->shader) &&
++                !IsAeNativeEffectId(next.id)) continue;
+             float r = 0;
+             if (!TightEffectReach(next, d ? &d->defaults : nullptr, t, area, scene, &r) || !std::isfinite(r)) return reach;
+             sum += r;
+@@ -3130,6 +3139,124 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             flushColor();
+             f = PuppetFilter(e, defaults, t, timeMs, area, placed, bounds, f ? f->computeFastBounds(drawn) : drawn, reach, f);
+             if (!f) continue;
++        } else if (IsAeNativeEffectId(e.id)) {
++            // Scene-resident AE native effect (patch 0042): the
++            // guest .aex binary runs in the interpreter on the
++            // rasterised chain input, with this layer's animated
++            // property values (p<guest index>) at frame time, and
++            // its output replaces the chain input -- so effects
++            // above and below it in the stack compose normally on
++            // every preview/scrub/export frame. Unregistered
++            // binaries and guest failures pass the input through
++            // unchanged; nothing is substituted by name.
++            flushColor();
++            if (AeNativeEffectAvailable(e.id) && bounds.isFinite() &&
++                !bounds.isEmpty()) {
++                const bool exportQuality = fMl->exportQuality;
++                const float cap = exportQuality ? 3840.0f : 1280.0f;
++                const float scale = std::min(
++                    1.0f, cap / std::max(bounds.width(), bounds.height()));
++                const int w = std::max(
++                    1, (int)std::lround(bounds.width() * scale));
++                const int h = std::max(
++                    1, (int)std::lround(bounds.height() * scale));
++                std::vector<AeNativeParamValue> params;
++                for (const Property& p : e.props) {
++                    if (p.name.size() < 2 || p.name[0] != 'p') continue;
++                    char* end = nullptr;
++                    const long index = std::strtol(p.name.c_str() + 1, &end, 10);
++                    if (!end || *end != 0 || index <= 0 || index > 512)
++                        continue;
++                    AeNativeParamValue value;
++                    value.index = (int)index;
++                    const int components = p.type == "color" ? 4
++                                           : p.type == "vec2" ? 2 : 1;
++                    for (int i = 0; i < components; i++)
++                        value.v[i] = Value(e, defaults, p.name, i, t, 0);
++                    params.push_back(value);
++                }
++                std::vector<uint8_t> rgba;
++                if (RasterizeMlInput(f, fMlSource, fMlGrab, bounds, w, h,
++                                     &rgba)) {
++                    uint64_t key = 1469598103934665603ull;
++                    const auto mix = [&](uint64_t v) {
++                        key ^= v;
++                        key *= 1099511628211ull;
++                    };
++                    for (char ch : e.id) mix((uint64_t)(unsigned char)ch);
++                    mix((uint64_t)w);
++                    mix((uint64_t)h);
++                    mix((uint64_t)std::llround(seconds * 240.0));
++                    for (const auto& p : params) {
++                        mix((uint64_t)p.index);
++                        for (double component : p.v) {
++                            uint64_t bits;
++                            std::memcpy(&bits, &component, 8);
++                            mix(bits);
++                        }
++                    }
++                    for (uint8_t byte : rgba) mix(byte);
++                    sk_sp<SkImage> image;
++                    bool cached = false;
++                    if (auto hit = fAeNativeCache.find(key);
++                        hit != fAeNativeCache.end()) {
++                        image = hit->second;
++                        cached = true;
++                    }
++                    if (!cached) {
++                        std::vector<float> argb((size_t)w * h * 4);
++                        for (size_t i = 0; i < (size_t)w * h; i++) {
++                            argb[i * 4 + 0] = rgba[i * 4 + 3] / 255.0f;
++                            argb[i * 4 + 1] = rgba[i * 4 + 0] / 255.0f;
++                            argb[i * 4 + 2] = rgba[i * 4 + 1] / 255.0f;
++                            argb[i * 4 + 3] = rgba[i * 4 + 2] / 255.0f;
++                        }
++                        if (RenderAeNativeEffect(e.id, w, h, argb.data(),
++                                                 params, seconds)) {
++                            // F16 so guest HDR values above 1
++                            // survive into the chain instead of
++                            // clipping at 8 bits.
++                            std::vector<uint16_t> out((size_t)w * h * 4);
++                            for (size_t i = 0; i < (size_t)w * h; i++) {
++                                const auto channel = [&](float v, float hi) {
++                                    if (!std::isfinite(v)) v = 0;
++                                    return scenepass::FloatToHalf(
++                                        std::clamp(v, -4.0f, hi));
++                                };
++                                out[i * 4 + 0] = channel(argb[i * 4 + 1], 16.0f);
++                                out[i * 4 + 1] = channel(argb[i * 4 + 2], 16.0f);
++                                out[i * 4 + 2] = channel(argb[i * 4 + 3], 16.0f);
++                                out[i * 4 + 3] = channel(argb[i * 4 + 0], 1.0f);
++                            }
++                            const SkImageInfo info = SkImageInfo::Make(
++                                w, h, kRGBA_F16_SkColorType,
++                                kUnpremul_SkAlphaType,
++                                SkColorSpace::MakeSRGB());
++                            image = SkImages::RasterFromData(
++                                info,
++                                SkData::MakeWithCopy(out.data(),
++                                                     out.size() * 2),
++                                (size_t)w * 8);
++                        }
++                        if (!fAeNativeCache.count(key))
++                            fAeNativeOrder.push_back(key);
++                        fAeNativeCache[key] = image;
++                        while (fAeNativeCache.size() > 48 &&
++                               !fAeNativeOrder.empty()) {
++                            fAeNativeCache.erase(fAeNativeOrder.front());
++                            fAeNativeOrder.pop_front();
++                        }
++                    }
++                    if (image) {
++                        const SkRect whole =
++                            SkRect::MakeWH((float)w, (float)h);
++                        f = SkImageFilters::Image(
++                            image, whole, bounds,
++                            SkSamplingOptions(SkFilterMode::kLinear));
++                        any = true;
++                    }
++                }
++            }
+         } else if (BuiltIn(e.id)) {
+             flushColor();
+             const auto value = [&](const char* name, int i, float fallback) { return Value(e, defaults, name, i, t, fallback); };
+@@ -4018,10 +4145,13 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+             self->fMlGrab = std::move(previousGrab);
+         }
+     } mlSourceScope{this, fMlSource, fMlGrab, false};
+-    if (mlBackendRegistered() &&
+-        std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
+-            const Definition* d = e.hidden ? nullptr : find(e.id);
+-            return d && !d->mlPasses.empty();
++    if (std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
++            if (e.hidden) return false;
++            // Patch 0042: native guest effects rasterise their
++            // chain input through the same source/grab pair.
++            if (AeNativeEffectAvailable(e.id)) return true;
++            const Definition* d = find(e.id);
++            return mlBackendRegistered() && d && !d->mlPasses.empty();
+         })) {
+         fMlSource = source;
+         fMlGrab = grab;
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index b0bb1f3..1c4d7d4 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -273,6 +273,14 @@ private:
+     // Restored by a scope guard in draw(); empty otherwise.
+     mutable std::function<void(SkCanvas*)> fMlSource;
+     mutable Grab fMlGrab;
++    // Scene-resident AE native effects (patch 0042): result cache
++    // keyed by hash(effect id, raster size, animated params, input
++    // pixels, quantised layer time). A scrub over a static layer or
++    // a repeated preview frame reuses the guest render instead of
++    // re-running the interpreter; any param/input/time change
++    // misses. Null image = cached guest failure for that exact key.
++    mutable std::map<uint64_t, sk_sp<SkImage>> fAeNativeCache;
++    mutable std::deque<uint64_t> fAeNativeOrder;
+     // Simulation checkpoints + optional compute backend (batch 6).
+     // Cleared with the other caches in forgetHeld().
+     mutable simulation::Checkpoints fSimCheckpoints;
+diff --git a/shared/kotlin/app/absentmotion/aecompat/AeNativeEffectStore.kt b/shared/kotlin/app/absentmotion/aecompat/AeNativeEffectStore.kt
+new file mode 100644
+index 0000000..b185396
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/aecompat/AeNativeEffectStore.kt
+@@ -0,0 +1,226 @@
++package app.absentmotion.aecompat
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0042). AbsentMotion
++// is Apache-2.0; LICENSE/NOTICE are preserved and this file is an
++// addition by the aurea-plugins editor project.
++//
++// Persistent home for imported AE native plug-ins (.aex PE binaries)
++// so they stay resident in the scene effect stack across restarts:
++// the binary and its probe report (parameter schema) live under
++// filesDir/ae-native-plugins/<sha256>.{aex,json}; the effect id is
++// "ae.native.<sha256 prefix>". EffectCatalog.read merges one
++// EffectDefinition per stored plug-in (parameter UI generated from
++// the guest's own PARAMS_SETUP schema, in guest order) and registers
++// the binary with the C++ interpreter, whose renderer chain() calls
++// on every frame. No matchName catalog substitution anywhere: the
++// guest binary itself executes; a missing binary passes through.
++
++import app.absentmotion.effects.EffectDefinition
++import app.absentmotion.effects.EffectParam
++import app.absentmotion.platform.Context
++import java.io.File
++import java.security.MessageDigest
++import java.util.Locale
++import org.json.JSONObject
++
++internal const val AE_NATIVE_EFFECT_PREFIX = "ae.native."
++
++internal fun aeNativeEffectId(sha256: String): String =
++    AE_NATIVE_EFFECT_PREFIX + sha256.take(24)
++
++internal fun aeNativeSha256(bytes: ByteArray): String =
++    MessageDigest.getInstance("SHA-256").digest(bytes)
++        .joinToString("") { String.format(Locale.ROOT, "%02x", it) }
++
++internal class AeNativeEffectStore(private val filesDir: File) {
++    constructor(context: Context) : this(context.filesDir)
++
++    private val directory = File(filesDir, "ae-native-plugins")
++
++    /** Store [bytes] with its probe [reportJson]; returns effect id. */
++    fun install(bytes: ByteArray, reportJson: String): String {
++        val sha = aeNativeSha256(bytes)
++        directory.mkdirs()
++        val binary = File(directory, "$sha.aex")
++        if (!binary.isFile || binary.length() != bytes.size.toLong()) {
++            val staging = File(directory, "$sha.aex.tmp")
++            staging.writeBytes(bytes)
++            if (!staging.renameTo(binary)) {
++                staging.copyTo(binary, overwrite = true)
++                staging.delete()
++            }
++        }
++        File(directory, "$sha.json").writeText(reportJson)
++        val id = aeNativeEffectId(sha)
++        AeNativePlugin.registerEffect(id, bytes)
++        return id
++    }
++
++    /**
++     * Definitions for every stored plug-in, registering each binary
++     * with the interpreter as a side effect (idempotent; a binary
++     * that no longer loads keeps its definition so saved scenes
++     * still show the effect and its parameters, rendering as
++     * pass-through until the file is re-imported).
++     */
++    fun definitions(): List<EffectDefinition> {
++        val reports = directory.listFiles { file ->
++            file.name.endsWith(".json")
++        } ?: return emptyList()
++        return reports.sortedBy { it.name }.mapNotNull { reportFile ->
++            runCatching {
++                val sha = reportFile.name.removeSuffix(".json")
++                val report = JSONObject(reportFile.readText())
++                if (report.has("error")) return@mapNotNull null
++                val binary = File(directory, "$sha.aex")
++                if (binary.isFile) {
++                    val bytes = binary.readBytes()
++                    if (aeNativeSha256(bytes) == sha) {
++                        AeNativePlugin.registerEffect(
++                            aeNativeEffectId(sha), bytes,
++                        )
++                    }
++                }
++                aeNativeDefinition(sha, report)
++            }.getOrNull()
++        }
++    }
++}
++
++/** Build the host effect definition from a guest probe report. */
++internal fun aeNativeDefinition(
++    sha256: String,
++    report: JSONObject,
++): EffectDefinition {
++    val about = report.optString("about").trim()
++    val name = about.lineSequence().firstOrNull()
++        ?.substringBefore("  ")?.trim()
++        ?.takeIf { it.isNotEmpty() } ?: "AE Native Plug-in"
++    val params = ArrayList<EffectParam>()
++    val unsupported = ArrayList<String>()
++    val guestParams = report.optJSONArray("params")
++    if (guestParams != null) {
++        for (index in 0 until guestParams.length()) {
++            val guest = guestParams.optJSONObject(index) ?: continue
++            if (index == 0) continue // input layer
++            val param = aeNativeParam(index, guest)
++            if (param != null) params += param
++            else unsupported += guest.optString("name", "param $index") +
++                " (" + guest.optString("type") + ")"
++        }
++    }
++    val notes = buildString {
++        append("AE native plug-in, executed in the built-in x86-64 ")
++        append("interpreter. ")
++        if (about.isNotEmpty()) append(about)
++        if (unsupported.isNotEmpty()) {
++            append(" Parameters without a host control (guest ")
++            append("default applies): ")
++            append(unsupported.joinToString(", "))
++            append(".")
++        }
++    }
++    return EffectDefinition(
++        id = aeNativeEffectId(sha256),
++        key = "ae-native-" + sha256.take(12),
++        name = name.take(80),
++        category = "other",
++        description = notes,
++        params = params,
++        native = true,
++    )
++}
++
++private fun aeNativeParam(index: Int, guest: JSONObject): EffectParam? {
++    val id = "p$index"
++    val label = guest.optString("name").ifBlank { "Parameter $index" }
++    fun num(field: String, fallback: Double = 0.0): Double =
++        guest.optDouble(field, fallback).takeIf { it.isFinite() } ?: fallback
++    val value = num("value")
++    val default = num("default", value)
++    return when (guest.optString("type")) {
++        "FLOAT_SLIDER", "SLIDER", "FIXED" -> {
++            var min = num("min", Double.NaN)
++            var max = num("max", Double.NaN)
++            if (!(min < max)) {
++                min = num("sliderMin", Double.NaN)
++                max = num("sliderMax", Double.NaN)
++            }
++            if (!(min < max)) {
++                min = minOf(default, 0.0)
++                max = maxOf(default, 1.0)
++                if (min == max) max = min + 1.0
++            }
++            val sliderMin = num("sliderMin", Double.NaN)
++            val sliderMax = num("sliderMax", Double.NaN)
++            val slider = if (sliderMin < sliderMax &&
++                sliderMin >= min && sliderMax <= max
++            ) {
++                sliderMin.toFloat() to sliderMax.toFloat()
++            } else {
++                min.toFloat() to max.toFloat()
++            }
++            EffectParam(
++                id = id, label = label, kind = "float",
++                default = default.toFloat().toString(),
++                min = min.toFloat(), max = max.toFloat(),
++                step = if (guest.optString("type") == "SLIDER") 1f
++                else 0.01f,
++                slider = slider,
++            )
++        }
++        "ANGLE" -> {
++            var min = num("min", Double.NaN)
++            var max = num("max", Double.NaN)
++            if (!(min < max)) {
++                min = -360.0
++                max = 360.0
++            }
++            EffectParam(
++                id = id, label = label, kind = "angle",
++                default = default.toFloat().toString(),
++                min = min.toFloat(), max = max.toFloat(), step = 1f,
++                slider = min.toFloat() to max.toFloat(),
++            )
++        }
++        "CHECKBOX" -> EffectParam(
++            id = id, label = label, kind = "switch",
++            default = (default != 0.0).toString(),
++        )
++        "POPUP" -> {
++            val options = guest.optString("names")
++                .split('|').map { it.trim() }.filter { it.isNotEmpty() }
++            if (options.isEmpty()) return null
++            // Guest popup values are 1-based; host choice is 0-based
++            // (converted back in NativeAeHost::set_param_at).
++            val chosen = (default.toInt() - 1).coerceIn(options.indices)
++            EffectParam(
++                id = id, label = label, kind = "choice",
++                default = chosen.toString(),
++                min = 0f, max = (options.size - 1).toFloat(), step = 1f,
++                options = options,
++            )
++        }
++        "COLOR" -> {
++            fun channel(field: String, fallbackField: String): Int =
++                num(field, num(fallbackField)).toInt().coerceIn(0, 255)
++            // AE ignores the colour default's alpha (plugins leave
++            // it 0); present opaque instead of a transparent swatch.
++            val alpha = channel("default", "value").takeIf { it != 0 } ?: 255
++            val argb = (alpha shl 24) or
++                (channel("default2", "value2") shl 16) or
++                (channel("default3", "value3") shl 8) or
++                channel("default4", "value4")
++            EffectParam(
++                id = id, label = label, kind = "color",
++                default = String.format(Locale.ROOT, "#%08x", argb),
++            )
++        }
++        "POINT" -> EffectParam(
++            id = id, label = label, kind = "point",
++            default = default.toFloat().toString() + "," +
++                num("default2", num("value2")).toFloat().toString(),
++        )
++        else -> null
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/aecompat/AeNativePlugin.kt b/shared/kotlin/app/absentmotion/aecompat/AeNativePlugin.kt
+index 51819f8..21b2efd 100644
+--- a/shared/kotlin/app/absentmotion/aecompat/AeNativePlugin.kt
++++ b/shared/kotlin/app/absentmotion/aecompat/AeNativePlugin.kt
+@@ -60,8 +60,30 @@ object AeNativePlugin {
+         if (loaded) nativeRender(bytes, width, height, pixels, paramValues)
+         else null
+ 
++    /**
++     * Register a plug-in binary as a scene-resident effect under
++     * [effectId] (patch 0042): the C++ session persists and the
++     * render chain runs the guest on every frame a layer carrying
++     * this effect id renders, with the layer's animated property
++     * values. False when the binary does not load.
++     */
++    fun registerEffect(effectId: String, bytes: ByteArray): Boolean =
++        loaded && runCatching { nativeRegisterEffect(effectId, bytes) }
++            .getOrDefault(false)
++
++    fun effectRegistered(effectId: String): Boolean =
++        loaded && runCatching { nativeEffectRegistered(effectId) }
++            .getOrDefault(false)
++
+     private external fun nativeProbe(plugin: ByteArray): String
+ 
++    private external fun nativeRegisterEffect(
++        effectId: String,
++        plugin: ByteArray,
++    ): Boolean
++
++    private external fun nativeEffectRegistered(effectId: String): Boolean
++
+     private external fun nativeRender(
+         plugin: ByteArray,
+         width: Int,
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectCatalog.kt b/shared/kotlin/app/absentmotion/effects/EffectCatalog.kt
+index 0176716..f8336db 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectCatalog.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectCatalog.kt
+@@ -105,6 +105,25 @@ data class EffectCatalog(
+             shownAddedEffects = store.shownEffects, shownAddedCreators = store.shownCreators, mergedPacks = store.mergedPacks)
+     }
+ 
++    /**
++     * Scene-resident AE native plug-ins (patch 0042): one definition
++     * per imported .aex binary, registering the binary with the
++     * interpreter so the render chain runs it wherever a layer's
++     * effect stack carries its id. Re-reading the catalog (engine
++     * start, import) re-registers idempotently.
++     */
++    internal fun withAeNative(context: Context): EffectCatalog {
++        val native = runCatching {
++            app.absentmotion.aecompat.AeNativeEffectStore(context)
++                .definitions()
++        }.getOrDefault(emptyList())
++        if (native.isEmpty()) return this
++        val ids = native.map { it.id }.toSet()
++        return copy(
++            definitions = definitions.filterNot { it.id in ids } + native,
++        )
++    }
++
+     fun bytes(path: String?): ByteArray? = path?.let { p -> runCatching { (addedPictures[p]?.inputStream() ?: open?.invoke(p))?.use { it.readBytes() } }.getOrNull() }
+ 
+     fun drawable(path: String?): Drawable? = bytes(path)?.let { bytes ->
+@@ -151,6 +170,7 @@ data class EffectCatalog(
+                 .let { if (it.message != null) it.copy(message = context.getString(R.string.effects_not_loaded)) else it }
+                 .copy(compat = CompatCatalog.read(context))
+                 .withAdded(AddedEffectStore(context))
++                .withAeNative(context)
+         }
+ 
+         fun parse(language: String = "en", open: (String) -> InputStream): EffectCatalog = runCatching {
+diff --git a/shared/kotlin/app/absentmotion/library/Importer.kt b/shared/kotlin/app/absentmotion/library/Importer.kt
+index 1a57003..ed8c687 100644
+--- a/shared/kotlin/app/absentmotion/library/Importer.kt
++++ b/shared/kotlin/app/absentmotion/library/Importer.kt
+@@ -113,6 +113,9 @@ class Importer(
+     private val asElement: Boolean? = null,
+     private val aeScriptRunner: ((String) -> String?)? = null,
+     private val aeNativeRunner: ((ByteArray) -> String?)? = null,
++    // Patch 0042: install the probed binary as a scene-resident
++    // effect and return its stack instance node (null = report only).
++    private val aeNativeInstall: ((ByteArray, String) -> XmlNode?)? = null,
+ ) {
+     fun import(open: () -> InputStream?): List<ImportReport> = import({}, open)
+ 
+@@ -149,11 +152,67 @@ class Importer(
+                 notes += param.optString("name") + " (" +
+                     param.optString("type") + ")"
+             }
++            // Patch 0042: install the binary into the persistent
++            // native-effect store and put it on a layer's effect
++            // stack, so it renders (and its parameters edit) like
++            // any built-in effect from this scene onward.
++            val effect = aeNativeInstall?.invoke(bytes, reportJson)
++            val title = report.optString("about")
++                .lineSequence().firstOrNull()?.trim()
++                ?.takeIf { it.isNotEmpty() } ?: "AE Native Plug-in"
++            val layer = XmlNode(
++                "shape",
++                linkedMapOf(
++                    "id" to "1", "label" to title.take(80),
++                    "startTime" to "0", "endTime" to "10000",
++                    "fillType" to "color", "s" to ".rect",
++                ),
++                listOfNotNull(
++                    XmlNode(
++                        "fillColor",
++                        mapOf(
++                            "value" to app.absentmotion.model
++                                .formatColor(0xFF808080.toInt()),
++                        ),
++                    ),
++                    XmlNode(
++                        "property",
++                        linkedMapOf(
++                            "name" to "size", "type" to "vec2",
++                            "value" to "1920,1080",
++                        ),
++                    ),
++                    XmlNode(
++                        "transform",
++                        children = listOf(
++                            XmlNode(
++                                "location",
++                                mapOf("value" to "960,540"),
++                            ),
++                        ),
++                    ),
++                    effect,
++                ),
++            )
+             val root = XmlNode(
+                 "scene",
+-                mapOf("title" to "AE Native Plug-in", "width" to "1920", "height" to "1080", "fps" to "30"),
+-                emptyList(),
++                linkedMapOf(
++                    "title" to title.take(80),
++                    "width" to "1920", "height" to "1080",
++                    "exportWidth" to "1920", "exportHeight" to "1080",
++                    "fps" to "30", "totalTime" to "10000",
++                    "bgcolor" to app.absentmotion.model.formatColor(0),
++                    "amver" to app.absentmotion.model.NATIVE_AMVER,
++                    "am" to "app.absentmotion",
++                ),
++                listOf(layer),
+             )
++            for (field in listOf("missingImports", "missingSuites")) {
++                val missing = report.optJSONArray(field) ?: continue
++                for (i in 0 until missing.length()) {
++                    notes += field + ": " + missing.optString(i)
++                }
++            }
+             val sections = listOf(
+                 txt(R.string.library_report_import_notes) to notes.map(::reportText),
+             )
+@@ -632,6 +691,16 @@ class Importer(
+                 migration = EffectMigration.read(context, catalog),
+                 fonts = File(context.filesDir, "fonts/imported"),
+                 asElement = asElement,
++                aeNativeRunner = { bytes ->
++                    app.absentmotion.aecompat.AeNativePlugin.probe(bytes)
++                },
++                aeNativeInstall = { bytes, reportJson ->
++                    val store = app.absentmotion.aecompat
++                        .AeNativeEffectStore(context)
++                    val id = store.install(bytes, reportJson)
++                    store.definitions().firstOrNull { it.id == id }
++                        ?.instance()
++                },
+                 aeScriptRunner = { source ->
+                     when (val result = app.absentmotion.aecompat.AeCompat.runExtendScript(context, source)) {
+                         is app.absentmotion.aecompat.AeScriptResult.Done -> result.changeLogJson
+diff --git a/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt b/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
+index 2fca870..a3e03ef 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
+@@ -1,61 +1,43 @@
+-// CEP panel hosting (patch 0037): renders a .zxp panel's HTML in a
+-// WebView with the CSInterface bridge injected; evalScript runs
+-// through AeCompat (QuickJS AE DOM) and the applied scenes are
+-// stored as projects.  Network and file access are off; package
+-// files are served from memory under https://cep.invalid/.
+-// On iOS the WebView standin does not render web content yet, so
+-// the panel area stays blank there (WKWebView backing is the
+-// remaining platform work; the bridge/policy logic is shared).
++// CEP panel hosting (patch 0037; iOS WKWebView backing patch 0042).
++// Renders a .zxp panel's HTML in a WebView with the CSInterface
++// bridge injected; evalScript runs through AeCompat (QuickJS AE DOM)
++// and the applied scenes are stored as projects. Network and file
++// access are off; package files are served from memory only.
++//
++// The dialog itself is platform code, like HelpScreen: Android
++// WebView (android/.../CepPanelDialog.kt), iOS WKWebView with a
++// custom scheme handler + script-message bridge
++// (ios standins CepPanelIos.kt), desktop explicit-unsupported
++// (pc standins CepPanelPc.kt). This file keeps the shared settings
++// entry and the evalScript host logic both WebViews call.
+ // Original code for this editor; base AbsentMotion is Apache-2.0.
+ package app.absentmotion.ui.home
+ 
+-import android.webkit.JavascriptInterface
+-import android.webkit.WebResourceRequest
+-import android.webkit.WebResourceResponse
+-import android.webkit.WebView
+-import android.webkit.WebViewClient
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Modifier
+-import app.absentmotion.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.text.font.FontWeight
+-import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+-import androidx.compose.ui.viewinterop.AndroidView
+-import androidx.compose.ui.window.Dialog
+ import app.absentmotion.R
+-import app.absentmotion.aecompat.CEP_ORIGIN
+ import app.absentmotion.aecompat.CepPackage
+ import app.absentmotion.aecompat.cepEvalScript
+-import app.absentmotion.aecompat.cepMimeType
+-import app.absentmotion.aecompat.cepUrlPolicy
+ import app.absentmotion.library.ProjectStore
+ import app.absentmotion.model.Scene
+-import app.absentmotion.ui.theme.Am
+-import java.io.ByteArrayInputStream
++import app.absentmotion.platform.LocalContext
+ import org.json.JSONObject
+ 
+-/** Native side of window.__cepHost (see CepPackage.cepBridgeScript). */
+-internal class CepHostBridge(
++/**
++ * Shared native side of window.__cepHost (see
++ * CepPackage.cepBridgeScript). [postCallback] delivers
++ * `window.__cepHostCallback(id, result)` into the panel's JS on the
++ * platform WebView; [onReport] surfaces the result in the dialog.
++ */
++internal class CepEvalHost(
+     private val context: android.content.Context,
+-    private val webView: () -> WebView?,
+-    private val onClose: () -> Unit,
+     private val onReport: (String) -> Unit,
++    private val postCallback: (Int, String) -> Unit,
+ ) {
+-    @JavascriptInterface
+     fun evalScript(id: Int, script: String) {
+         Thread {
+             val result = cepEvalScript(context, script) { scenes ->
+@@ -63,115 +45,18 @@ internal class CepHostBridge(
+                 scenes.forEach { store.create(Scene(it)) }
+             }
+             onReport(result)
+-            val quoted = JSONObject.quote(result)
+-            webView()?.post {
+-                webView()?.evaluateJavascript(
+-                    "window.__cepHostCallback($id,$quoted)", null,
+-                )
+-            }
++            postCallback(id, JSONObject.quote(result))
+         }.start()
+     }
+-
+-    @JavascriptInterface
+-    fun close() {
+-        webView()?.post { onClose() }
+-    }
+ }
+ 
+-@Composable
+-internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
+-    val context = LocalContext.current
+-    var report by remember { mutableStateOf<String?>(null) }
+-    var webView by remember { mutableStateOf<WebView?>(null) }
+-    DisposableEffect(Unit) {
+-        onDispose { webView?.destroy() }
+-    }
+-    Dialog(onDismissRequest = onClose) {
+-        Column(
+-            Modifier.fillMaxWidth().background(Am.Panel).padding(12.dp),
+-        ) {
+-            Text(
+-                pkg.name, color = Am.OnDark, fontSize = 16.sp,
+-                fontWeight = FontWeight.SemiBold,
+-            )
+-            Box(
+-                Modifier.fillMaxWidth()
+-                    .height(pkg.height.coerceIn(240, 720).dp),
+-            ) {
+-                AndroidView(
+-                    factory = { base ->
+-                        WebView(base).apply {
+-                            settings.javaScriptEnabled = true
+-                            settings.allowFileAccess = false
+-                            settings.allowContentAccess = false
+-                            settings.domStorageEnabled = false
+-                            settings.blockNetworkLoads = true
+-                            val bridge = CepHostBridge(
+-                                base.applicationContext,
+-                                { webView },
+-                                onClose,
+-                            ) { result -> report = result }
+-                            addJavascriptInterface(bridge, "__cepHost")
+-                            webViewClient = object : WebViewClient() {
+-                                override fun shouldOverrideUrlLoading(
+-                                    view: WebView?,
+-                                    request: WebResourceRequest?,
+-                                ): Boolean =
+-                                    cepUrlPolicy(
+-                                        request?.url?.toString() ?: "",
+-                                        pkg.entry,
+-                                    ) == null
+-
+-                                override fun shouldInterceptRequest(
+-                                    view: WebView?,
+-                                    request: WebResourceRequest?,
+-                                ): WebResourceResponse? {
+-                                    val path = cepUrlPolicy(
+-                                        request?.url?.toString() ?: "",
+-                                        pkg.entry,
+-                                    ) ?: return WebResourceResponse(
+-                                        "text/plain", "utf-8", 403,
+-                                        "Blocked", emptyMap(),
+-                                        ByteArrayInputStream(ByteArray(0)),
+-                                    )
+-                                    val bytes = pkg.files[path]
+-                                        ?: return WebResourceResponse(
+-                                            "text/plain", "utf-8", 404,
+-                                            "Not Found", emptyMap(),
+-                                            ByteArrayInputStream(ByteArray(0)),
+-                                        )
+-                                    return WebResourceResponse(
+-                                        cepMimeType(path), "utf-8",
+-                                        ByteArrayInputStream(bytes),
+-                                    )
+-                                }
+-                            }
+-                            val csInterface = runCatching {
+-                                base.assets.open("aecompat/csinterface.js")
+-                                    .bufferedReader().use { it.readText() }
+-                            }.getOrDefault("")
+-                            loadDataWithBaseURL(
+-                                CEP_ORIGIN + pkg.entry,
+-                                pkg.entryHtml(csInterface),
+-                                "text/html", "utf-8", null,
+-                            )
+-                            webView = this
+-                        }
+-                    },
+-                    modifier = Modifier.fillMaxSize(),
+-                )
+-            }
+-            val note = report
+-            if (note != null) {
+-                Text(
+-                    stringResource(R.string.cep_panel_report, note),
+-                    color = Am.OnDarkDim, fontSize = 12.sp,
+-                    modifier = Modifier.padding(top = 8.dp),
+-                )
+-            }
+-        }
+-    }
+-}
++/** CSInterface shim text bundled with the AE compat assets. */
++internal fun cepCsInterfaceJs(
++    context: android.content.Context,
++): String = runCatching {
++    context.assets.open("aecompat/csinterface.js")
++        .bufferedReader().use { it.readText() }
++}.getOrDefault("")
+ 
+ /** Settings entry: pick a .zxp and open its panel. */
+ @Composable
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 0780e6d..c2caab1 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3725,6 +3725,7 @@
+     <string name="piano_roll_hint">Tap a cell to add or remove a note. Select a note, then adjust length and velocity.</string>
+     <string name="cep_panel_bad_package">Not a CEP package</string>
+     <string name="cep_panel_report">evalScript: %1$s</string>
++    <string name="cep_panel_desktop_unsupported">CEP panels need an embedded WebView, which the desktop build does not have. Open this .zxp on Android or iOS to run the panel.</string>
+     <string name="collab_open">Collaboration (merge / realtime)</string>
+     <string name="collab_title">Collaboration</string>
+     <string name="collab_merge_hint">Pick base, ours and theirs project XML files, merge, resolve conflicts, then save as a new project.</string>

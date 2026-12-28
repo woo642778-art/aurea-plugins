@@ -66,6 +66,7 @@ class PERuntime:
         self._cxx_exception_stack = []
         self._active_establishers = []
         self._cxx_resume_addr = 0
+        self._unhandled_filter = 0
         self._call_stack = []
         self._data_cells = {}
         self._init_thread_state = {}
@@ -376,6 +377,11 @@ class PERuntime:
         an ExecuteHandlerSignal / continue tuple, or None when this
         segment has no handler (signal keeps its search state so the
         caller level can continue with the next segment)."""
+        # vectored exception handlers run before any frame handler,
+        # once per exception (innermost segment first)
+        vec = self.dispatcher.run_vectored_handlers(signal, level)
+        if vec is not None:
+            return vec
         self.dispatcher.build_frames(signal, signal.context, level,
                                      HALT_ADDR)
         signal.context = continuation
@@ -390,6 +396,36 @@ class PERuntime:
             self._cxx_resume_addr = 0
         signal.target = result
         return result
+
+    def _run_unhandled_filter(self, signal, level):
+        """SetUnhandledExceptionFilter callback at the unhandled
+        point.  EXCEPTION_CONTINUE_EXECUTION (-1) resumes with the
+        (possibly modified) context; anything else stays unhandled
+        and is recorded on the signal."""
+        if not self._unhandled_filter or signal.fault_context is None:
+            return None
+        ctx = signal.fault_context
+        frame = seh.Frame(index=-1, rip=ctx["rip"], rsp=ctx["rsp"],
+                          regs=dict(ctx["regs"]),
+                          establisher=ctx["rsp"], level=level,
+                          xmm=list(ctx.get("xmm") or [0] * 16))
+        rec = self.dispatcher._write_exception_record(signal)
+        ctx_addr = self.dispatcher._write_context(frame)
+        pointers = self.alloc(16, 16)
+        self.mem.write(pointers, struct.pack("<QQ", rec, ctx_addr))
+        result = self.call_guest(self._unhandled_filter,
+                                 [pointers]) & 0xFFFFFFFF
+        result = result - (1 << 32) if result >> 31 else result
+        self.dispatcher.dispatch_log.append(
+            (signal.code, self._unhandled_filter,
+             "unhandled-filter", result))
+        if result == -1 and not (signal.flags
+                                 & seh.EXCEPTION_NONCONTINUABLE):
+            regs, rip = self.dispatcher._read_context(ctx_addr)
+            return ("continue", regs, rip, level)
+        signal.unhandled_reason = \
+            f"unhandled filter returned {result}"
+        return None
 
     def call_guest(self, addr, args=(), max_steps=50_000_000):
         cpu = self.cpu
@@ -464,6 +500,17 @@ class PERuntime:
                     raise
                 if result is None:
                     if continuation is None:
+                        # vectored continue handlers, then the
+                        # unhandled-exception filter, get their say
+                        # before the exception is reported unhandled
+                        resumed = self.dispatcher.run_vectored_handlers(
+                            signal, level, continue_handler=True)
+                        if resumed is None:
+                            resumed = self._run_unhandled_filter(
+                                signal, level)
+                        if resumed is not None \
+                                and self._resume(resumed, level):
+                            continue
                         raise seh.UnhandledGuestException(signal)
                     raise signal     # outer level continues dispatch
                 if self._resume(result, level):
@@ -1145,9 +1192,36 @@ class PERuntime:
         S["IsBadReadPtr"] = ret_const(0)
         S["IsBadWritePtr"] = ret_const(0)
         S["RaiseException"] = lambda cpu: self._raise_exception(cpu)
-        S["SetUnhandledExceptionFilter"] = ret_const(0)
-        S["AddVectoredExceptionHandler"] = ret_const(1)
-        S["RemoveVectoredExceptionHandler"] = ret_const(1)
+
+        def _set_unhandled_filter(cpu):
+            prev = self._unhandled_filter
+            self._unhandled_filter = cpu.arg(0)
+            cpu.set_return(prev)
+        S["SetUnhandledExceptionFilter"] = _set_unhandled_filter
+
+        def _add_vectored(continue_handler):
+            def impl(cpu):
+                cpu.set_return(self.dispatcher.add_vectored_handler(
+                    cpu.arg(0), cpu.arg(1), continue_handler))
+            return impl
+
+        def _remove_vectored(continue_handler):
+            def impl(cpu):
+                cpu.set_return(self.dispatcher.remove_vectored_handler(
+                    cpu.arg(0), continue_handler))
+            return impl
+        S["AddVectoredExceptionHandler"] = _add_vectored(False)
+        S["RtlAddVectoredExceptionHandler"] = S[
+            "AddVectoredExceptionHandler"]
+        S["RemoveVectoredExceptionHandler"] = _remove_vectored(False)
+        S["RtlRemoveVectoredExceptionHandler"] = S[
+            "RemoveVectoredExceptionHandler"]
+        S["AddVectoredContinueHandler"] = _add_vectored(True)
+        S["RtlAddVectoredContinueHandler"] = S[
+            "AddVectoredContinueHandler"]
+        S["RemoveVectoredContinueHandler"] = _remove_vectored(True)
+        S["RtlRemoveVectoredContinueHandler"] = S[
+            "RemoveVectoredContinueHandler"]
         S["RtlCaptureContext"] = lambda cpu: self._rtl_capture_context(cpu)
         S["RtlLookupFunctionEntry"] = \
             lambda cpu: self._rtl_lookup_function_entry(cpu)
@@ -1427,11 +1501,9 @@ class PERuntime:
                   "?_Xruntime_error@std@@YAXPEBD@Z "
                   "?terminate@std@@YAXXZ").split():
             S[n] = cxx_error(n)
-        S["__CxxFrameHandler4"] = lambda cpu: (
-            self.missing_handlers.append("__CxxFrameHandler4 (FuncInfo4)")
-            if "__CxxFrameHandler4 (FuncInfo4)"
-            not in self.missing_handlers else None,
-            cpu.set_return(seh.ExceptionContinueSearch))[1]
+        S["__CxxFrameHandler4"] = \
+            lambda cpu: seh.cxx_frame_handler4(self, cpu)
+        S["__GSHandlerCheck_EH4"] = S["__CxxFrameHandler4"]
         S["__std_terminate"] = cxx_error("__std_terminate")
         S["_register_thread_local_exe_atexit_callback"] = \
             lambda cpu: (self._atexit.append(cpu.arg(0)),

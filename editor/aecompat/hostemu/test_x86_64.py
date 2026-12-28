@@ -356,8 +356,8 @@ class TestInteger(unittest.TestCase):
         cpu = run(code, setup)
         self.assertEqual(cpu.reg["rbx"], 0x756E6547)
         for code, exc in (([0xCC], Trap), ([0x0F, 0x0B], Trap),
-                          ([0x62, 0xF2, 0x7D, 0x48, 0xC4, 0xC1],
-                           UnsupportedOpcode)):
+                          ([0x62, 0xF5, 0x6C, 0x48, 0x58, 0xCB],
+                           UnsupportedOpcode)):   # vaddph (FP16)
             cpu = X86Min()
             cpu.load(bytes(code))
             with self.assertRaises(exc):
@@ -648,10 +648,10 @@ class TestAVX(unittest.TestCase):
                          bytes(range(31, 15, -1)))
 
     def test_evex_unsupported_reported(self):
-        # vpconflictd zmm0,zmm1 is outside the implemented AVX-512
+        # vaddph zmm1,zmm2,zmm3 (AVX512-FP16) is outside the
         # subset and must be reported, not silently mis-executed
         cpu = X86Min()
-        cpu.load(bytes([0x62, 0xF2, 0x7D, 0x48, 0xC4, 0xC1, 0xC3]))
+        cpu.load(bytes([0x62, 0xF5, 0x6C, 0x48, 0x58, 0xCB, 0xC3]))
         with self.assertRaises(UnsupportedOpcode):
             cpu.run()
 
@@ -1129,6 +1129,309 @@ class TestEvex(unittest.TestCase):
         self.assertEqual(
             struct.unpack("<16I", cpu.zmm[0].to_bytes(64, "little")),
             tuple(range(19, 32)) + tuple(range(0, 3)))
+
+
+class TestVbmiVnniBf16Scatter(unittest.TestCase):
+    """VBMI/VBMI2, VNNI(+INT8), BF16, IFMA, CD, scatter and
+    compress/expand.  Encodings assembled with clang integrated as
+    (-march=x86-64-v4 -mavx512vbmi{,2} -mavx512vnni -mavx512bf16
+    -mavx512ifma -mavx512cd -mavxvnni{,int8}); expected values are
+    hand-computed from the instruction definitions."""
+
+    def test_vnni_dot_products(self):
+        def setup(cpu):
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16i", *([10] * 16)), "little")
+            cpu.zmm[2] = int.from_bytes(bytes([1, 2, 3, 4] * 16),
+                                        "little")
+            cpu.zmm[3] = int.from_bytes(bytes([255, 1, 255, 1] * 16),
+                                        "little")
+        # vpdpbusd zmm1,zmm2,zmm3: 10 + (1*-1 + 2*1 + 3*-1 + 4*1)
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0x50, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<16i", cpu.zmm[1].to_bytes(64, "little")), (12,) * 16)
+        # vpdpbssd (VNNI-INT8, pp=F2): 10 + (-1+2-3+4) with s8*s8
+        cpu = run([0x62, 0xF2, 0x6F, 0x48, 0x50, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<16i", cpu.zmm[1].to_bytes(64, "little")), (12,) * 16)
+        # vpdpbuud (pp=none): 10 + (255+2+765+4)
+        cpu = run([0x62, 0xF2, 0x6C, 0x48, 0x50, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<16i", cpu.zmm[1].to_bytes(64, "little")), (1036,) * 16)
+
+        def setup_w(cpu):
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16i", *([0] * 16)), "little")
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<32h", *([3, -2] * 16)), "little")
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<32h", *([10, 10] * 16)), "little")
+        # vpdpwssd zmm1,zmm2,zmm3: 3*10 + -2*10 = 10
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0x52, 0xCB, 0xC3], setup_w)
+        self.assertEqual(struct.unpack(
+            "<16i", cpu.zmm[1].to_bytes(64, "little")), (10,) * 16)
+
+        def setup_sat(cpu):
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16i", *([2**31 - 5] * 16)), "little")
+            cpu.zmm[2] = int.from_bytes(bytes([255] * 64), "little")
+            cpu.zmm[3] = int.from_bytes(bytes([127] * 64), "little")
+        # vpdpbusds saturates at INT32_MAX instead of wrapping
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0x51, 0xCB, 0xC3], setup_sat)
+        self.assertEqual(struct.unpack(
+            "<16i", cpu.zmm[1].to_bytes(64, "little")),
+            (2**31 - 1,) * 16)
+
+        def setup_bc(cpu):
+            base = cpu.load_addr + 0x8000
+            cpu.reg["rbx"] = base
+            cpu.write(base, struct.pack("<I", 0x01010101))
+            cpu.zmm[1] = 0
+            cpu.zmm[2] = int.from_bytes(bytes([2] * 64), "little")
+        # vpdpbusds zmm1,zmm2,[rbx]{1to16}: 4 * (2*1) = 8
+        cpu = run([0x62, 0xF2, 0x6D, 0x58, 0x51, 0x0B, 0xC3], setup_bc)
+        self.assertEqual(struct.unpack(
+            "<16i", cpu.zmm[1].to_bytes(64, "little")), (8,) * 16)
+
+        # VEX form: vpdpbssd ymm1,ymm2,ymm3 (AVX-VNNI-INT8)
+        def setup_vex(cpu):
+            cpu.ymm[1] = 0
+            cpu.ymm[2] = int.from_bytes(bytes([1, 2, 3, 4] * 8),
+                                        "little")
+            cpu.ymm[3] = int.from_bytes(bytes([255, 1, 255, 1] * 8),
+                                        "little")
+        cpu = run([0xC4, 0xE2, 0x6F, 0x50, 0xCB, 0xC3], setup_vex)
+        self.assertEqual(struct.unpack(
+            "<8i", cpu.ymm[1].to_bytes(32, "little")), (2,) * 8)
+
+    def test_bf16(self):
+        def bf(v):
+            return struct.unpack("<I", struct.pack("<f", v))[0] >> 16
+
+        def setup(cpu):
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16f", *([1.0] * 16)), "little")
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<32H", *([bf(1.0), bf(2.0)] * 16)),
+                "little")
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<32H", *([bf(3.0), bf(4.0)] * 16)),
+                "little")
+        # vdpbf16ps zmm1,zmm2,zmm3: 1 + 1*3 + 2*4 = 12
+        cpu = run([0x62, 0xF2, 0x6E, 0x48, 0x52, 0xCB, 0xC3], setup)
+        self.assertEqual(zmm_f32(cpu, 1), (12.0,) * 16)
+
+        def setup_cvt(cpu):
+            # 1.00390625 = 0x3F808000: exactly between bf16 1.0 and
+            # 1.0078125, ties-to-even keeps 1.0; 1.01171875 ties up
+            vals = [1.0, 2.0, -0.5, 1.00390625, 1.01171875,
+                    float("inf")] + [0.0] * 10
+            cpu.zmm[2] = int.from_bytes(struct.pack("<16f", *vals),
+                                        "little")
+        # vcvtneps2bf16 ymm1,zmm2
+        cpu = run([0x62, 0xF2, 0x7E, 0x48, 0x72, 0xCA, 0xC3], setup_cvt)
+        got = struct.unpack("<16H", cpu.zmm[1].to_bytes(64, "little")
+                            [:32])
+        self.assertEqual(got[:6], (0x3F80, 0x4000, 0xBF00, 0x3F80,
+                                   0x3F82, 0x7F80))
+
+        def setup_cvt2(cpu):
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<16f", *([2.0] * 16)), "little")
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<16f", *([1.0] * 16)), "little")
+        # vcvtne2ps2bf16 zmm1,zmm2,zmm3: src2 low, src1 high
+        cpu = run([0x62, 0xF2, 0x6F, 0x48, 0x72, 0xCB, 0xC3],
+                  setup_cvt2)
+        got = struct.unpack("<32H", cpu.zmm[1].to_bytes(64, "little"))
+        self.assertEqual(got, (0x3F80,) * 16 + (0x4000,) * 16)
+
+    def test_vbmi(self):
+        def setup_ms(cpu):
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<8Q", *([0x0807060504030201] * 8)),
+                "little")
+            cpu.zmm[3] = int.from_bytes(bytes([0, 8, 16, 60] * 16),
+                                        "little")
+        # vpmultishiftqb zmm1,zmm2,zmm3
+        cpu = run([0x62, 0xF2, 0xED, 0x48, 0x83, 0xCB, 0xC3], setup_ms)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:4]),
+                         [0x01, 0x02, 0x03, 0x00])
+
+        def setup_bit(cpu):
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<8Q", *([0b1010] * 8)), "little")
+            cpu.zmm[3] = int.from_bytes(bytes([0, 1, 2, 3] * 16),
+                                        "little")
+        # vpshufbitqmb k1,zmm2,zmm3
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0x8F, 0xCB, 0xC3], setup_bit)
+        self.assertEqual(cpu.k[1] & 0xF, 0b1010)
+
+        def setup_pop(cpu):
+            cpu.zmm[2] = int.from_bytes(bytes([0xFF, 0x0F] * 32),
+                                        "little")
+        # vpopcntb zmm1,zmm2 / vpopcntw zmm1,zmm2
+        cpu = run([0x62, 0xF2, 0x7D, 0x48, 0x54, 0xCA, 0xC3], setup_pop)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:4]),
+                         [8, 4, 8, 4])
+        cpu = run([0x62, 0xF2, 0xFD, 0x48, 0x54, 0xCA, 0xC3], setup_pop)
+        self.assertEqual(struct.unpack(
+            "<32H", cpu.zmm[1].to_bytes(64, "little"))[:2], (12, 12))
+
+    def test_funnel_shifts(self):
+        def setup(cpu):
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16I", *([0x80000000] * 16)), "little")
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<16I", *([0x00000001] * 16)), "little")
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<16I", *([1] * 16)), "little")
+        # vpshldvd zmm1,zmm2,zmm3: dest on top, count 1
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0x71, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little")), (0,) * 16)
+        # vpshrdvd zmm1,zmm2,zmm3: dest below, src1 fills from top
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0x73, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little")),
+            (0xC0000000,) * 16)
+        # vpshldd zmm1,zmm2,zmm3,5: (1<<5)|(1>>27) with src1=1... use
+        # dest overwritten: src1 zmm2=1, src2 zmm3=1 -> 32
+        cpu = run([0x62, 0xF3, 0x6D, 0x48, 0x71, 0xCB, 0x05, 0xC3],
+                  setup)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little")), (32,) * 16)
+        # vpshrdd zmm1,zmm2,zmm3,5: (1>>5)|(1<<27)
+        cpu = run([0x62, 0xF3, 0x6D, 0x48, 0x73, 0xCB, 0x05, 0xC3],
+                  setup)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little")),
+            (0x08000000,) * 16)
+
+    def test_ifma_conflict(self):
+        def setup(cpu):
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<8Q", *([7] * 8)), "little")
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<8Q", *([(1 << 52) - 1] * 8)), "little")
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<8Q", *([2] * 8)), "little")
+        # vpmadd52luq: 7 + ((2^52-1)*2 mod 2^64); huq: 7 + 1
+        cpu = run([0x62, 0xF2, 0xED, 0x48, 0xB4, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<8Q", cpu.zmm[1].to_bytes(64, "little")),
+            (7 + (1 << 53) - 2,) * 8)
+        cpu = run([0x62, 0xF2, 0xED, 0x48, 0xB5, 0xCB, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<8Q", cpu.zmm[1].to_bytes(64, "little")), (8,) * 8)
+
+        def setup_c(cpu):
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<16I", 5, 3, 5, 5, *range(12)), "little")
+            cpu.k[2] = 0xFFFF
+        # vpconflictd zmm1{k2},zmm3
+        cpu = run([0x62, 0xF2, 0x7D, 0x4A, 0xC4, 0xCB, 0xC3], setup_c)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little"))[:4],
+            (0, 0, 1, 0b101))
+
+    def test_scatter(self):
+        def setup(cpu):
+            cpu.reg["rax"] = cpu.load_addr + 0x8000
+            cpu.k[3] = 0b101
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<16i", 0, 1, 2, *range(13)), "little")
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16I", 111, 222, 333, *range(13)),
+                "little")
+        # vpscatterdd [rax+zmm2*4]{k3},zmm1 (lane 1 masked off)
+        cpu = run([0x62, 0xF2, 0x7D, 0x4B, 0xA0, 0x0C, 0x90, 0xC3],
+                  setup)
+        base = cpu.load_addr + 0x8000
+        self.assertEqual([struct.unpack(
+            "<I", cpu.read(base + i * 4, 4))[0] for i in range(3)],
+            [111, 0, 333])
+
+        def setup_q(cpu):
+            cpu.reg["rax"] = cpu.load_addr + 0x8000
+            cpu.k[3] = 0b11
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<8q", 1, 0, *range(6)), "little")
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<8Q", 0xAA, 0xBB, *range(6)), "little")
+        # vpscatterqq [rax+zmm2*8]{k3},zmm1
+        cpu = run([0x62, 0xF2, 0xFD, 0x4B, 0xA1, 0x0C, 0xD0, 0xC3],
+                  setup_q)
+        base = cpu.load_addr + 0x8000
+        self.assertEqual([struct.unpack(
+            "<Q", cpu.read(base + i * 8, 8))[0] for i in range(2)],
+            [0xBB, 0xAA])
+
+    def test_compress_expand(self):
+        def setup(cpu):
+            cpu.zmm[3] = int.from_bytes(bytes(range(64)), "little")
+            cpu.k[2] = 0xAAAAAAAAAAAAAAAA
+            cpu.reg["rax"] = cpu.load_addr + 0x8000
+        # vpcompressb zmm1{k2},zmm3
+        cpu = run([0x62, 0xF2, 0x7D, 0x4A, 0x63, 0xD9, 0xC3], setup)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:8]),
+                         [1, 3, 5, 7, 9, 11, 13, 15])
+        self.assertEqual(cpu.zmm[1].to_bytes(64, "little")[32:],
+                         bytes(32))
+        # vpcompressb [rax]{k2},zmm3 (store form, 32 bytes written)
+        cpu = run([0x62, 0xF2, 0x7D, 0x4A, 0x63, 0x18, 0xC3], setup)
+        base = cpu.load_addr + 0x8000
+        self.assertEqual(list(cpu.read(base, 8)),
+                         [1, 3, 5, 7, 9, 11, 13, 15])
+        # vpexpandb zmm1{k2}{z},zmm3
+        cpu = run([0x62, 0xF2, 0x7D, 0xCA, 0x62, 0xCB, 0xC3], setup)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:8]),
+                         [0, 0, 0, 1, 0, 2, 0, 3])
+        # vcompressps zmm1{k2},zmm3 with k2 = 0b1010...
+        cpu = run([0x62, 0xF2, 0x7D, 0x4A, 0x8A, 0xD9, 0xC3], setup)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little"))[:4],
+            (0x07060504, 0x0F0E0D0C, 0x17161514, 0x1F1E1D1C))
+
+        def setup_exp(cpu):
+            base = cpu.load_addr + 0x8000
+            cpu.reg["rbx"] = base
+            cpu.write(base, struct.pack("<4I", 10, 20, 30, 40))
+            cpu.k[2] = 0b10101010
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16I", *([999] * 16)), "little")
+        # vexpandps zmm1{k2}{z},[rbx] -- only masked elements read
+        cpu = run([0x62, 0xF2, 0x7D, 0xCA, 0x88, 0x0B, 0xC3],
+                  setup_exp)
+        self.assertEqual(struct.unpack(
+            "<16I", cpu.zmm[1].to_bytes(64, "little"))[:8],
+            (0, 10, 0, 20, 0, 30, 0, 40))
+
+    def test_pmov_down_convert_direction_and_saturation(self):
+        def setup(cpu):
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<16i", *range(16)), "little")
+            cpu.zmm[1] = int.from_bytes(
+                struct.pack("<16i", *([100 + i for i in range(16)])),
+                "little")
+        # vpmovdb xmm1,zmm2: reg field is the source, rm the dest
+        cpu = run([0x62, 0xF2, 0x7E, 0x48, 0x31, 0xD1, 0xC3], setup)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:16]),
+                         list(range(16)))
+
+        def setup_sat(cpu):
+            cpu.zmm[2] = int.from_bytes(
+                struct.pack("<16i", -5, 300, 100, *([0] * 13)),
+                "little")
+        # vpmovusdb xmm1,zmm2 / vpmovsdb xmm1,zmm2
+        cpu = run([0x62, 0xF2, 0x7E, 0x48, 0x11, 0xD1, 0xC3],
+                  setup_sat)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:3]),
+                         [0, 255, 100])
+        cpu = run([0x62, 0xF2, 0x7E, 0x48, 0x21, 0xD1, 0xC3],
+                  setup_sat)
+        self.assertEqual(list(cpu.zmm[1].to_bytes(64, "little")[:3]),
+                         [0xFB, 127, 100])
 
 
 class TestRipRelativeImmediate(unittest.TestCase):

@@ -669,7 +669,7 @@ class ARM64InterpreterTest(unittest.TestCase):
     def test_unsupported_instructions_report(self):
         for word, why in ((0xD4000001, "svc"),
                           (0xD53B0000, "mrs x0, unknown sysreg"),
-                          (0x04A0E000, "sve-like")):
+                          (0x85024020, "sve gather")):
             cpu = ARM64CPU()
             cpu.mem.load(0x10000, struct.pack("<I", word))
             cpu.pc = 0x10000
@@ -1331,6 +1331,472 @@ class MachORuntimeSampleTest(unittest.TestCase):
         stub = rt._import_stub("_definitely_not_a_real_symbol")
         self.assertIn("_definitely_not_a_real_symbol", rt.missing_imports)
         self.assertEqual(rt.call_guest(stub, []), 0)
+
+
+# ----------------------------------------------------------------------
+# Slice B: FP16/BF16, SVE/SME subset, guest C++ exceptions, ObjC
+# categories/protocols/weak.  Instruction words were assembled with
+# clang -march=armv9-a+sve+sme and read back with llvm-objdump;
+# Mach-O samples are original sources compiled in a temp dir.
+def run_sve_words(words, setup=None, args=()):
+    cpu = ARM64CPU()
+    cpu.mem.load(0x10000, struct.pack("<%dI" % len(words), *words))
+    cpu.sp = 0x80000
+    if setup:
+        setup(cpu)
+    cpu.call(0x10000, args, max_steps=100000)
+    return cpu
+
+
+def h_bits(value):
+    return struct.unpack("<H", struct.pack("<e", value))[0]
+
+
+def bf_bits(value):
+    return struct.unpack("<I", struct.pack("<f", value))[0] >> 16
+
+
+class FP16BF16Test(unittest.TestCase):
+    def test_scalar_fp16(self):
+        def setup(cpu):
+            cpu.set_h(1, 1.5)
+            cpu.set_h(2, 2.25)
+        # fadd h0,h1,h2 ; fcvt s4,h0 ; fmul h3,h0,h0 ; ret
+        cpu = run_sve_words([0x1EE22820, 0x1EE24004, 0x1EE00803,
+                         RET_WORD], setup)
+        self.assertEqual(cpu.get_h(0), 3.75)
+        self.assertEqual(cpu.get_s(4), 3.75)
+        self.assertEqual(cpu.get_h(3), 14.0625)
+        # scvtf h0,w1 ; fcvtzs w2,h0 ; fcmp h0,#0.0 ; fcsel h3,h0,h1,gt
+        cpu = run_sve_words([0x1EE20020, 0x1EF80002, 0x1EE02008,
+                         0x1EE1CC03, RET_WORD],
+                        lambda c: (c.set_x(1, 7), c.set_h(1, 9.0)))
+        self.assertEqual(cpu.get_h(0), 7.0)
+        self.assertEqual(cpu.x[2], 7)
+        self.assertEqual(cpu.get_h(3), 7.0)
+        # fmadd h0,h1,h2,h3 = 1.5*2.25+0.5
+        cpu = run_sve_words([0x1FC20C20, RET_WORD],
+                        lambda c: (c.set_h(1, 1.5), c.set_h(2, 2.25),
+                                   c.set_h(3, 0.5)))
+        self.assertEqual(cpu.get_h(0), 3.875)
+        # bfcvt h0,s1 (BF16 result in h register)
+        cpu = run_sve_words([0x1E634020, RET_WORD],
+                        lambda c: c.set_s(1, 1.5))
+        self.assertEqual(cpu.q[0] & 0xFFFF, bf_bits(1.5))
+
+    def test_neon_fp16(self):
+        def setup(cpu):
+            set_q(cpu, 1, "<8e", [float(i) for i in range(8)])
+            set_q(cpu, 2, "<8e", [0.5] * 8)
+        cpu = run_sve_words([0x4E421420, RET_WORD], setup)   # fadd v0.8h
+        self.assertEqual(q_lanes(cpu, 0, "<8e"),
+                         tuple(i + 0.5 for i in range(8)))
+        cpu = run_sve_words([0x0E217820, RET_WORD], setup)   # fcvtl v0.4s
+        self.assertEqual(q_lanes(cpu, 0, "<4f"), (0.0, 1.0, 2.0, 3.0))
+        cpu = run_sve_words([0x4E30F820, RET_WORD], setup)   # fmaxv h0
+        self.assertEqual(cpu.get_h(0), 7.0)
+        cpu = run_sve_words([0x5E30D820, RET_WORD], setup)   # faddp h0,v1.2h
+        self.assertEqual(cpu.get_h(0), 1.0)
+        # fmul v0.8h, v1.8h, v2.h[3] with v2.h[3]=0.5
+        cpu = run_sve_words([0x4F329020, RET_WORD], setup)
+        self.assertEqual(q_lanes(cpu, 0, "<8e"),
+                         tuple(i * 0.5 for i in range(8)))
+        # fmov v0.8h, #1.0
+        cpu = run_sve_words([0x4F03FE00, RET_WORD])
+        self.assertEqual(q_lanes(cpu, 0, "<8e"), (1.0,) * 8)
+        # scvtf v0.8h, v1.8h, #3 (fixed point): lanes are i<<3
+        def setup2(cpu):
+            set_q(cpu, 1, "<8h", [i << 3 for i in range(8)])
+        cpu = run_sve_words([0x4F1DE420, RET_WORD], setup2)
+        self.assertEqual(q_lanes(cpu, 0, "<8e"),
+                         tuple(float(i) for i in range(8)))
+
+    def test_bf16(self):
+        def setup(cpu):
+            set_q(cpu, 1, "<8H", [bf_bits(float(i + 1))
+                                  for i in range(8)])
+            set_q(cpu, 2, "<8H", [bf_bits(2.0)] * 8)
+            set_q(cpu, 0, "<4f", [0.0] * 4)
+        cpu = run_sve_words([0x6E42FC20, RET_WORD], setup)   # bfdot
+        self.assertEqual(q_lanes(cpu, 0, "<4f"), (6.0, 14.0, 22.0, 30.0))
+        cpu = run_sve_words([0x2EC2FC20, RET_WORD], setup)   # bfmlalb
+        self.assertEqual(q_lanes(cpu, 0, "<4f"), (2.0, 4.0, 6.0, 8.0))
+        cpu = run_sve_words([0x6EC2FC20, RET_WORD], setup)   # bfmlalt
+        self.assertEqual(q_lanes(cpu, 0, "<4f"),
+                         (10.0, 12.0, 14.0, 16.0))
+        cpu = run_sve_words([0x6E42EC20, RET_WORD], setup)   # bfmmla
+        self.assertEqual(q_lanes(cpu, 0, "<4f"),
+                         (20.0, 20.0, 52.0, 52.0))
+        # bfcvtn v0.4h, v1.4s
+        cpu = run_sve_words([0x0EA16820, RET_WORD],
+                        lambda c: set_q(c, 1, "<4f",
+                                        [1.0, 2.0, 3.0, 4.0]))
+        self.assertEqual(
+            struct.unpack("<4H", cpu.q[0].to_bytes(16, "little")[:8]),
+            tuple(bf_bits(float(i)) for i in (1, 2, 3, 4)))
+        # bfdot by element: v0.4s += pairs(v1) . v2.2h[1]=(2,2)
+        cpu = run_sve_words([0x4F62F020, RET_WORD], setup)
+        self.assertEqual(q_lanes(cpu, 0, "<4f"), (6.0, 14.0, 22.0, 30.0))
+
+
+class SVESMETest(unittest.TestCase):
+    def test_predicates_and_counts(self):
+        # ptrue p0.b ; whilelt p1.s, x0, x1 (0..3) ; cntb x2 ; ret
+        cpu = run_sve_words([0x2518E3E0, 0x25A11401, 0x0420E3E2,
+                         RET_WORD], args=(0, 3))
+        self.assertEqual(cpu.p[0], 0xFFFF)
+        self.assertEqual(cpu.p[1], 0x0111)
+        self.assertEqual(cpu.x[2], 16)
+        # ptrue p0.b, vl2 ; pfalse p1.b
+        cpu = run_sve_words([0x2518E040, 0x2518E401, RET_WORD])
+        self.assertEqual(cpu.p[0], 0b11)
+        self.assertEqual(cpu.p[1], 0)
+        # incb x0 (100 -> 116) ; rdvl x1, #2 (=32)
+        cpu = run_sve_words([0x0430E3E0, 0x04BF5041, RET_WORD],
+                        lambda c: c.set_x(0, 100))
+        self.assertEqual((cpu.x[0], cpu.x[1]), (116, 32))
+
+    def test_predicated_arith_and_compare(self):
+        def setup(cpu):
+            cpu.p[0] = 0x0101                # s lanes 0,2 active
+            cpu.z[0] = sum(i << (32 * i) for i in range(4))
+            cpu.z[1] = sum(10 << (32 * i) for i in range(4))
+        # add z0.s, p0/m, z0.s, z1.s
+        cpu = run_sve_words([0x04800020, RET_WORD], setup)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [10, 1, 12, 3])
+        # fadd z0.s, p0/m, z0.s, z1.s with all lanes active
+        def setup2(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.z[0] = sum(struct.unpack("<I", struct.pack(
+                "<f", float(i)))[0] << (32 * i) for i in range(4))
+            cpu.z[1] = sum(struct.unpack("<I", struct.pack(
+                "<f", 0.5))[0] << (32 * i) for i in range(4))
+        cpu = run_sve_words([0x65808020, RET_WORD], setup2)
+        self.assertEqual([struct.unpack("<f", struct.pack(
+            "<I", (cpu.z[0] >> (32 * i)) & 0xFFFFFFFF))[0]
+            for i in range(4)], [0.5, 1.5, 2.5, 3.5])
+        # cmplt p0.s, p1/z, z2.s, z3.s (canonical cmpgt swapped)
+        word = 0x248694F4 & ~((31 << 16) | (7 << 10) | (31 << 5) | 15) \
+            | (2 << 16) | (1 << 10) | (3 << 5)
+        def setup3(cpu):
+            cpu.p[1] = 0xFFFF
+            cpu.z[2] = sum(i << (32 * i) for i in range(4))
+            cpu.z[3] = sum(2 << (32 * i) for i in range(4))
+        cpu = run_sve_words([word, RET_WORD], setup3)
+        self.assertEqual(cpu.p[0], 0x0011)
+        # dup z0.s, w1 ; index z1.s, #0, #1
+        cpu = run_sve_words([0x05A03820, 0x04A14001, RET_WORD],
+                            args=(0, 7))
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [7, 7, 7, 7])
+        self.assertEqual([(cpu.z[1] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [0, 1, 2, 3])
+
+    def test_ldst_contiguous(self):
+        def setup(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.set_x(1, 0x20000)
+            cpu.mem.write(0x20000, struct.pack("<4I", 1, 2, 3, 4))
+        # ld1w {z0.s}, p0/z, [x1]
+        cpu = run_sve_words([0xA540A020, RET_WORD], setup)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [1, 2, 3, 4])
+        # st1w {z0.s}, p0, [x1] after ld1w, memory unchanged values
+        cpu = run_sve_words([0xA540A020, 0xE540E020, RET_WORD], setup)
+        self.assertEqual(struct.unpack(
+            "<4I", cpu.mem.read(0x20000, 16)), (1, 2, 3, 4))
+
+    def test_sme_outer_product_and_mova(self):
+        def setup(cpu):
+            cpu.p[0] = cpu.p[1] = 0xFFFF
+            cpu.z[0] = sum(struct.unpack("<I", struct.pack(
+                "<f", float(i + 1)))[0] << (32 * i) for i in range(4))
+            cpu.z[1] = sum(struct.unpack("<I", struct.pack(
+                "<f", float(10 * (i + 1))))[0] << (32 * i)
+                for i in range(4))
+        # smstart ; zero {za} ; fmopa za0.s,p0/m,p1/m,z0.s,z1.s ;
+        # mova z2.s, p0/m, za0h.s[w12, 1] ; smstop
+        cpu = run_sve_words([0xD503477F, 0xC00800FF, 0x80812000,
+                         0xC0820022, 0xD503467F, RET_WORD], setup)
+        self.assertFalse(cpu.streaming_mode)
+        self.assertFalse(cpu.za_enabled)
+        self.assertEqual([struct.unpack("<f", struct.pack(
+            "<I", (cpu.z[2] >> (32 * i)) & 0xFFFFFFFF))[0]
+            for i in range(4)], [20.0, 40.0, 60.0, 80.0])
+        # smopa za0.s, p0/m, p1/m, z0.b, z1.b
+        def setup2(cpu):
+            cpu.p[0] = cpu.p[1] = 0xFFFF
+            cpu.z[0] = sum((i + 1) << (8 * i) for i in range(16))
+            cpu.z[1] = sum(2 << (8 * i) for i in range(16))
+        cpu = run_sve_words([0xC00800FF, 0xA0812000, RET_WORD], setup2)
+        rows = [[struct.unpack("<i", struct.pack("<I", v))[0]
+                 for v in row] for row in cpu._za_tile(0, 32)]
+        self.assertEqual(rows[0], [20, 20, 20, 20])
+        self.assertEqual(rows[3], [116, 116, 116, 116])
+
+    def test_unsupported_sve_gather_reports(self):
+        cpu = ARM64CPU()
+        # ld1w {z0.s}, p0/z, [x1, z2.s, uxtw] -- gather, not in subset
+        cpu.mem.load(0x10000, struct.pack("<I", 0x85024020))
+        cpu.pc = 0x10000
+        with self.assertRaises(UnsupportedInstruction):
+            cpu.step()
+
+
+def build_synthetic_dylib(source, filename, extra_flags=(),
+                          cxx=True):
+    """Compile an original synthetic source to an arm64 dylib.
+    Returns path or None when the toolchain is unavailable."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    clang = shutil.which("clang++" if cxx else "clang") or \
+        ("/usr/lib/llvm-23/bin/clang++" if cxx else None)
+    ld = shutil.which("ld64.lld") or "/usr/lib/llvm-23/bin/ld64.lld"
+    if not clang or not os.path.exists(clang) or \
+            not os.path.exists(ld):
+        return None
+    tmp = tempfile.mkdtemp(prefix="sliceb-")
+    src = os.path.join(tmp, filename)
+    obj = os.path.join(tmp, "sample.o")
+    out = os.path.join(tmp, "libSample.dylib")
+    with open(src, "w") as f:
+        f.write(source)
+    cmd = [clang, "--target=arm64-apple-macosx13.0", "-O1",
+           "-fno-stack-protector", "-nostdinc", "-c", src, "-o", obj]
+    if cxx:
+        cmd.insert(4, "-nostdinc++")
+    cmd[4:4] = list(extra_flags)
+    if subprocess.run(cmd, capture_output=True).returncode != 0:
+        return None
+    link = [ld, "-dylib", "-arch", "arm64", "-platform_version",
+            "macos", "13.0", "13.0", "-install_name",
+            "@rpath/libSample.dylib", "-undefined", "dynamic_lookup",
+            "-o", out, obj]
+    if subprocess.run(link, capture_output=True).returncode != 0:
+        return None
+    return out
+
+
+CXX_SOURCE = r"""
+static int order[8]; static int olen;
+struct Base { int v; Base(): v(0) {} virtual ~Base() {} };
+struct Derived : Base { Derived() { v = 41; } };
+struct Guard { int id; Guard(int i): id(i) {}
+               ~Guard() { order[olen++] = id; } };
+static void thrower() { Guard g(11); throw Derived(); }
+extern "C" int probe_catch() {
+    olen = 0; Guard g(12);
+    try { thrower(); }
+    catch (Base &b) { order[olen++] = 13; return b.v + 1; }
+    return 0;
+}
+extern "C" int probe_int() {
+    try { throw 42; } catch (int e) { return e; }
+}
+extern "C" int probe_ellipsis() {
+    try { throw 3.5; } catch (...) { return 9; }
+}
+extern "C" int probe_rethrow() {
+    try { try { throw 17; } catch (int) { throw; } }
+    catch (int e) { return e; }
+}
+extern "C" int probe_cleanup_only() {
+    olen = 0;
+    try { Guard g(21); throw 5; }
+    catch (int e) { return e * 10 + olen; }
+}
+extern "C" int probe_uncaught() { Guard g(31); throw 5; }
+extern "C" int probe_olen() { return olen; }
+extern "C" int probe_order(int i) { return order[i]; }
+"""
+
+
+class GuestCxxExceptionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.path = build_synthetic_dylib(CXX_SOURCE, "exc.cpp")
+        cls.dwarf_path = build_synthetic_dylib(
+            CXX_SOURCE, "exc.cpp",
+            extra_flags=("-fomit-frame-pointer",))
+        if cls.path is None:
+            raise unittest.SkipTest(
+                "clang++/ld64.lld unavailable -- C++ sample not-run")
+
+    def load(self, path):
+        from macho_runtime import MachORuntime
+        with open(path, "rb") as f:
+            data = f.read()
+        rt = MachORuntime()
+        report = rt.load_macho(data, run_init=False)
+        return rt, report
+
+    def test_unwind_loader_entries(self):
+        with open(self.path, "rb") as f:
+            img = parse_macho(f.read())
+        entries = img.unwind_entries()
+        self.assertGreaterEqual(len(entries), 5)
+        with_lsda = [e for e in entries if e.has_lsda]
+        self.assertGreaterEqual(len(with_lsda), 4)
+        self.assertTrue(all(e.personality_offset for e in with_lsda))
+
+    def test_catch_cleanup_rethrow(self):
+        rt, report = self.load(self.path)
+        self.assertEqual(report["missing_imports"], [])
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_catch"), []), 42)
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_olen"), []), 3)
+        self.assertEqual([rt.call_guest(
+            rt.resolve_export("_probe_order"), [i]) for i in range(3)],
+            [11, 13, 12])
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_int"), []), 42)
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_ellipsis"), []), 9)
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_rethrow"), []), 17)
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_cleanup_only"), []), 51)
+
+    def test_uncaught_runs_cleanup_then_guest_exit(self):
+        from macho_runtime import GuestExit
+        rt, _report = self.load(self.path)
+        rt.call_guest(rt.resolve_export("_probe_catch"), [])
+        before = rt.call_guest(rt.resolve_export("_probe_olen"), [])
+        with self.assertRaises(GuestExit):
+            rt.call_guest(rt.resolve_export("_probe_uncaught"), [])
+        after = rt.call_guest(rt.resolve_export("_probe_olen"), [])
+        self.assertEqual(after, before + 1)
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_order"), [after - 1]), 31)
+
+    def test_dwarf_mode_unwind(self):
+        if self.dwarf_path is None:
+            self.skipTest("DWARF sample build not-run")
+        rt, report = self.load(self.dwarf_path)
+        self.assertEqual(report["missing_imports"], [])
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_catch"), []), 42)
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_probe_int"), []), 42)
+
+
+OBJC_SOURCE = r"""
+typedef signed char BOOL;
+@protocol Greeter
+- (int)greet;
+@optional
+- (int)extra;
+@end
+@protocol Named <Greeter>
+- (int)nameCode;
+@end
+@interface NSObject { Class isa; }
++ (id)alloc; - (id)init; - (void)dealloc;
+- (BOOL)conformsToProtocol:(id)p;
++ (BOOL)conformsToProtocol:(id)p;
+@end
+@interface Widget : NSObject <Named> { int _base; id _weakPeer; }
+- (int)base;
+@end
+@implementation Widget
+- (id)init { _base = 40; return self; }
+- (int)base { return _base; }
+- (int)greet { return _base + 1; }
+- (int)nameCode { return 7; }
+@end
+@interface Widget (Extras)
+- (int)extraValue;
++ (int)categoryClassValue;
+@end
+@implementation Widget (Extras)
+- (int)extraValue { return [self base] + 2; }
++ (int)categoryClassValue { return 9; }
+@end
+@interface NSObject (RootCat)
+- (int)rootCatValue;
+@end
+@implementation NSObject (RootCat)
+- (int)rootCatValue { return 5; }
+@end
+extern id objc_getProtocol(const char *);
+extern id objc_storeWeak(id *, id);
+extern id objc_loadWeakRetained(id *);
+extern void objc_destroyWeak(id *);
+extern void objc_release(id);
+int ProbeObjC(void) {
+    Widget *w = [[Widget alloc] init];
+    int total = [w extraValue] + [Widget categoryClassValue]
+        + [w rootCatValue] + [w greet] + [w nameCode];
+    if ([Widget conformsToProtocol:objc_getProtocol("Named")])
+        total += 100;
+    if ([w conformsToProtocol:objc_getProtocol("Greeter")])
+        total += 1000;
+    id slot = 0;
+    objc_storeWeak(&slot, w);
+    id loaded = objc_loadWeakRetained(&slot);
+    if (loaded == w) total += 10000;
+    objc_release(loaded);
+    objc_release(w);
+    if (objc_loadWeakRetained(&slot) == 0) total += 100000;
+    objc_destroyWeak(&slot);
+    return total;
+}
+"""
+
+
+class ObjCCategoryProtocolWeakTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.path = build_synthetic_dylib(OBJC_SOURCE, "cat.m",
+                                         cxx=False)
+        if cls.path is None:
+            raise unittest.SkipTest(
+                "clang/ld64.lld unavailable -- ObjC sample not-run")
+
+    def test_category_protocol_weak_probe(self):
+        from macho_runtime import MachORuntime
+        with open(self.path, "rb") as f:
+            data = f.read()
+        rt = MachORuntime()
+        report = rt.load_macho(data, run_init=False)
+        self.assertEqual(report["missing_imports"], [])
+        self.assertIn("Widget(Extras)", report["objc_categories"])
+        self.assertIn("NSObject(RootCat)", report["objc_categories"])
+        self.assertEqual(report["objc_protocols"],
+                         ["Greeter", "Named"])
+        self.assertEqual(rt.call_guest(
+            rt.resolve_export("_ProbeObjC"), []), 111204)
+        self.assertEqual(rt.missing_objc_methods, [])
+
+    def test_weak_and_pool_direct(self):
+        from macho_runtime import MachORuntime
+        with open(self.path, "rb") as f:
+            data = f.read()
+        rt = MachORuntime()
+        rt.load_macho(data, run_init=False)
+        record = rt.objc_classes["Widget"]
+        obj = rt._objc_alloc_instance(record)
+        slot = rt.alloc(8)
+        rt._objc_store_weak(slot, obj)
+        self.assertEqual(rt._objc_load_weak(slot, retained=True), obj)
+        rt._objc_release(obj)               # drop loadWeak retain
+        token = rt._objc_pool_push()
+        rt._objc_autorelease(obj)           # pool will release alloc
+        rt._objc_pool_pop(token)
+        self.assertEqual(rt._objc_load_weak(slot, retained=True), 0)
+        self.assertEqual(rt.mem.read_int(slot, 8), 0)
+        # protocol conformance is transitive (Named -> Greeter)
+        self.assertTrue(rt._class_conforms(
+            record["addr"], rt.objc_protocols["Greeter"]["addr"]))
+        self.assertFalse(rt._protocol_conforms(
+            rt.objc_protocols["Greeter"]["addr"],
+            rt.objc_protocols["Named"]["addr"]))
+        self.assertEqual(rt._objc_get_protocol(
+            rt.alloc_cstr("NoSuchProtocol")), 0)
 
 
 if __name__ == "__main__":

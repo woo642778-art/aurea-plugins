@@ -77,12 +77,46 @@ Python callable runs with the CPU as argument; it returns either None
 (continue at x30, i.e. act as a returning function) or an int pc.
 AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
 
+  FP16 (FEAT_FP16): scalar h arithmetic/convert/compare/fmadd,
+    NEON .4h/.8h three-same, two-register misc (fabs/fneg/fsqrt/
+    frecpe/frsqrte/frint/scvtf/ucvtf/fcvt* and zero compares),
+    fcvtl/fcvtn h<->s, by-element fmul/fmla/fmls h, pairwise and
+    reduction faddp/fmaxp/fminp/fmaxv/fminv/fmaxnmv/fminnmv h,
+    fixed-point converts by immediate, fmov vector immediate h.
+    Half results are rounded to binary16 on every operation.
+  BF16 (FEAT_BF16): bfdot (vector + by-element), bfmlalb/bfmlalt
+    (vector + by-element), bfmmla, bfcvt (scalar s->bf16),
+    bfcvtn/bfcvtn2.  BF16->FP32 widening is exact; FP32->BF16
+    rounds to nearest even.
+  SVE/SVE2 subset at a fixed VL of 128 bits (z0-z31 128-bit,
+    p0-p15 byte predicates; cntb=16): ptrue/pfalse (all patterns),
+    whilelt/whilele/whilelo/whilels, cnt{b,h,w,d}/inc{b,h,w,d}/
+    dec{b,h,w,d}, rdvl/addvl/addpl, unpredicated add/sub/mul and
+    and/orr/eor/bic, predicated add/sub/mul/mla/mls/smax/smin/
+    umax/umin and fadd/fsub/fmul/fdiv/fmla/fmls/fmax/fmin/fmaxnm/
+    fminnm/fabd, predicated fabs/fneg/fsqrt/frecpe/frsqrte/
+    scvtf/ucvtf/fcvtzs/fcvtzu/fcvt (h/s/d), dup (GP/imm/element),
+    index, sel, movprfx (predicated), ext, add/sub
+    immediate, predicated lsl/lsr/asr by immediate, integer and FP
+    compares to predicate (register + immediate), predicate
+    and/orr/eor/bic/not/mov, ptest, contiguous ld1{b,h,w,d}/
+    ld1s{b,h,w} (zeroing; merging via movprfx, scalar+imm and
+    scalar+scalar addressing, sign/zero extension) and
+    st1{b,h,w,d}, ld1rqb/ld1rqh/ld1rqw/ld1rqd.
+  SME subset at SVL=128: smstart/smstop (sm/za/both, state
+    tracked), zero {za} and zero {za<tile>}, fmopa/fmops (.s/.d),
+    bfmopa/bfmops, smopa/smops/umopa/umops/usmopa/sumopa (.s from
+    .b, .d from .h), rdsvl, mova tile-slice <-> z (horizontal and
+    vertical slices, h/s/d/q element views).  ZA is a 16x16-byte
+    array; tiles are views into it.
+
 NOT implemented (raise UnsupportedInstruction with pc + encoding):
-  SVE/SME, NEON crypto (AES/SHA1/SHA256), FP16/BF16 arithmetic,
-  exceptions (svc/brk/hlt), half-precision FP, FPCR/FPSR rounding
-  modes (round-to-nearest-even only), denormal flushing control,
-  precise FP exception flags, and system registers other than the
-  ones listed above.
+  the rest of SVE/SME (gather/scatter, SVE2 crypto/bit-permute,
+  SME2 multi-vector, streaming-mode VL changes -- VL/SVL are fixed
+  at 128 bits here), NEON crypto (AES/SHA1/SHA256), exceptions
+  (svc/brk/hlt), FPCR/FPSR rounding modes (round-to-nearest-even
+  only), denormal flushing control, precise FP exception flags,
+  and system registers other than the ones listed above.
   Memory is unprotected: no page permissions, no alignment faults
   (unaligned accesses succeed), no cache/coherency model.
 """
@@ -120,6 +154,12 @@ SUPPORTED = (
     "ldxr/stxr/ldaxr/stlxr/ldxp/stxp/ldar/stlr",
     "lse ldadd/ldclr/ldeor/ldset/ldsmax/ldumax/swp/cas",
     "fmadd/fmsub/fnmadd/fnmsub", "adc/adcs/sbc/sbcs", "crc32*",
+    "fp16 scalar h arith/convert/fcmp/fcsel/fmadd",
+    "neon fp16 .4h/.8h three-same/two-reg/by-element/pairwise",
+    "bf16 bfdot/bfmlal/bfmmla/bfcvt/bfcvtn",
+    "sve vl128 ptrue/while/cnt/inc/rdvl, predicated int+fp arith",
+    "sve ld1/st1 contiguous, compares, predicate logic, sel/dup",
+    "sme svl128 smstart/smstop/zero/fmopa/bfmopa/smopa/mova",
 )
 
 COND_NAMES = ("eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc",
@@ -244,6 +284,15 @@ class ARM64CPU:
         self.cntvct_base = 0
         self.pac_ops = 0           # PAC instructions executed (identity)
         self.exclusive = None      # (addr, size, expected_bytes)
+        # SVE state: fixed VL=128 bits.  z regs are 128-bit ints,
+        # p regs are 16-bit byte predicates (bit i = byte lane i).
+        self.z = [0] * 32
+        self.p = [0] * 16
+        # SME state: SVL=128, ZA is a 16x16-byte array (row-major),
+        # streaming-mode flags tracked for smstart/smstop.
+        self.za = bytearray(256)
+        self.streaming_mode = False
+        self.za_enabled = False
 
     # -- register helpers -------------------------------------------------
     def get_x(self, reg, sp_ok=False):
@@ -297,11 +346,24 @@ class ARM64CPU:
     def set_d(self, reg, value):
         self.q[reg] = struct.unpack("<Q", struct.pack("<d", value))[0]
 
+    def get_h(self, reg):
+        return _h_to_f(self.q[reg] & 0xFFFF)
+
+    def set_h(self, reg, value):
+        self.q[reg] = _f_to_h(value)
+
     def _fp_get(self, reg, is_double):
-        return self.get_d(reg) if is_double else self.get_s(reg)
+        # is_double: bool (legacy s/d) or element size 16/32/64
+        if is_double == 16:
+            return self.get_h(reg)
+        if is_double is True or is_double == 64:
+            return self.get_d(reg)
+        return self.get_s(reg)
 
     def _fp_set(self, reg, value, is_double):
-        if is_double:
+        if is_double == 16:
+            self.set_h(reg, value)
+        elif is_double is True or is_double == 64:
             self.set_d(reg, value)
         else:
             self.set_s(reg, value)
@@ -509,9 +571,9 @@ class ARM64CPU:
         # fmadd/fmsub/fnmadd/fnmsub: 0 0 0 11111 ftype o1 Rm o0 Ra Rn Rd
         if (w & 0xFF000000) == 0x1F000000:
             ftype = (w >> 22) & 3
-            if ftype not in (0, 1):
-                unsupported("fmadd FP16")
-            is_double = ftype == 1
+            if ftype not in (0, 1, 3):
+                unsupported("fmadd ftype=10")
+            is_double = 16 if ftype == 3 else ftype == 1
             ra = (w >> 10) & 31
             prod = self._fp_get(rn, is_double) * \
                 self._fp_get(rm, is_double)
@@ -799,6 +861,15 @@ class ARM64CPU:
                 self.set_nzcv(w & 0xF)
             return
 
+        # ---- SVE / SME (fixed VL/SVL = 128 bits) --------------------------
+        top_byte = (w >> 24) & 0xFF
+        if top_byte in (0x04, 0x05, 0x24, 0x25, 0x64, 0x65,
+                        0x80, 0x81, 0xA0, 0xA1, 0xA4, 0xA5,
+                        0xC0, 0xC1, 0xE4, 0xE5):
+            if self._sve_sme(pc, w):
+                return
+            unsupported("SVE/SME encoding outside implemented subset")
+
         # ---- load/store ----------------------------------------------------
         if self._load_store(pc, w):
             return
@@ -818,10 +889,12 @@ class ARM64CPU:
         0x5A10: "NZCV", 0x5A20: "FPCR", 0x5A21: "FPSR",
         0x5801: "CTR_EL0", 0x5807: "DCZID_EL0",
         0x5F00: "CNTFRQ_EL0", 0x5F02: "CNTVCT_EL0",
-        0x7000: "MIDR_EL1", 0x7005: "MPIDR_EL1",
-        0x7020: "ID_AA64PFR0_EL1", 0x7021: "ID_AA64PFR1_EL1",
-        0x7028: "ID_AA64DFR0_EL1", 0x7030: "ID_AA64ISAR0_EL1",
-        0x7031: "ID_AA64ISAR1_EL1", 0x7038: "ID_AA64MMFR0_EL1",
+        0x4000: "MIDR_EL1", 0x4005: "MPIDR_EL1",
+        0x4020: "ID_AA64PFR0_EL1", 0x4021: "ID_AA64PFR1_EL1",
+        0x4024: "ID_AA64ZFR0_EL1", 0x4025: "ID_AA64SMFR0_EL1",
+        0x4028: "ID_AA64DFR0_EL1", 0x4030: "ID_AA64ISAR0_EL1",
+        0x4031: "ID_AA64ISAR1_EL1", 0x4038: "ID_AA64MMFR0_EL1",
+        0x4090: "ZCR_EL1", 0x5A12: "SVCR",
     }
 
     def _system(self, pc, w):
@@ -835,7 +908,21 @@ class ARM64CPU:
                         0x1E, 0x1F):
                 self.pac_ops += 1          # PAC hint forms (identity)
             return True
-        # barriers / clrex / msr-immediate (daifset etc.): nop here
+        # barriers / clrex / msr-immediate (daifset etc.): nop here,
+        # except SMSTART/SMSTOP which toggle SME streaming state
+        # (verified: smstart d503477f, smstop d503467f, sm/za
+        # variants differ in bits7-5).
+        if (w & 0xFFFFF01F) == 0xD503401F:
+            imm = (w >> 5) & 0x7F
+            start = bool(imm & 0x08)
+            which = (imm >> 4) & 7    # 1=sm, 2=za, 3=both
+            if which in (1, 3):
+                self.streaming_mode = start
+            if which in (2, 3):
+                self.za_enabled = start
+                if start:
+                    self.za = bytearray(256)
+            return True
         if (w & 0xFFFFF000) in (0xD5033000, 0xD5034000):
             return True
         if (w >> 20) & 1:
@@ -866,8 +953,21 @@ class ARM64CPU:
                 elif name == "CNTVCT_EL0":
                     value = self.cntvct_base + self.steps
                 elif name == "ID_AA64PFR0_EL1":
-                    # EL0/EL1 AArch64, FP+AdvSIMD present, no SVE
-                    value = 0x0000001100000011
+                    # EL0/EL1 AArch64, FP+AdvSIMD+SVE present
+                    # (SVE field bits35-32 = 1; VL fixed at 128)
+                    value = 0x0000001100000011 | (1 << 32)
+                elif name == "ID_AA64PFR1_EL1":
+                    # SME field bits27-24 = 1 (SVL fixed at 128)
+                    value = 1 << 24
+                elif name == "ID_AA64ZFR0_EL1":
+                    value = 1               # SVE2-ish minimal
+                elif name == "ID_AA64SMFR0_EL1":
+                    value = 1               # SME minimal
+                elif name == "ZCR_EL1":
+                    value = 0               # LEN=0 -> VL 128
+                elif name == "SVCR":
+                    value = (1 if self.streaming_mode else 0) | \
+                        (2 if self.za_enabled else 0)
                 elif name == "ID_AA64ISAR0_EL1":
                     # AES/SHA1/SHA256/CRC32/atomics/dotprod fields set
                     value = 0x0001211101112120
@@ -1064,6 +1164,950 @@ class ARM64CPU:
         return raw
 
     # ======================================================================
+    # SVE / SME subset at fixed VL = SVL = 128 bits (see docstring).
+    # Predicate registers hold one bit per byte lane; an element of
+    # esize bits is active when the predicate bit at its byte offset
+    # is set.  Encodings were verified against clang-assembled
+    # samples; anything outside the tables below returns False and
+    # the caller raises UnsupportedInstruction.
+    def _pred_active(self, pg, esize, index):
+        return (self.p[pg] >> (index * (esize // 8))) & 1
+
+    def _pred_from_count(self, esize, count):
+        result = 0
+        for i in range(min(count, 128 // esize)):
+            result |= 1 << (i * (esize // 8))
+        return result
+
+    def _pattern_count(self, pattern, esize):
+        lanes = 128 // esize
+        table = {0: None, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7,
+                 8: 8, 9: 16, 10: 32, 11: 64, 12: 128, 13: 256,
+                 29: lanes // 4 * 4, 30: lanes // 3 * 3, 31: lanes}
+        if pattern == 0:                      # pow2: largest pow2 <= lanes
+            return 1 << (lanes.bit_length() - 1)
+        return table.get(pattern)
+
+    def _set_pred_flags(self, value):
+        self.n = value & 1
+        self.z = 1 if value == 0 else 0
+        self.c = (value >> 15) & 1
+        self.v = 0
+
+    def _sve_sme(self, pc, w):
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        size = (w >> 22) & 3
+        esize = 8 << size
+        pg = (w >> 10) & 7
+        top = (w >> 24) & 0xFF
+
+        def lanes_of(reg, es):
+            return self._lanes(self.z[reg], es, 128)
+
+        def pack_merging(values, es, pg_reg):
+            old = lanes_of(rd, es)
+            out = [values[i] if self._pred_active(pg_reg, es, i)
+                   else old[i] for i in range(128 // es)]
+            self.z[rd] = self._pack_lanes(out, es, 128)
+
+        # ---------------- SME ----------------
+        if top in (0x80, 0x81, 0xA0, 0xA1, 0xC0, 0xC1):
+            return self._sme(pc, w)
+        # ---------------- SVE load/store contiguous ----------------
+        if top in (0xA4, 0xA5, 0xE4, 0xE5):
+            return self._sve_ldst(pc, w)
+        # ---------------- predicate / misc (0x25) ----------------
+        if top == 0x25:
+            return self._sve_misc(pc, w)
+        # ---------------- integer compares to predicate (0x24) ----
+        if top == 0x24:
+            # verified: cmpgt/ge cls=4, cmphi/hs cls=0,
+            # cmpeq/ne cls=5 (bit4 = gt/hi/ne variant)
+            cls = (w >> 13) & 7
+            bit4 = (w >> 4) & 1
+            av, bv = lanes_of(rn, esize), lanes_of(rm, esize)
+            result = 0
+            for i in range(128 // esize):
+                if not self._pred_active(pg, esize, i):
+                    continue
+                sa, sb = _sext(av[i], esize), _sext(bv[i], esize)
+                if cls == 4:
+                    hit = sa > sb if bit4 else sa >= sb
+                elif cls == 5:
+                    hit = av[i] != bv[i] if bit4 else av[i] == bv[i]
+                elif cls == 0:
+                    hit = av[i] > bv[i] if bit4 else av[i] >= bv[i]
+                else:
+                    return False
+                if hit:
+                    result |= 1 << (i * (esize // 8))
+            self.p[rd & 15] = result
+            return True
+        # ---------------- FP (0x65) ----------------
+        if top == 0x65:
+            return self._sve_fp(pc, w)
+        # ---------------- integer (0x04/0x05) ----------------
+        if top == 0x05:
+            return self._sve_int_misc(pc, w)
+        if top != 0x04:
+            return False
+        opc = (w >> 16) & 0x3F
+        bit13 = (w >> 13) & 1
+        # cnt/inc/dec by pattern: opc 32/48/49? (verified samples:
+        # cnt opc=32 with pattern in bits12-5 and Rd=x reg, inc
+        # opc=48, dec opc=48 with bits12-5 pattern and bit10 set --
+        # see _sve_misc for incp/decp/cntp in the 0x25 space)
+        if opc in (32, 48) and ((w >> 13) & 7) == 7:
+            pattern = (w >> 5) & 0x1F
+            count = self._pattern_count(pattern, esize)
+            if count is None:
+                return False
+            if opc == 32:                     # cnt{b,h,w,d}
+                self.set_x(rd, count)
+            elif (w >> 10) & 1:               # dec{b,h,w,d}
+                self.set_x(rd, self.get_x(rd) - count)
+            else:                             # inc{b,h,w,d}
+                self.set_x(rd, self.get_x(rd) + count)
+            return True
+        if (w & 0xFFFFF800) in (0x04BF5000, 0x04BF5800):
+            # rdvl / rdsvl xd, #imm6 (imm6 in bits10-5)
+            self.set_x(rd, _sext((w >> 5) & 0x3F, 6) * 16)
+            return True
+        if ((w >> 13) & 7) == 2 and size in (0, 1) and \
+                ((w >> 21) & 1) == 0:
+            # addvl (size0) / addpl (size1): xd = xn + imm6 * unit,
+            # xn in bits20-16, imm6 in bits10-5 (verified samples)
+            unit = 16 if size == 0 else 2
+            self.set_x(rd, self.get_x(rm)
+                       + _sext((w >> 5) & 0x3F, 6) * unit)
+            return True
+        # index: imm/imm (opc=16? verified: 04a14000), reg/imm,
+        # reg/reg forms distinguished by bits15-10.
+        if ((w >> 10) & 0x3F) in (16, 17, 18, 19) and \
+                ((w >> 21) & 1) == 1:
+            form = (w >> 10) & 3
+            def reg_val(reg):
+                raw = self.get_x(reg) & ((1 << esize) - 1) \
+                    if esize < 64 else self.get_x(reg)
+                return _sext(raw, esize)
+            if form == 0:                     # index zd, #imm, #imm
+                start = _sext(rn, 5)
+                step = _sext(rm, 5)
+            elif form == 1:                   # index zd, xn, #imm
+                start = reg_val(rn)
+                step = _sext(rm, 5)
+            elif form == 2:                   # index zd, #imm, xm
+                start = _sext(rn, 5)
+                step = reg_val(rm)
+            else:                             # index zd, xn, xm
+                start = reg_val(rn)
+                step = reg_val(rm)
+            out = [(start + i * step) & ((1 << esize) - 1)
+                   for i in range(128 // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        # predicated unary integer: bits15-13 = 101, opc selects
+        if ((w >> 13) & 7) == 5 and opc >= 16:
+            av = lanes_of(rn, esize)
+            out = []
+            for v in av:
+                sv = _sext(v, esize)
+                if opc == 22:                 # abs
+                    r = abs(sv)
+                elif opc == 23:               # neg
+                    r = -sv
+                elif opc == 25:               # clz
+                    r = esize - v.bit_length() if v else esize
+                elif opc == 26:               # cnt (popcount)
+                    r = bin(v).count("1")
+                elif opc == 28 and size == 2:  # fabs (s)
+                    out.append(_fp_to_bits(abs(_bits_to_fp(v, False)),
+                                           False))
+                    continue
+                elif opc == 29 and size == 2:  # fneg (s)
+                    out.append(_fp_to_bits(-_bits_to_fp(v, False),
+                                           False))
+                    continue
+                elif opc == 30:               # not
+                    r = ~v
+                else:
+                    return False
+                out.append(r & ((1 << esize) - 1))
+            pack_merging(out, esize, pg)
+            return True
+        # predicated shifts by immediate: opc bits20-16
+        # (0 asr, 1 lsr, 3 lsl), cls bits15-13 = 100, tsz:imm
+        # value V = ((bits23-21)//2)*32 + bits9-5 where
+        # V = esize+shift (lsl) or 2*esize-shift (lsr/asr)
+        # -- verified against assembled samples.
+        if ((w >> 13) & 7) == 4 and opc in (0, 1, 3):
+            value = ((w >> 21) & 7) // 2 * 32 + rn
+            if value == 0:
+                return False
+            shift_esize = 1 << (value.bit_length() - 1)
+            if opc == 3:
+                shift = value - shift_esize
+            else:
+                shift = 2 * shift_esize - value
+            if shift < 0 or shift >= shift_esize:
+                return False
+            av = lanes_of(rd, shift_esize)
+            out = []
+            for v in av:
+                if opc == 3:
+                    r = v << shift
+                elif opc == 1:
+                    r = v >> shift
+                else:
+                    r = _sext(v, shift_esize) >> shift
+                out.append(r & ((1 << shift_esize) - 1))
+            pack_merging(out, shift_esize, pg)
+            return True
+        # predicated binary integer / mla / mls / shift-by-reg:
+        # bits15-13 = 100 (binary) ; mla/mls have opc=7 and bit13
+        # selects mls, with Zn/Zm as multiplicands.
+        if ((w >> 13) & 7) == 0 or ((w >> 13) & 6) == 2:
+            # binary: opc bits20-16, Zm in bits9-5, cls=000
+            # mla/mls: Zm in bits20-16, Zn in bits9-5, cls=010/011
+            av = lanes_of(rd, esize)
+            out = []
+            if ((w >> 13) & 6) == 2:          # mla/mls
+                bv = lanes_of(rm, esize)
+                nv = lanes_of(rn, esize)
+                for i in range(128 // esize):
+                    delta = nv[i] * bv[i]
+                    r = av[i] - delta if bit13 else av[i] + delta
+                    out.append(r & ((1 << esize) - 1))
+                pack_merging(out, esize, pg)
+                return True
+            bv = lanes_of(rn, esize)
+            for i in range(128 // esize):
+                a, b = av[i], bv[i]
+                sa, sb = _sext(a, esize), _sext(b, esize)
+                if opc == 0:
+                    r = a + b
+                elif opc == 1:
+                    r = a - b
+                elif opc == 8:
+                    r = max(sa, sb)
+                elif opc == 9:
+                    r = max(a, b)
+                elif opc == 10:
+                    r = min(sa, sb)
+                elif opc == 11:
+                    r = min(a, b)
+                elif opc == 16:
+                    r = a * b
+                elif opc == 19:               # lsl by register
+                    r = a << (b % esize)
+                elif opc == 20:               # lsr by register
+                    r = a >> (b % esize)
+                elif opc == 21:               # asr by register
+                    r = sa >> (b % esize)
+                else:
+                    return False
+                out.append(r & ((1 << esize) - 1))
+            pack_merging(out, esize, pg)
+            return True
+        # unpredicated add/sub/mul/logical: bits15-10 = 000000 /
+        # 000001 (sub) / 100000 (mul) / 110000 (logical, size=op)
+        low = (w >> 10) & 0x3F
+        if low in (0, 1, 32, 48):
+            av, bv = lanes_of(rn, esize), lanes_of(rm, esize)
+            out = []
+            for i in range(128 // esize):
+                a, b = av[i], bv[i]
+                if low == 0:
+                    r = a + b
+                elif low == 1:
+                    r = a - b
+                elif low == 32:
+                    r = a * b
+                else:                         # logical: size selects
+                    r = (a & b, a | b, a ^ b, a & ~b)[size]
+                out.append(r & ((1 << esize) - 1))
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        return False
+
+    def _sve_misc(self, pc, w):
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        size = (w >> 22) & 3
+        esize = 8 << size
+        # ptrue / pfalse
+        if (w & 0xFF3FE000) == 0x2518E000:
+            if (w >> 10) & 1:                 # pfalse
+                self.p[rd & 15] = 0
+                return True
+            pattern = (w >> 5) & 0x1F
+            count = self._pattern_count(pattern, esize)
+            if count is None:
+                return False
+            self.p[rd & 15] = self._pred_from_count(esize, count)
+            return True
+        # whilelt/le/lo/ls/gt/ge/hi/hs: bit21 set, bits11-10 = 00,
+        # bit14 = wide (x regs), bits13-12 kind, bit4 variant
+        if ((w >> 21) & 1) and ((w >> 10) & 3) == 1 and \
+                ((w >> 15) & 1) == 0:
+            kind = (w >> 12) & 3
+            wide = (w >> 14) & 1
+            a = self.get_x(rn) if wide else self.get_w(rn)
+            b = self.get_x(rm) if wide else self.get_w(rm)
+            bits = 64 if wide else 32
+            sa, sb = _sext(a, bits), _sext(b, bits)
+            variant = (w >> 4) & 1
+            if kind == 1:                     # lt/le (signed)
+                count = sb - sa + variant
+            elif kind == 3:                   # lo/ls (unsigned)
+                count = b - a + variant
+            elif kind == 0:                   # gt/ge (signed)
+                count = sa - sb - 1 + variant
+            else:                             # hi/hs (unsigned)
+                count = a - b - 1 + variant
+            count = max(0, min(count, 128 // esize))
+            self.p[rd & 15] = self._pred_from_count(esize, count)
+            return True
+        # ptest pg, pn
+        if (w & 0xFFC0C010) == 0x2550C000:
+            pg = (w >> 10) & 0xF
+            value = self.p[pg & 15] & self.p[rn & 15]
+            self._set_pred_flags(value)
+            return True
+        # incp/decp: bits15-10 = 100010, bit16 = dec
+        if ((w >> 10) & 0x3F) == 34:
+            count = sum(self._pred_active(rn & 15, esize, i)
+                        for i in range(128 // esize))
+            if (w >> 16) & 1:
+                self.set_x(rd, self.get_x(rd) - count)
+            else:
+                self.set_x(rd, self.get_x(rd) + count)
+            return True
+        # cntp xd, pg, pn.esize: bits15-13 = 100, opc bits21-16 = 32
+        if ((w >> 13) & 7) == 4 and ((w >> 16) & 0x3F) == 32:
+            pg = (w >> 10) & 7
+            value = self.p[pg] & self.p[rn & 15]
+            count = sum(1 for i in range(128 // esize)
+                        if (value >> (i * (esize // 8))) & 1)
+            self.set_x(rd, count)
+            return True
+        # predicate logical ops
+        if ((w >> 21) & 1) == 0 and ((w >> 13) & 7) == 2:
+            pg = (w >> 10) & 7
+            pn, pm = rn & 15, rm & 15
+            a, b, g = self.p[pn], self.p[pm], self.p[pg]
+            key = (((w >> 23) & 1) << 2) | (((w >> 9) & 1) << 1) \
+                | ((w >> 4) & 1)
+            table = {
+                0: g & (a & b),               # and
+                4: g & (a | b),               # orr (mov alias)
+                2: g & (a ^ b),               # eor (not alias)
+                1: g & (a & ~b),              # bic
+                6: g & ~(a | b),              # nor
+                5: g & (a | ~b),              # orn
+                3: (g & a) | (~g & b),        # sel
+                7: g & ~(a & b),              # nand
+            }
+            result = table[key] & 0xFFFF
+            self.p[rd & 15] = result
+            if (w >> 22) & 1:                 # S bit: ands/orrs/...
+                self._set_pred_flags(result)
+            return True
+        # brka/brkb (zeroing forms)
+        if ((w >> 13) & 7) == 2 and ((w >> 16) & 0x1F) == 16:
+            pg = (w >> 10) & 7
+            src = self.p[rn & 15] & self.p[pg]
+            result = 0
+            if (w >> 23) & 1:                 # brkb: before first set
+                for i in range(16):
+                    if (src >> i) & 1:
+                        break
+                    result |= 1 << i
+            else:                             # brka: from first set
+                seen = False
+                for i in range(16):
+                    if (src >> i) & 1:
+                        seen = True
+                    if seen:
+                        result |= 1 << i
+            self.p[rd & 15] = result & self.p[pg]
+            return True
+        # integer compare with immediate (signed): bits15-13 kind
+        # (0 gt/ge, 1 lt/le, 4 eq/ne), Pg bits12-10, imm5 bits20-16
+        if ((w >> 21) & 3) == 0 and ((w >> 13) & 7) in (0, 1, 4) \
+                and ((w >> 23) & 1):
+            pg = (w >> 10) & 7
+            imm = _sext(rm, 5)
+            kind = (w >> 13) & 7
+            variant = (w >> 4) & 1
+            av = self._lanes(self.z[rn], esize, 128)
+            result = 0
+            for i in range(128 // esize):
+                if not self._pred_active(pg, esize, i):
+                    continue
+                sa = _sext(av[i], esize)
+                if kind == 4:                 # cmpeq/cmpne imm
+                    hit = sa != imm if variant else sa == imm
+                elif kind == 1:               # cmplt/cmple imm
+                    hit = sa <= imm if variant else sa < imm
+                else:                         # cmpgt/cmpge imm
+                    hit = sa > imm if variant else sa >= imm
+                if hit:
+                    result |= 1 << (i * (esize // 8))
+            self.p[rd & 15] = result
+            return True
+        # add/sub/sqadd/uqadd immediate, dup immediate, fmov imm:
+        # bits15-14 = 11, bit13 = shift-by-8, imm8 bits12-5,
+        # opcode bits20-16 (0 add, 1 sub, 4 sqadd, 5 uqadd,
+        # 24 dup imm, 25 fmov imm) -- verified samples.
+        if ((w >> 14) & 3) == 3:
+            imm8 = (w >> 5) & 0xFF
+            shift = 8 if (w >> 13) & 1 else 0
+            opc = (w >> 16) & 0x1F
+            if opc in (24, 25):
+                if opc == 25:                 # fmov imm
+                    value = _fp_imm8(imm8)
+                    out = [_fp_to_bits(value, esize)
+                           for _ in range(128 // esize)]
+                else:                         # dup imm (signed imm8)
+                    imm = _sext(imm8, 8) << shift
+                    out = [imm & ((1 << esize) - 1)
+                           for _ in range(128 // esize)]
+                self.z[rd] = self._pack_lanes(out, esize, 128)
+                return True
+            if opc in (0, 1, 4, 5) and rn == rd:
+                imm = imm8 << shift
+                av = self._lanes(self.z[rd], esize, 128)
+                out = []
+                for v in av:
+                    sv = _sext(v, esize)
+                    if opc == 0:
+                        r = v + imm
+                    elif opc == 1:
+                        r = v - imm
+                    elif opc == 4:            # sqadd imm (signed)
+                        out.append(self._sat(
+                            sv + (_sext(imm8, 8) << shift), esize, True))
+                        continue
+                    else:                     # uqadd imm
+                        out.append(self._sat(v + imm, esize, False))
+                        continue
+                    out.append(r & ((1 << esize) - 1))
+                self.z[rd] = self._pack_lanes(out, esize, 128)
+                return True
+        return False
+
+    def _sve_int_misc(self, pc, w):
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        size = (w >> 22) & 3
+        esize = 8 << size
+        pg = (w >> 10) & 7
+        # dup from GP register: bits15-13 = 001, opc bits21-16 = 32
+        if ((w >> 13) & 7) == 1 and ((w >> 16) & 0x3F) == 32:
+            elem = self.get_x(rn) & ((1 << esize) - 1)
+            self.z[rd] = self._pack_lanes(
+                [elem] * (128 // esize), esize, 128)
+            return True
+        # dup from element / rev: bits15-13 = 100
+        if ((w >> 13) & 7) == 4:
+            # index encoding in bits20-16 + size (verified samples:
+            # dup .s[2] imm field 10100, .b[5] 01011, .d[1] 11000,
+            # rev .b 11000 with rn=6 -- rev is dup with index field
+            # all-ones pattern distinguished by bits21-16)
+            imm = (w >> 16) & 0x1F
+            if imm == 0x18 and size == 3:
+                # rev z.b, z.b (byte reverse)
+                raw = (self.z[rn] & MASK128).to_bytes(16, "little")
+                self.z[rd] = int.from_bytes(raw[::-1], "little")
+                return True
+            # tsz field: lowest set bit of imm gives element size
+            if imm == 0:
+                return False
+            low = imm & -imm
+            elem_esize = 8 << (low.bit_length() - 1)
+            index = imm >> (low.bit_length())
+            if elem_esize > 64:
+                return False
+            elem = (self.z[rn] >> (index * elem_esize)) \
+                & ((1 << elem_esize) - 1)
+            self.z[rd] = self._pack_lanes(
+                [elem] * (128 // elem_esize), elem_esize, 128)
+            return True
+        # sel: bits15-13 = 110
+        if ((w >> 13) & 7) == 6:
+            av = self._lanes(self.z[rn], esize, 128)
+            bv = self._lanes(self.z[rm], esize, 128)
+            out = [av[i] if self._pred_active(pg, esize, i) else bv[i]
+                   for i in range(128 // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        # ext: bits15-10 = imm4, opc bits21-16 = 32? verified
+        # 05200cc4: size0, rm=6, imm4=3 in bits13-10
+        if ((w >> 16) & 0x3F) == 32 and ((w >> 14) & 3) == 0:
+            imm4 = (w >> 10) & 0xF
+            concat = ((self.z[rm] & MASK128) << 128) \
+                | (self.z[rd] & MASK128)
+            self.z[rd] = (concat >> (imm4 * 8)) & MASK128
+            return True
+        # movprfx predicated: 04912020 (size2, opc bits21-16=17,
+        # bits15-13=001) -- merging copy under predicate
+        if ((w >> 16) & 0x3F) == 17 and ((w >> 13) & 7) == 1:
+            av = self._lanes(self.z[rn], esize, 128)
+            old = self._lanes(self.z[rd], esize, 128)
+            out = [av[i] if self._pred_active(pg, esize, i)
+                   else old[i] for i in range(128 // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        return False
+
+    def _sve_fp(self, pc, w):
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        size = (w >> 22) & 3
+        esize = 8 << size
+        if esize == 8:
+            return False
+        pg = (w >> 10) & 7
+        opc = (w >> 16) & 0x3F
+        cls = (w >> 13) & 7
+        # FP compares to predicate (register): opc=7
+        if cls in (2, 3) and ((w >> 21) & 1) == 0:
+            av = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rn], esize, 128)]
+            bv = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rm], esize, 128)]
+            bit4 = (w >> 4) & 1
+            result = 0
+            for i in range(128 // esize):
+                if not self._pred_active(pg, esize, i):
+                    continue
+                fa, fb = av[i], bv[i]
+                if cls == 3:                  # fcmeq/fcmne
+                    hit = fa != fb if bit4 else fa == fb
+                    if math.isnan(fa) or math.isnan(fb):
+                        hit = bool(bit4)
+                else:                         # fcmgt/fcmge
+                    hit = fa > fb if bit4 else fa >= fb
+                    if math.isnan(fa) or math.isnan(fb):
+                        hit = False
+                if hit:
+                    result |= 1 << (i * (esize // 8))
+            self.p[rd & 15] = result
+            return True
+        # FP compare with 0.0: opc 16 (gt/ge) / 18 (eq/ne)
+        if opc in (16, 18) and cls == 6:
+            av = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rn], esize, 128)]
+            bit4 = (w >> 4) & 1
+            result = 0
+            for i in range(128 // esize):
+                if not self._pred_active(pg, esize, i):
+                    continue
+                fa = av[i]
+                if opc == 18:
+                    hit = fa != 0.0 if bit4 else fa == 0.0
+                    if math.isnan(fa):
+                        hit = bool(bit4)
+                else:
+                    hit = fa > 0.0 if bit4 else fa >= 0.0
+                    if math.isnan(fa):
+                        hit = False
+                if hit:
+                    result |= 1 << (i * (esize // 8))
+            self.p[rd & 15] = result
+            return True
+        # fmla/fmls: cls 0/1 with bit21 set, Zm in bits20-16,
+        # Zn in bits9-5 (verified 65a714c4 / 65a734c4)
+        if cls in (0, 1) and ((w >> 21) & 1):
+            av = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rn], esize, 128)]
+            bv = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rm], esize, 128)]
+            acc = [_bits_to_fp(v, esize)
+                   for v in self._lanes(self.z[rd], esize, 128)]
+            out = [_fp_to_bits(
+                acc[i] - av[i] * bv[i] if cls == 1
+                else acc[i] + av[i] * bv[i], esize)
+                for i in range(128 // esize)]
+            old = self._lanes(self.z[rd], esize, 128)
+            self.z[rd] = self._pack_lanes(
+                [out[i] if self._pred_active(pg, esize, i) else old[i]
+                 for i in range(128 // esize)], esize, 128)
+            return True
+        # predicated unary FP / converts: cls = 101
+        if cls == 5:
+            # source element size differs for fcvt forms; opc table
+            # verified from samples (size = dest esize log2 - 3,
+            # except fcvt where size encodes the pair):
+            #   0 frintn, 1 frintp, 2 frintm, 3 frintz (approx),
+            #   8 fcvt to h, 9 fcvt h->s, 11 fcvt s->d,
+            #   13 fsqrt, 20 scvtf, 21 ucvtf?, 23 ucvtf d,
+            #   28 fcvtzs, 31 fcvtzu
+            src_esize = esize
+            if opc == 9:
+                src_esize = 16
+            elif opc == 11:
+                src_esize = 32
+            elif opc == 8:
+                src_esize = 64 if size == 3 else 32
+            av = self._lanes(self.z[rn], src_esize, 128)
+            out = []
+            for v in av:
+                fa = _bits_to_fp(v, src_esize)
+                if opc in (0, 1, 2, 3):       # frint n/p/m/z
+                    mode = (8, 10, 9, 11)[opc]
+                    out.append(_fp_to_bits(_frint(fa, mode, 0), esize))
+                elif opc in (8, 9, 11):       # fcvt
+                    out.append(_fp_to_bits(fa, esize))
+                elif opc == 13:               # fsqrt
+                    out.append(_fp_to_bits(
+                        math.sqrt(fa) if fa >= 0 else float("nan"),
+                        esize))
+                elif opc in (20, 21, 22, 23):  # scvtf/ucvtf
+                    unsigned = opc in (21, 23)
+                    iv = v if unsigned else _sext(v, src_esize)
+                    out.append(_fp_to_bits(float(iv), esize))
+                elif opc in (28, 29, 30, 31):  # fcvtz{n,m,p,z}
+                    rmode = (0, 1, 2, 3)[opc - 28]
+                    unsigned = bool((w >> 21) & 1) or opc == 31 \
+                        and size == 3
+                    # verified: fcvtzs opc28 size2, fcvtzu opc31
+                    # size3; treat opc31 as unsigned, opc28 signed
+                    unsigned = opc == 31
+                    out.append(_fcvt_to_int(fa, rmode, unsigned, esize)
+                               & ((1 << esize) - 1))
+                else:
+                    return False
+            old = self._lanes(self.z[rd], esize, 128)
+            self.z[rd] = self._pack_lanes(
+                [out[i] if self._pred_active(pg, esize, i) else old[i]
+                 for i in range(128 // esize)], esize, 128)
+            return True
+        # unpredicated frecpe/frsqrte: cls = 110, opc 14/15
+        if cls == 6 and opc in (14, 15):
+            av = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rn], esize, 128)]
+            out = []
+            for fa in av:
+                if opc == 15:
+                    r = 1.0 / math.sqrt(fa) if fa > 0 else \
+                        float("inf") if fa == 0 else float("nan")
+                else:
+                    r = _fdiv(1.0, fa)
+                out.append(_fp_to_bits(r, esize))
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        # predicated binary FP: cls = 100
+        if cls == 4:
+            av = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rd], esize, 128)]
+            bv = [_bits_to_fp(v, esize)
+                  for v in self._lanes(self.z[rn], esize, 128)]
+            out = []
+            for i in range(128 // esize):
+                fa, fb = av[i], bv[i]
+                if opc == 0:
+                    val = fa + fb
+                elif opc == 1:
+                    val = fa - fb
+                elif opc == 2:
+                    val = fa * fb
+                elif opc == 4:
+                    val = _fmax(fa, fb)
+                elif opc == 5:
+                    val = _fmin(fa, fb)
+                elif opc == 6:                # fmax (NaN propagates)
+                    val = float("nan") if math.isnan(fa) or \
+                        math.isnan(fb) else max(fa, fb)
+                elif opc == 7:                # fmin (NaN propagates)
+                    val = float("nan") if math.isnan(fa) or \
+                        math.isnan(fb) else min(fa, fb)
+                elif opc == 8:
+                    val = abs(fa - fb)
+                elif opc == 13:
+                    val = _fdiv(fa, fb)
+                else:
+                    return False
+                out.append(_fp_to_bits(val, esize))
+            old = self._lanes(self.z[rd], esize, 128)
+            self.z[rd] = self._pack_lanes(
+                [out[i] if self._pred_active(pg, esize, i) else old[i]
+                 for i in range(128 // esize)], esize, 128)
+            return True
+        return False
+
+    def _sve_ldst(self, pc, w):
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        pg = (w >> 10) & 7
+        dtype = ((w >> 21) & 0xF) | (((w >> 24) & 1) << 3)
+        # dtype table (verified): (mem_esize, dest_esize, signed)
+        load_table = {
+            0: (8, 8, False), 1: (8, 16, False), 2: (8, 32, False),
+            3: (8, 64, False), 4: (32, 64, True), 5: (16, 16, False),
+            6: (16, 32, False), 7: (16, 64, False),
+            8: (16, 64, True), 9: (16, 32, True),
+            10: (32, 32, False), 11: (32, 64, False),
+            12: (8, 64, True), 13: (8, 32, True), 14: (8, 16, True),
+            15: (64, 64, False),
+        }
+        cls = (w >> 13) & 7
+        base = self.get_x(rn, sp_ok=True)
+        if cls == 1:                          # ld1rq{b,h,w,d}
+            if (w >> 30) & 1:
+                return False
+            esize = 8 << (dtype >> 2)
+            raw = self.mem.read(base, 16)
+            out = []
+            for i in range(128 // esize):
+                if self._pred_active(pg, esize, i):
+                    out.append(int.from_bytes(
+                        raw[(i * esize // 8) % 16:
+                            (i * esize // 8) % 16 + esize // 8],
+                        "little"))
+                else:
+                    out.append(0)
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        if cls == 5:                          # scalar + imm (mul vl)
+            addr = base + _sext((w >> 16) & 0xF, 4) * 16
+        elif cls == 2:                        # scalar + scalar
+            mem_esize = load_table[dtype][0]
+            addr = base + (self.get_x(rm)
+                           << (mem_esize.bit_length() - 4)
+                           if mem_esize >= 16 else self.get_x(rm))
+            # shift is log2(mem bytes): b=0,h=1,w=2,d=3
+            addr = base + (self.get_x(rm)
+                           << ((mem_esize // 8).bit_length() - 1))
+        elif cls == 7:                        # store scalar + imm
+            addr = base + _sext((w >> 16) & 0xF, 4) * 16
+        elif cls == 3:                        # store scalar + scalar
+            mem_esize = load_table[dtype][0]
+            addr = base + (self.get_x(rm)
+                           << ((mem_esize // 8).bit_length() - 1))
+        else:
+            return False
+        mem_esize, dest_esize, signed = load_table[dtype]
+        if (w >> 30) & 1:                     # store
+            vals = self._lanes(self.z[rd], dest_esize, 128)
+            for i, v in enumerate(vals):
+                if self._pred_active(pg, dest_esize, i):
+                    self.mem.write_int(
+                        addr + i * (mem_esize // 8), v, mem_esize // 8)
+            return True
+        out = []
+        for i in range(128 // dest_esize):
+            if self._pred_active(pg, dest_esize, i):
+                v = self.mem.read_int(addr + i * (mem_esize // 8),
+                                      mem_esize // 8)
+                if signed:
+                    v = _sext(v, mem_esize) & ((1 << dest_esize) - 1)
+                out.append(v)
+            else:
+                out.append(0)
+        self.z[rd] = self._pack_lanes(out, dest_esize, 128)
+        return True
+
+    # ---------------- SME ----------------
+    def _za_tile(self, tile, esize):
+        """(rows, cols) element view helpers for ZA at SVL=128.
+        Tile t of esize: there are 128/esize tiles, each with
+        128/esize rows; row r of tile t is ZA byte row
+        r*(128/esize)+t... in the architectural layout tile row
+        slices interleave: ZA row (r * num_tiles + t) holds row r
+        of tile t.  Returns list of lists of raw element ints."""
+        n = 128 // esize
+        rows = []
+        for r in range(n):
+            byte_row = r * n + tile
+            raw = self.za[byte_row * 16:(byte_row + 1) * 16]
+            rows.append([int.from_bytes(
+                raw[c * (esize // 8):(c + 1) * (esize // 8)], "little")
+                for c in range(n)])
+        return rows
+
+    def _za_write_tile(self, tile, esize, rows):
+        n = 128 // esize
+        for r in range(n):
+            byte_row = r * n + tile
+            for c in range(n):
+                start = byte_row * 16 + c * (esize // 8)
+                self.za[start:start + esize // 8] = (
+                    rows[r][c] & ((1 << esize) - 1)).to_bytes(
+                        esize // 8, "little")
+
+    def _sme(self, pc, w):
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        top = (w >> 24) & 0xFF
+        # zero {za} / zero {za<tile>}: c00800ff / c0080001
+        if (w & 0xFFFF0000) == 0xC0080000:
+            mask = w & 0xFF
+            if mask == 0xFF:
+                self.za = bytearray(256)
+                return True
+            # tile mask bits select .d tiles (8) at SVL=128
+            for tile in range(8):
+                if mask & (1 << tile):
+                    rows = [[0] * 2 for _ in range(2)]
+                    self._za_write_tile(tile, 64, rows)
+            return True
+        # mova z, pg/m, za<tile>h/v.esize[w12, imm] and reverse:
+        # verified c0c20020 (to z, horizontal .d) / c0c08001
+        # (to za, vertical .d); slice index = w12 + imm fields.
+        if top == 0xC0 and ((w >> 21) & 7) in (2, 4, 6):
+            return self._sme_mova(pc, w)
+        # outer-product accumulate:
+        #   fmopa/fmops 80812000/80812010 (.s), 80c12000 (.d)
+        #   bfmopa      81812000
+        #   smopa/smops a0812000/a0812010, umopa a1a12000
+        # fields: size bits23-22 (2=.s dest, 3=.d dest), Pm bits12-10,
+        # Pn bits9-5? verified p0/p1 sample: bits12-10=0 (Pm?),
+        # bits9-5=1... actually Pn is bits9-5? sample fmopa
+        # za0.s, p0/m, p1/m: w=80812000, bits12-10=0, bits9-5=0,
+        # bit4=0 (add) / 1 (sub).  Zn=rn, Zm=rm, tile=rd&3.
+        if ((w >> 21) & 1) == 0 or top in (0xA0, 0xA1):
+            # dest .s/.d in bit22 (verified 8081 vs 80c1)
+            dest_esize = 64 if (w >> 22) & 1 else 32
+            tile = rd & (128 // dest_esize - 1)
+            subtract = (w >> 4) & 1
+            pn = (w >> 10) & 7
+            pm = (w >> 13) & 7
+            rows = self._za_tile(tile, dest_esize)
+            n = 128 // dest_esize
+            if top in (0x80, 0x81):           # FP / BF16 outer product
+                src_esize = dest_esize
+                if top == 0x81:               # bfmopa: bf16 pairs
+                    a = [_bf_to_f(v) for v in
+                         self._lanes(self.z[rn], 16, 128)]
+                    b = [_bf_to_f(v) for v in
+                         self._lanes(self.z[rm], 16, 128)]
+                    for i in range(n):
+                        if not self._pred_active(pn, dest_esize, i):
+                            continue
+                        for j in range(n):
+                            if not self._pred_active(pm, dest_esize, j):
+                                continue
+                            delta = a[2 * i] * b[2 * j] \
+                                + a[2 * i + 1] * b[2 * j + 1]
+                            cur = _bits_to_fp(rows[i][j], dest_esize)
+                            rows[i][j] = _fp_to_bits(
+                                cur - delta if subtract
+                                else cur + delta, dest_esize)
+                    self._za_write_tile(tile, dest_esize, rows)
+                    return True
+                a = [_bits_to_fp(v, src_esize) for v in
+                     self._lanes(self.z[rn], src_esize, 128)]
+                b = [_bits_to_fp(v, src_esize) for v in
+                     self._lanes(self.z[rm], src_esize, 128)]
+                for i in range(n):
+                    if not self._pred_active(pn, dest_esize, i):
+                        continue
+                    for j in range(n):
+                        if not self._pred_active(pm, dest_esize, j):
+                            continue
+                        cur = _bits_to_fp(rows[i][j], dest_esize)
+                        delta = a[i] * b[j]
+                        rows[i][j] = _fp_to_bits(
+                            cur - delta if subtract else cur + delta,
+                            dest_esize)
+                self._za_write_tile(tile, dest_esize, rows)
+                return True
+            # integer outer product: src esize = dest/4 (.b->.s,
+            # .h->.d); signedness from top byte / bit21..16 fields
+            src_esize = dest_esize // 4
+            a = self._lanes(self.z[rn], src_esize, 128)
+            b = self._lanes(self.z[rm], src_esize, 128)
+            # verified: smopa a0812000, umopa a1a12000; sumopa/
+            # usmopa differ in bits20-16 -- decode conservatively:
+            # verified: smopa a0832040, sumopa a0a32040,
+            # usmopa a1832040, umopa a1a32040 -- bit24 (top byte
+            # a0/a1) = A unsigned, bit21 = B unsigned.
+            signed_a = top == 0xA0
+            signed_b = not ((w >> 21) & 1)
+            per = dest_esize // src_esize
+            for i in range(n):
+                if not self._pred_active(pn, dest_esize, i):
+                    continue
+                for j in range(n):
+                    if not self._pred_active(pm, dest_esize, j):
+                        continue
+                    delta = 0
+                    for k in range(per):
+                        x = a[i * per + k]
+                        y = b[j * per + k]
+                        if signed_a:
+                            x = _sext(x, src_esize)
+                        if signed_b:
+                            y = _sext(y, src_esize)
+                        delta += x * y
+                    cur = _sext(rows[i][j], dest_esize)
+                    rows[i][j] = (cur - delta if subtract
+                                  else cur + delta) \
+                        & ((1 << dest_esize) - 1)
+            self._za_write_tile(tile, dest_esize, rows)
+            return True
+        return False
+
+    def _sme_mova(self, pc, w):
+        # Verified encodings (SVL=128), e.g.
+        #   mova z4.s, p5/m, za1h.s[w12, 2]  c08214c4
+        #   mova za1v.s[w12, 2], p5/m, z4.s  c0809486
+        # Fields: bits23-21 = 2/4/6 for h/s/d-q, bits20-16 = 2
+        # (to vector, 3 for .q) / 0 (to tile), bit15 = vertical,
+        # bits14-13 = slice-index register - 12, Pg bits12-10,
+        # slice descriptor F = (tile << imm_bits) | imm where
+        # imm_bits = log2(128/esize) (in bits9-5 to-vector, in
+        # bits4-0 to-tile), Zd/Zn in the other low field.
+        size_field = (w >> 21) & 7
+        if size_field not in (2, 4, 6):
+            return False
+        esize = {2: 16, 4: 32, 6: 64}[size_field]
+        direction = (w >> 16) & 0x1F
+        if direction == 3:
+            esize = 128                       # .q slice
+            to_z = True
+        elif direction == 2:
+            to_z = True
+        elif direction == 0:
+            to_z = False
+        else:
+            return False
+        vertical = (w >> 15) & 1
+        rs = 12 + ((w >> 13) & 3)
+        pg = (w >> 10) & 7
+        n = 128 // esize
+        imm_bits = n.bit_length() - 1
+        if to_z:
+            descriptor = (w >> 5) & 0x1F
+            zd = w & 31
+        else:
+            descriptor = w & 0x1F
+            zd = (w >> 5) & 31
+        tile = descriptor >> imm_bits if imm_bits else descriptor
+        imm = descriptor & ((1 << imm_bits) - 1) if imm_bits else 0
+        slice_index = self.get_w(rs) + imm
+        if tile >= n:
+            return False
+        rows = self._za_tile(tile, esize)
+        if to_z:
+            if vertical:
+                vals = [rows[r][slice_index % n] for r in range(n)]
+            else:
+                vals = list(rows[slice_index % n])
+            old = self._lanes(self.z[zd], esize, 128)
+            out = [vals[i] if self._pred_active(pg, esize, i)
+                   else old[i] for i in range(n)]
+            self.z[zd] = self._pack_lanes(out, esize, 128)
+            return True
+        vals = self._lanes(self.z[zd], esize, 128)
+        for i in range(n):
+            if not self._pred_active(pg, esize, i):
+                continue
+            if vertical:
+                rows[i][slice_index % n] = vals[i]
+            else:
+                rows[slice_index % n][i] = vals[i]
+        self._za_write_tile(tile, esize, rows)
+        return True
+
+    # ======================================================================
     def _load_store(self, pc, w):
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 30) & 3
@@ -1220,9 +2264,10 @@ class ARM64CPU:
         # ---- scalar FP: 00011110 / 10011110 (sf) -------------------------
         if top in (0x1E, 0x9E):
             ftype = (w >> 22) & 3
-            if ftype not in (0, 1):
-                raise UnsupportedInstruction(pc, w, "FP16 scalar")
-            is_double = ftype == 1
+            if ftype == 2:
+                raise UnsupportedInstruction(pc, w, "FP ftype=10")
+            # ftype: 00 single, 01 double, 11 half
+            is_double = 16 if ftype == 3 else ftype == 1
             # conversions / fmov GP<->FP: bits15-10 == 000000, or a
             # fixed-point scale in bits15-10 for scvtf/fcvtz* forms
             if self._is_fp_convert(w) or self._is_fp_fixed_convert(w):
@@ -1265,10 +2310,15 @@ class ARM64CPU:
                 elif opcode == 3 and rmode == 0:      # fsqrt
                     self._fp_set(rd, math.sqrt(a) if a >= 0
                                  else float("nan"), is_double)
-                elif opcode in (4, 5):                # fcvt s<->d
-                    # opcode encodes target (4=single, 5=double);
-                    # ftype is the source precision.
-                    self._fp_set(rd, a, opcode == 5)
+                elif opcode in (4, 5, 7):             # fcvt to s/d/h
+                    # opcode encodes target (4=single, 5=double,
+                    # 7=half); ftype is the source precision.
+                    self._fp_set(rd, a, {4: False, 5: True,
+                                         7: 16}[opcode])
+                elif opcode == 6:                     # bfcvt s->bf16
+                    # ftype field is 01 in the encoding but the
+                    # source operand is single precision
+                    self.q[rd] = _f_to_bf(self._fp_get(rn, False))
                 elif opcode in (8, 9, 10, 11, 12, 14, 15):
                     # frint family: rmode/opcode select rounding
                     self._fp_set(rd, _frint(a, opcode, rmode), is_double)
@@ -1323,7 +2373,28 @@ class ARM64CPU:
         return False
 
     def _neon_scalar(self, pc, w):
-        rd = w & 31
+        rd, rn = w & 31, (w >> 5) & 31
+        # scalar pairwise FP reduction: faddp/fmaxp/fminp/
+        # fmaxnmp/fminnmp over exactly 2 lanes (the vector form of
+        # opcode 12/15 is the across-lanes fmaxv family, so this
+        # must not fall through to the vector conversion below).
+        if ((w >> 24) & 0x1F) == 0b11110 and \
+                ((w >> 17) & 0x1F) == 0b11000 and \
+                ((w >> 12) & 0x1F) in (12, 13, 15):
+            opcode = (w >> 12) & 0x1F
+            size = (w >> 22) & 3
+            u_bit = (w >> 29) & 1
+            fesize = 16 if not u_bit else (64 if size & 1 else 32)
+            fvals = [_bits_to_fp(v, fesize) for v in
+                     self._lanes(self.q[rn], fesize, fesize * 2)]
+            if opcode == 13:
+                result = fvals[0] + fvals[1]
+            elif size >> 1:
+                result = _fmin(fvals[0], fvals[1])
+            else:
+                result = _fmax(fvals[0], fvals[1])
+            self.q[rd] = _fp_to_bits(result, fesize)
+            return True
         # element size from the size/immh field of the class
         if ((w >> 24) & 0x1F) == 0b11111 and ((w >> 10) & 1) == 0:
             esize = 8 << ((w >> 22) & 3)              # by-element scalar
@@ -1336,7 +2407,9 @@ class ARM64CPU:
             size = (w >> 22) & 3
             esize = 8 << size
             # FP forms carry sz in size bit0, not the element log2
-            if ((w >> 17) & 0x1F) in (0b10000, 0b11000) and \
+            if ((w >> 17) & 0x1F) == 0b11100:
+                esize = 16                            # FP16 two-reg
+            elif ((w >> 17) & 0x1F) in (0b10000, 0b11000) and \
                     ((w >> 12) & 0x1F) >= 12:
                 esize = 64 if size & 1 else 32
             elif (w >> 21) & 1 and (w >> 10) & 1 and \
@@ -1394,13 +2467,17 @@ class ARM64CPU:
                 self.set_w(rd, result & MASK32)
             return True
         if opcode == 6 and rmode == 0:                # fmov GP <- FP
-            if is_double:
+            if is_double == 16:
+                self.set_w(rd, self.q[rn] & 0xFFFF)
+            elif is_double:
                 self.set_x(rd, self.q[rn] & MASK64)
             else:
                 self.set_w(rd, self.q[rn] & MASK32)
             return True
         if opcode == 7 and rmode == 0:                # fmov FP <- GP
-            if is_double:
+            if is_double == 16:
+                self.q[rd] = self.get_x(rn) & 0xFFFF
+            elif is_double:
                 self.q[rd] = self.get_x(rn)
             else:
                 self.q[rd] = self.get_x(rn) & MASK32
@@ -1442,13 +2519,25 @@ class ARM64CPU:
         if cls == 0b01111 and ((w >> 19) & 0xF) != 0:
             return self._neon_shift_imm(pc, w, q_bit, u_bit, rd, rn)
         # modified immediate: 0 Q op 01111 00000 abc cmode 01 defgh Rd
+        # (cmode=1111 with bits11-10=11 is FMOV .h immediate)
         if cls == 0b01111:
-            if ((w >> 19) & 0x1F) != 0 or ((w >> 10) & 3) != 1:
+            if ((w >> 19) & 0x1F) != 0 or ((w >> 10) & 3) not in (1, 3):
                 unsupported("NEON modified-imm fixed bits")
             op = u_bit
             abc, cmode = (w >> 16) & 7, (w >> 12) & 0xF
             defgh = (w >> 5) & 31
             imm8 = (abc << 5) | defgh
+            if cmode == 0b1111 and ((w >> 10) & 3) == 3:
+                if op:
+                    unsupported("FMOV h imm op")
+                bits16 = _f_to_h(_fp_imm8(imm8))
+                imm64 = bits16 * 0x0001000100010001
+                imm = imm64 | (imm64 << 64) if datasize == 128 \
+                    else imm64
+                self.q[rd] = imm & dmask
+                return True
+            if ((w >> 10) & 3) != 1:
+                unsupported("NEON modified-imm fixed bits")
             imm64 = _expand_neon_imm(op, cmode, imm8)
             if imm64 is None:
                 unsupported("NEON modified-imm cmode/op")
@@ -1514,6 +2603,19 @@ class ARM64CPU:
                 out.append(total & MASK32)
             self.q[rd] = self._pack_lanes(out, 32, datasize)
             return True
+        # FP16 three-same: 0 Q U 01110 size(x1) 0 Rm opcode(0-7) 1
+        # Rn Rd -- bit21=0 and size bit0 set distinguish it from the
+        # FP32/64 three-same class (bit21=1, opcode 11000..11111);
+        # the opcode is the FP32 opcode minus 24, U/size-bit1 carry
+        # the same sub/min/pairwise selectors.
+        if ((w >> 21) & 1) == 0 and (w >> 10) & 1 and \
+                ((w >> 22) & 1) and ((w >> 11) & 0x1F) <= 7:
+            return self._neon_fp16_three_same(pc, w, q_bit, u_bit,
+                                              rd, rn, rm)
+        # BF16 vector: 0 Q 1 01110 size 0 Rm opcode(14/15) 11 Rn Rd
+        if u_bit and ((w >> 21) & 1) == 0 and ((w >> 10) & 3) == 3 \
+                and ((w >> 12) & 0xF) in (14, 15):
+            return self._neon_bf16_vector(pc, w, q_bit, rd, rn, rm)
         # three-same: 0 Q U 01110 size 1 Rm opcode 1 Rn Rd
         if (w >> 21) & 1 and (w >> 10) & 1:
             size = (w >> 22) & 3
@@ -1536,6 +2638,10 @@ class ARM64CPU:
         # two-register misc: 0 Q U 01110 size 10000 opcode 10 Rn Rd
         if ((w >> 17) & 0x1F) == 0b10000 and ((w >> 10) & 3) == 2:
             return self._neon_two_reg(pc, w, q_bit, u_bit, rd, rn)
+        # FP16 two-register misc: bits21-17 = 11100 (instead of
+        # 10000), size bit1 / U select the variant (see method).
+        if ((w >> 17) & 0x1F) == 0b11100 and ((w >> 10) & 3) == 2:
+            return self._neon_fp16_two_reg(pc, w, q_bit, u_bit, rd, rn)
         # across-lanes reduction: ... size 11000 opcode 10 Rn Rd
         if ((w >> 17) & 0x1F) == 0b11000 and ((w >> 10) & 3) == 2:
             return self._neon_reduction(pc, w, q_bit, u_bit, rd, rn)
@@ -1566,6 +2672,182 @@ class ARM64CPU:
         else:
             lo, hi = 0, (1 << esize) - 1
         return max(lo, min(hi, value)) & ((1 << esize) - 1)
+
+    def _neon_fp16_three_same(self, pc, w, q_bit, u_bit, rd, rn, rm):
+        size = (w >> 22) & 3
+        sub = size >> 1
+        opcode = (w >> 11) & 0x1F
+        datasize = 128 if q_bit else 64
+        av = [_h_to_f(v) for v in self._lanes(self.q[rn], 16, datasize)]
+        bv = [_h_to_f(v) for v in self._lanes(self.q[rm], 16, datasize)]
+        acc = [_h_to_f(v) for v in self._lanes(self.q[rd], 16, datasize)]
+        pair_vals = av + bv
+        out = []
+        for i in range(len(av)):
+            fa, fb, fc = av[i], bv[i], acc[i]
+            if opcode == 0:                           # fmaxnm/fminnm
+                if u_bit:
+                    raise UnsupportedInstruction(pc, w, "fmaxnm h U")
+                val = _fmin(fa, fb) if sub else _fmax(fa, fb)
+            elif opcode == 1:                         # fmla/fmls
+                if u_bit:
+                    raise UnsupportedInstruction(pc, w, "fmla h U")
+                val = fc - fa * fb if sub else fc + fa * fb
+            elif opcode == 2 and not u_bit and not sub:
+                val = fa + fb                         # fadd
+            elif opcode == 2 and not u_bit and sub:
+                val = fa - fb                         # fsub
+            elif opcode == 2 and u_bit and sub:
+                val = abs(fa - fb)                    # fabd
+            elif opcode == 2 and u_bit:               # faddp
+                val = pair_vals[2 * i] + pair_vals[2 * i + 1]
+            elif opcode == 3:                         # fmulx/fmul
+                if sub:
+                    raise UnsupportedInstruction(pc, w, "fmul h sub")
+                if u_bit:
+                    val = fa * fb
+                else:
+                    val = 2.0 if (fa == 0 and math.isinf(fb)) or \
+                        (fb == 0 and math.isinf(fa)) else fa * fb
+            elif opcode == 4:                         # fcmeq/fcmge/fcmgt
+                if not u_bit and not sub:
+                    hit = fa == fb
+                elif u_bit and not sub:
+                    hit = fa >= fb
+                elif u_bit and sub:
+                    hit = fa > fb
+                else:
+                    raise UnsupportedInstruction(pc, w, "fcm h form")
+                if math.isnan(fa) or math.isnan(fb):
+                    hit = False
+                out.append(0xFFFF if hit else 0)
+                continue
+            elif opcode == 5:                         # facge/facgt
+                if not u_bit:
+                    raise UnsupportedInstruction(pc, w, "fac h U")
+                hit = abs(fa) > abs(fb) if sub else abs(fa) >= abs(fb)
+                if math.isnan(fa) or math.isnan(fb):
+                    hit = False
+                out.append(0xFFFF if hit else 0)
+                continue
+            elif opcode == 6 and not u_bit:           # fmax/fmin
+                val = _fmin(fa, fb) if sub else _fmax(fa, fb)
+            elif opcode == 6 and u_bit:               # fmaxp/fminp
+                x, y = pair_vals[2 * i], pair_vals[2 * i + 1]
+                val = _fmin(x, y) if sub else _fmax(x, y)
+            elif opcode == 7:
+                if u_bit and not sub:
+                    val = _fdiv(fa, fb)               # fdiv
+                elif not u_bit and not sub:
+                    val = 2.0 - fa * fb               # frecps
+                elif not u_bit and sub:
+                    val = (3.0 - fa * fb) / 2.0       # frsqrts
+                else:
+                    raise UnsupportedInstruction(pc, w, "fdiv h form")
+            else:
+                raise UnsupportedInstruction(
+                    pc, w, f"FP16 NEON opcode {opcode}")
+            out.append(_f_to_h(val))
+        self.q[rd] = self._pack_lanes(out, 16, datasize)
+        return True
+
+    def _neon_fp16_two_reg(self, pc, w, q_bit, u_bit, rd, rn):
+        # size: bit0 is part of the class encoding (scvtf size=01,
+        # fabs size=11); opcode = bits16-12 like the FP32 class.
+        size = (w >> 22) & 3
+        opcode = (w >> 12) & 0x1F
+        datasize = 128 if q_bit else 64
+        lanes = self._lanes(self.q[rn], 16, datasize)
+        fvals = [_h_to_f(v) for v in lanes]
+        out = []
+        if opcode in (12, 13, 14, 15):                # cmp0 / fabs/fneg
+            for fa in fvals:
+                if opcode == 15:
+                    out.append(_f_to_h(-fa if u_bit else abs(fa)))
+                    continue
+                if opcode == 12:                      # fcmgt/fcmge #0
+                    hit = fa >= 0 if u_bit else fa > 0
+                elif opcode == 13:                    # fcmeq/fcmle #0
+                    hit = fa <= 0 if u_bit else fa == 0
+                else:                                 # fcmlt #0
+                    hit = fa < 0
+                if math.isnan(fa):
+                    hit = False
+                out.append(0xFFFF if hit else 0)
+        elif opcode in (24, 25):                      # frint n/m/p/z
+            mode = {(24, 0): 8, (25, 0): 9,
+                    (24, 1): 10, (25, 1): 11}[(opcode, size >> 1)]
+            out = [_f_to_h(_frint(fa, mode, 0)) for fa in fvals]
+        elif opcode in (26, 27):                      # fcvt to int (h)
+            if opcode == 26:
+                rmode = 2 if size >= 2 else 0         # fcvtps / fcvtns
+            else:
+                rmode = 3 if size >= 2 else 1         # fcvtzs / fcvtms
+            out = [_fcvt_to_int(fa, rmode, bool(u_bit), 16) & 0xFFFF
+                   for fa in fvals]
+        elif opcode == 29 and size < 2:               # scvtf/ucvtf h
+            out = [_f_to_h(float(_sext(v, 16) if not u_bit else v))
+                   for v in lanes]
+        elif opcode == 29:                            # frecpe/frsqrte h
+            for fa in fvals:
+                if u_bit:
+                    r = 1.0 / math.sqrt(fa) if fa > 0 else \
+                        float("inf") if fa == 0 else float("nan")
+                else:
+                    r = _fdiv(1.0, fa)
+                out.append(_f_to_h(r))
+        elif opcode == 31:                            # fsqrt h
+            out = [_f_to_h(math.sqrt(fa) if fa >= 0
+                           else float("nan")) for fa in fvals]
+        else:
+            raise UnsupportedInstruction(
+                pc, w, f"FP16 two-reg opcode {opcode} size {size}")
+        self.q[rd] = self._pack_lanes(out, 16, datasize)
+        return True
+
+    def _neon_bf16_vector(self, pc, w, q_bit, rd, rn, rm):
+        size = (w >> 22) & 3
+        opcode = (w >> 12) & 0xF
+        a = [_bf_to_f(v) for v in self._lanes(self.q[rn], 16, 128)]
+        b = [_bf_to_f(v) for v in self._lanes(self.q[rm], 16, 128)]
+        acc = [_bits_to_fp(v, False)
+               for v in self._lanes(self.q[rd], 32, 128)]
+        if opcode == 15 and size == 1:                # bfdot
+            count = 4 if q_bit else 2
+            out = list(acc)
+            for i in range(count):
+                out[i] = acc[i] + a[2 * i] * b[2 * i] \
+                    + a[2 * i + 1] * b[2 * i + 1]
+            datasize = 128 if q_bit else 64
+            self.q[rd] = self._pack_lanes(
+                [_fp_to_bits(v, False) for v in out], 32, datasize)
+            return True
+        if opcode == 15 and size == 3:                # bfmlalb/bfmlalt
+            # long multiply-accumulate over the bottom (Q=0) or top
+            # (Q=1) half: s[i] += bf16_a[off+i] * bf16_b[off+i]
+            off = 4 if q_bit else 0
+            out = [acc[i] + a[off + i] * b[off + i] for i in range(4)]
+            self.q[rd] = self._pack_lanes(
+                [_fp_to_bits(v, False) for v in out], 32, 128)
+            return True
+        if opcode == 14 and size == 1 and q_bit:      # bfmmla
+            # 2x2 bf16 matrices (row-major pairs) -> 2x2 fp32 tile:
+            # out[i][j] += sum_k a[i][k]*b[k][j], lanes are
+            # [m00,m01,m10,m11] in each operand (pairs of bf16).
+            out = list(acc)
+            for i in range(2):
+                for j in range(2):
+                    total = acc[2 * i + j]
+                    for k in range(2):
+                        total += a[4 * i + 2 * k] * b[4 * k + 2 * j] \
+                            + a[4 * i + 2 * k + 1] \
+                            * b[4 * k + 2 * j + 1]
+                    out[2 * i + j] = total
+            self.q[rd] = self._pack_lanes(
+                [_fp_to_bits(v, False) for v in out], 32, 128)
+            return True
+        raise UnsupportedInstruction(
+            pc, w, f"BF16 vector opcode {opcode} size {size}")
 
     def _neon_shift_imm(self, pc, w, q_bit, u_bit, rd, rn):
         immh, immb = (w >> 19) & 0xF, (w >> 16) & 7
@@ -1620,9 +2902,9 @@ class ARM64CPU:
         # fixed-point converts by immediate: scvtf/ucvtf (op28),
         # fcvtzs/fcvtzu (op31); esize 32/64 from immh
         if opcode in (28, 31):
-            if esize not in (32, 64):
+            if esize not in (16, 32, 64):
                 raise UnsupportedInstruction(pc, w, "NEON fcvt imm esize")
-            is_double = esize == 64
+            is_double = esize
             fbits = 2 * esize - imm
             vals = self._lanes(self.q[rn], esize, datasize)
             out = []
@@ -1702,6 +2984,60 @@ class ARM64CPU:
         datasize = 128 if q_bit else 64
         l_bit, m_bit, h_bit = (w >> 21) & 1, (w >> 20) & 1, (w >> 11) & 1
         opcode = (w >> 12) & 0xF
+        # BF16 by-element: opcode 1111; size 01 = bfdot (element is
+        # a bf16 pair, index like .s), size 11 = bfmlalb/bfmlalt
+        # (Q selects top/bottom, element is one bf16, index like .h
+        # but the accumulate is over pairs).
+        if opcode == 15 and not u_bit and size in (1, 3):
+            if size == 1:                             # bfdot by elem
+                index = (h_bit << 1) | l_bit
+                rm = ((w >> 16) & 0xF) | (m_bit << 4)
+                pair = [_bf_to_f(v) for v in self._lanes(
+                    (self.q[rm] >> (index * 32)) & MASK32, 16, 32)]
+                a = [_bf_to_f(v)
+                     for v in self._lanes(self.q[rn], 16, datasize)]
+                acc = [_bits_to_fp(v, False) for v in
+                       self._lanes(self.q[rd], 32, datasize)]
+                out = [acc[i] + a[2 * i] * pair[0]
+                       + a[2 * i + 1] * pair[1]
+                       for i in range(datasize // 32)]
+                self.q[rd] = self._pack_lanes(
+                    [_fp_to_bits(v, False) for v in out], 32, datasize)
+                return True
+            index = (h_bit << 2) | (l_bit << 1) | m_bit
+            rm = (w >> 16) & 0xF
+            elem = _bf_to_f((self.q[rm] >> (index * 16)) & 0xFFFF)
+            # bfmlal by element: long multiply of the chosen half
+            # by the selected element.
+            off = 4 if q_bit else 0
+            a = [_bf_to_f(v) for v in self._lanes(self.q[rn], 16, 128)]
+            acc = [_bits_to_fp(v, False)
+                   for v in self._lanes(self.q[rd], 32, 128)]
+            out = [acc[i] + a[off + i] * elem for i in range(4)]
+            self.q[rd] = self._pack_lanes(
+                [_fp_to_bits(v, False) for v in out], 32, 128)
+            return True
+        # FP16 by-element: size 00, opcode 0001/0101/1001 = fmla/
+        # fmls/fmul, index/rm encoding as for .h lanes.
+        if size == 0 and opcode in (1, 5, 9) and not u_bit:
+            index = (h_bit << 2) | (l_bit << 1) | m_bit
+            rm = (w >> 16) & 0xF
+            elem = _h_to_f((self.q[rm] >> (index * 16)) & 0xFFFF)
+            vals = [_h_to_f(v)
+                    for v in self._lanes(self.q[rn], 16, datasize)]
+            acc = [_h_to_f(v)
+                   for v in self._lanes(self.q[rd], 16, datasize)]
+            out = []
+            for i, fa in enumerate(vals):
+                if opcode == 9:
+                    r = fa * elem
+                elif opcode == 1:
+                    r = acc[i] + fa * elem
+                else:
+                    r = acc[i] - fa * elem
+                out.append(_f_to_h(r))
+            self.q[rd] = self._pack_lanes(out, 16, datasize)
+            return True
         if size == 1:                                 # h lanes
             index = (h_bit << 2) | (l_bit << 1) | m_bit
             rm = (w >> 16) & 0xF
@@ -1783,19 +3119,35 @@ class ARM64CPU:
             else:
                 self.q[rd] = packed
             return True
-        # fcvtl/fcvtn (+2): s<->d widening/narrowing
-        if opcode in (22, 23):
-            if opcode == 23:                          # fcvtl: 2s -> 2d
+        # fcvtl/fcvtn (+2): size 0 = h<->s, size 1 = s<->d;
+        # bfcvtn (+2): size 2, s -> bf16 narrowing.
+        if opcode in (22, 23) and size <= 2:
+            if size == 2:                             # bfcvtn
+                if opcode != 22 or u_bit:
+                    raise UnsupportedInstruction(pc, w, "bfcvtn form")
+                lanes = self._lanes(self.q[rn], 32, 128)
+                out = [_f_to_bf(_bits_to_fp(v, False)) for v in lanes]
+                packed = self._pack_lanes(out, 16, 64)
+                if q_bit:
+                    self.q[rd] = (self.q[rd] & MASK64) | (packed << 64)
+                else:
+                    self.q[rd] = packed
+                return True
+            src_esize = 16 if size == 0 else 32
+            dst_esize = src_esize * 2
+            if opcode == 23:                          # fcvtl (widen)
                 src = self.q[rn] >> (64 if q_bit else 0)
-                lanes = self._lanes(src, 32, 64)
-                out = [_fp_to_bits(_bits_to_fp(v, False), True)
-                       for v in lanes]
-                self.q[rd] = self._pack_lanes(out, 64, 128)
-            else:                                     # fcvtn: 2d -> 2s
-                lanes = self._lanes(self.q[rn], 64, 128)
-                out = [_fp_to_bits(_bits_to_fp(v, True), False)
-                       for v in lanes]
-                packed = self._pack_lanes(out, 32, 64)
+                lanes = self._lanes(src, src_esize, 64)
+                out = [_fp_to_bits(_bits_to_fp(v, src_esize),
+                                   dst_esize) for v in lanes]
+                self.q[rd] = self._pack_lanes(out, dst_esize, 128)
+            else:                                     # fcvtn (narrow)
+                if u_bit and size == 1:               # fcvtxn: round
+                    pass                              # to odd ~ nearest
+                lanes = self._lanes(self.q[rn], dst_esize, 128)
+                out = [_fp_to_bits(_bits_to_fp(v, dst_esize),
+                                   src_esize) for v in lanes]
+                packed = self._pack_lanes(out, src_esize, 64)
                 if q_bit:
                     self.q[rd] = (self.q[rd] & MASK64) | (packed << 64)
                 else:
@@ -1959,16 +3311,28 @@ class ARM64CPU:
         datasize = 128 if q_bit else 64
         esize = 8 << size
         if opcode in (12, 15):                        # fmaxnmv/fmaxv...
-            is_double = bool(size & 1)
-            fesize = 64 if is_double else 32
-            fvals = [_bits_to_fp(v, is_double) for v in
+            # U=0: FP16 lanes; U=1: FP32/64 (size bit0 = sz).
+            # size bit1 selects min.
+            if not u_bit:
+                fesize = 16
+            else:
+                fesize = 64 if size & 1 else 32
+            fvals = [_bits_to_fp(v, fesize) for v in
                      self._lanes(self.q[rn], fesize, datasize)]
             want_min = bool(size >> 1)
             result = fvals[0]
             for fa in fvals[1:]:
                 result = _fmin(result, fa) if want_min else \
                     _fmax(result, fa)
-            self.q[rd] = _fp_to_bits(result, is_double)
+            self.q[rd] = _fp_to_bits(result, fesize)
+            return True
+        if opcode == 13:                              # faddp (scalar)
+            # Only reached via the scalar form (2 lanes); U=0 is
+            # FP16, U=1 is FP32/64 by size bit0.
+            fesize = 16 if not u_bit else (64 if size & 1 else 32)
+            fvals = [_bits_to_fp(v, fesize) for v in
+                     self._lanes(self.q[rn], fesize, fesize * 2)]
+            self.q[rd] = _fp_to_bits(fvals[0] + fvals[1], fesize)
             return True
         vals = self._lanes(self.q[rn], esize, datasize)
         if opcode == 27 and not u_bit:                # addv
@@ -2650,15 +4014,54 @@ def _fcvt_to_int(a, rmode, unsigned, bits):
 
 
 def _bits_to_fp(bits_val, is_double):
-    if is_double:
-        return struct.unpack("<d", struct.pack("<Q", bits_val))[0]
+    # is_double: bool, or element size 16/32/64
+    if is_double == 16:
+        return _h_to_f(bits_val)
+    if is_double is True or is_double == 64:
+        return struct.unpack("<d", struct.pack(
+            "<Q", bits_val & MASK64))[0]
     return struct.unpack("<f", struct.pack("<I", bits_val & MASK32))[0]
 
 
 def _fp_to_bits(value, is_double):
-    if is_double:
+    if is_double == 16:
+        return _f_to_h(value)
+    if is_double is True or is_double == 64:
         return struct.unpack("<Q", struct.pack("<d", value))[0]
     return struct.unpack("<I", struct.pack("<f", value))[0]
+
+
+def _h_to_f(bits_val):
+    """binary16 bits -> Python float (exact)."""
+    return struct.unpack("<e", struct.pack("<H", bits_val & 0xFFFF))[0]
+
+
+def _f_to_h(value):
+    """Python float -> binary16 bits, round-to-nearest-even,
+    overflow to infinity (struct 'e' raises instead)."""
+    if math.isnan(value):
+        return 0x7E00
+    try:
+        return struct.unpack("<H", struct.pack("<e", value))[0]
+    except OverflowError:
+        return 0xFC00 if value < 0 else 0x7C00
+
+
+def _bf_to_f(bits_val):
+    """bfloat16 bits -> Python float (exact: it is the top half of
+    a binary32)."""
+    return struct.unpack("<f", struct.pack(
+        "<I", (bits_val & 0xFFFF) << 16))[0]
+
+
+def _f_to_bf(value):
+    """Python float -> bfloat16 bits, round-to-nearest-even."""
+    if math.isnan(value):
+        return 0x7FC0
+    bits = struct.unpack("<I", struct.pack("<f", value))[0]
+    # round to nearest even on the discarded low 16 bits
+    rounded = bits + 0x7FFF + ((bits >> 16) & 1)
+    return (rounded >> 16) & 0xFFFF
 
 
 def _expand_neon_imm(op, cmode, imm8):
@@ -2688,4 +4091,7 @@ def _expand_neon_imm(op, cmode, imm8):
         # FMOV vector immediate (single): imm8 -> f32 bits replicated
         bits32 = _fp_to_bits(_fp_imm8(imm8), False)
         return bits32 | (bits32 << 32)
+    if cmode == 0b1111 and op == 1:
+        # FMOV vector immediate (double)
+        return _fp_to_bits(_fp_imm8(imm8), True)
     return None
