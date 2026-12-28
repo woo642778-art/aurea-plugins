@@ -1,7 +1,7 @@
 # 네이티브(C++) 인터프리터 이식 — hostemu/native
 
 Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
-`../native_host.py`)의 C++ 이식. Python 원본은 수정하지 않았다.
+`../native_host.py`)의 C++ 이식.
 **matchName 카탈로그 대체는 없다** — 게스트 바이너리 자체가 실행된다.
 
 ## 파일
@@ -39,8 +39,13 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   임포트/지연 임포트 IAT 트램펄린, TLS 콜백, 보안 쿠키, DllMain),
   게스트 힙, Win64 `call_guest` 중첩 호출, WinAPI/CRT 스텁,
   PF ABI 오프셋(`pf_abi.py`와 동일), PF_Cmd 수명주기 +
-  inter/utils/SPBasicSuite + Handle/Iterate/World/PixelData/ANSI
-  suite 서빙. 모르는 임포트/suite는 `missing_imports`/
+  inter/utils/SPBasicSuite + Handle/ParamUtils/Iterate/World/
+  PixelData/ANSI/AEGP Memory/AEGP Utility suite 서빙, TLS
+  템플릿 셋업(인덱스 할당+템플릿 복사+`_tls_index` 셀), SmartFX
+  32bpc/8bpc 렌더, GPU CPU-폴백 계약(Python
+  `gpu_fallback_report()`와 동일: 셀렉터 31/32/33은 절대 보내지
+  않고 `send()`가 거부, what_gpu=NONE, GPU Device Suite 미서빙+
+  기록). 모르는 임포트/suite는 `missing_imports`/
   `missing_suites`에 기록한다 — 지어내지 않는다.
 - `ae_hostemu_jni.cpp` + `AeNativePlugin.kt` — 호스트 연결부.
   `probe(bytes)`(로드→ABOUT→GLOBAL_SETUP→PARAMS_SETUP JSON 리포트),
@@ -63,11 +68,13 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
 
 ## 검증 (2026-12-28 실측, 로컬 g++ 13.3 -O2)
 
-- 골든: 어셈블리 케이스 **204종**(정수/메모리/문자열/SSE~SSE4.1/
+- 골든: 어셈블리 케이스 **221종**(정수/메모리/문자열/SSE~SSE4.1/
   AVX256/x87/FMA/BMI/AES/PCLMUL/SHA/VEX gather/k-op/EVEX 전 영역/
   scatter/compress·expand/VBMI·VBMI2/VNNI·VNNI-INT8/BF16/IFMA/
   vpconflict/포화 pmov/embedded rounding RN·directed unsupported/
-  EVEX.U unsupported/cpuid·xgetbv/vzeroupper·all의 zmm/트랩)을
+  EVEX directed embedded rounding unsupported/RIP-relative+immediate
+  전 형태/pblendvb·blendvps·pd/cpuid·xgetbv/vzeroupper·all의
+  zmm/트랩)을
   Python `X86Min`과 C++ 양쪽에서 실행해 레지스터·rip·플래그·
   ymm·zmm·k·x87 스택·메모리 덤프·에러 클래스가 비트 단위 일치.
   전체 실행 37.0초, 실패 0.
@@ -79,9 +86,9 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   명령 수 동일): **C++ 0.0246초 (22.1M 명령/초) vs Python
   3.57초 (152k 명령/초), 약 145배.** 1080p 환산 시 C++ 약
   3.1초/프레임 수준(명령 수 비례 추정, 실측 아님).
-- 패치: 0036의 교체된 `x86_64.cpp/.h` 헝크가 빈 트리에 적용돼
-  네이티브 소스와 바이트 단위 동일함을 확인. 0042는
-  base+0001–0041 트리에 `git apply --check` 통과.
+- 패치: 0036(`x86_64.cpp/.h` 내장 사본 교체)+0042+0043(재생성)
+  시리즈를 빈 트리에 적용하면 네이티브 소스 4파일과 바이트 단위
+  동일함을 확인 (2026-12-29).
 - 로컬 CMake 빌드: `libaehostemu.a`(795KB) + `hostemu_cli` 생성
   확인. ARM64/iOS 크로스 컴파일은 이 머신에 iOS SDK/libc++가
   없어 not-run(소스에 인라인 asm·x86 인트린식 없음,
@@ -113,11 +120,42 @@ entitlement가 필요 없다(Unicorn류 JIT 번역과 다른 점). 남는 것은
 "외부 코드 실행"에 대한 스토어 심사 정책 리스크로, 기술적 우회
 대상이 아니다.
 
+## 실제 Flinch .aex 실측 (2026-12-29)
+
+MIT Flinch v0.4.0 실제 바이너리(실측용, 저장소 미포함)를 C++로
+구동: 로드→ABOUT→GLOBAL_SETUP(flags2=0xa001408)→PARAMS_SETUP
+76개→SEQUENCE_SETUP→SMART_RENDER. 64×64 체커+그라디언트 입력
+기준 Python 호스트와 대조:
+
+- 기본값: 항등(maxdiff 0), 렌더 76,031 명령, C++ 0.0031초 vs
+  Python 0.34초. 출력 비트 동일.
+- 전체 연산자(Blur/Color/Light/Scale/Slide/Time 켜기, t=30):
+  maxdiff 0.79854917526245117, mean 0.31789096557463381,
+  렌더 3,591,423 명령(양쪽 동일), C++ 0.155초 vs Python
+  22.0초. 출력 16,384 float 전부 비트 동일.
+- 8bpc 전체 연산자: 변경 바이트 12,259/16,384, 렌더
+  3,887,498 명령, C++ 0.153초 vs Python 22.7초. 비트 동일.
+- missing_suites 0, missing_imports는 선택적 GetProcAddress
+  4건뿐. GPU 선언(F32) 기록, 셀렉터 미전송, CPU 경로.
+
+로드 중단 3건의 원인(전부 실측 특정): (1) `decode_modrm`이
+RIP-relative 베이스에 뒤따르는 immediate 길이를 더하지 않아
+CRT onexit 테이블 검사가 어긋남 — Python은 수정돼 있었고 C++
+이식이 누락. (2) AEGP Utility/Memory suite 미등록으로 ABOUT의
+AcquireSuite 실패→게스트 C++ 예외. (3) TLS 템플릿 셋업 누락으로
+게스트 TLS 블록이 .data 정적 셀과 겹침. 부수: pblendvb
+(66 0F38 10) 미구현. `max_result_rect`의 double 1.0 비트는
+게스트가 쓰는 값으로, 호스트 레이아웃 오류가 아니다
+(README-hostemu 참조).
+
 ## 잔여 / not-run
 
-- 실제 서드파티 .aex 커버리지 미측정(자체 샘플만). SEH/C++ 예외
-  언와인딩 미구현(Python과 동일). AVX-512 FP16(U bit)/GFNI/
-  BITALG/VP2INTERSECT/AMX 등은 양쪽 다 unsupported로 보고.
+- 실제 서드파티 .aex 커버리지는 Flinch 1건만 실측. SEH/C++
+  예외 언와인딩은 Python만 구현, C++는 미구현(RaiseException/
+  _CxxThrowException은 Trap). AVX-512 FP16(U bit)은 Python만
+  구현, C++는 unsupported. GFNI/BITALG/VP2INTERSECT/AMX 등은
+  양쪽 다 unsupported로 보고. GPU 커널 실행 미구현(CPU 폴백
+  계약).
 - Kotlin 컴파일·JUnit, Android/iOS 빌드(IPA), 디바이스 실행
   not-run. iOS 링크 설정은 패치 0042 + 로컬 CMake까지 준비됐고,
   실제 iOS 빌드에서 AmEngine 링크·심볼 해소 확인이 남았다.

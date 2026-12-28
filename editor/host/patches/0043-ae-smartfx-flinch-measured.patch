@@ -1,0 +1,992 @@
+diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
+--- a/shared/cpp/ae_hostemu/pe_pf.cpp
++++ b/shared/cpp/ae_hostemu/pe_pf.cpp
+@@ -400,6 +400,40 @@
+     }
+     auto [exc_rva, exc_size] = dir(3);
+     if (exc_rva) rep.exception_entries = exc_size / 12;
++    // TLS template setup (mirrors pe_runtime._setup_tls): allocate
++    // a TLS index, copy the TLS template into a heap block, publish
++    // it in the TEB TLS slots and the _tls_index cell.  Without
++    // this the guest's __dyn_tls_init FlsAlloc takes index 0 and
++    // the guest TLS block aliases .data statics (measured with
++    // Flinch: TLS+0xe0 landed on the CRT's pfnFlsSetValue cell and
++    // the all-operators render faulted reading it as a callback
++    // array).
++    {
++        auto [tls_dir_rva, tls_dir_size] = dir(9);
++        if (tls_dir_rva && tls_dir_size >= 40) {
++            size_t o = rva_off(tls_dir_rva);
++            uint64_t start_va = rd64(data, o), end_va = rd64(data, o + 8);
++            uint64_t index_va = rd64(data, o + 16);
++            uint32_t zero_fill = rd32(data, o + 32);
++            uint64_t index = tls_next_++;
++            uint64_t start = start_va - image_base + load_base;
++            uint64_t size = (end_va > start_va ? end_va - start_va : 0) +
++                            zero_fill;
++            uint64_t block = alloc(std::max<uint64_t>(size, 8));
++            if (end_va > start_va) {
++                auto bytes = cpu.read(start, end_va - start_va);
++                cpu.write(block, bytes.data(), bytes.size());
++            }
++            tls_template_block_ = block;
++            if (index < 64)
++                cpu.write_raw_int(tls_slots_ + 8 * index, block, 8);
++            tls_[index] = block;
++            if (index_va)
++                cpu.write_raw_int(index_va - image_base + load_base,
++                                  (uint32_t)index, 4);
++            rep.tls_index = (int)index;
++        }
++    }
+     // TLS callbacks
+     std::vector<uint64_t> callbacks;
+     auto [tls_rva, tls_size] = dir(9);
+@@ -489,11 +523,20 @@
+         uint64_t old = c.arg(2), size = c.arg(3);
+         uint64_t addr = alloc(size);
+         if (old) {
+-            auto bytes = cpu.read(old, std::min<uint64_t>(size, 1 << 20));
++            auto it = alloc_sizes_.find(old);
++            uint64_t n = it == alloc_sizes_.end()
++                             ? size : std::min(size, it->second);
++            auto bytes = cpu.read(old, n);
+             cpu.write(addr, bytes.data(), bytes.size());
+             free_mem(old);
+         }
+         return (int64_t)addr;
++    };
++    S["HeapSize"] = [this](X86& c, bool& h) {
++
++        h = true;
++        auto it = alloc_sizes_.find(c.arg(2));
++        return (int64_t)(it == alloc_sizes_.end() ? -1 : (int64_t)it->second);
+     };
+     S["GetProcessHeap"] = ret(0x1000);
+     S["HeapCreate"] = ret(0x1000);
+@@ -791,18 +834,20 @@
+     S["GetSystemInfo"] = [this](X86& c, bool& h) {
+         uint64_t p = c.arg(0);
+         if (p) {
+-            std::vector<uint8_t> z(64, 0);
+-            cpu.write(p, z.data(), 64);
++            std::vector<uint8_t> z(48, 0);
++            cpu.write(p, z.data(), 48);
+             cpu.write_raw_int(p + 0, 9, 2);       // AMD64
+-            cpu.write_raw_int(p + 8, 0x1000, 4);  // page size
+-            cpu.write_raw_int(p + 32, 4, 4);      // processors
++            cpu.write_raw_int(p + 4, 0x1000, 4);  // page size
++            cpu.write_raw_int(p + 32, 1, 4);      // processors
+         }
+         h = true; return 0;
+     };
+-    S["GetModuleHandleA"] = ret(0);
+-    S["GetModuleHandleW"] = ret(0);
++    S["GetModuleHandleA"] = [this](X86&, bool& h) {
++        h = true; return (int64_t)load_base;
++    };
++    S["GetModuleHandleW"] = S["GetModuleHandleA"];
+     S["GetModuleFileNameA"] = [this](X86& c, bool& h) {
+-        std::string s = "plugin.aex";
++        std::string s = "C:\\ae\\plugin.aex";
+         uint64_t cap = c.arg(2);
+         size_t n = std::min<size_t>(s.size(), cap ? cap - 1 : 0);
+         if (c.arg(1) && cap) {
+@@ -811,10 +856,33 @@
+         }
+         h = true; return (int64_t)n;
+     };
+-    S["LoadLibraryA"] = ret(0);
+-    S["LoadLibraryW"] = ret(0);
++    S["GetModuleFileNameW"] = [this](X86& c, bool& h) {
++        std::string s = "C:\\ae\\plugin.aex";
++        uint64_t cap = c.arg(2);
++        size_t n = std::min<size_t>(s.size(), cap ? cap - 1 : 0);
++        if (c.arg(1) && cap) {
++            for (size_t i = 0; i < n; ++i)
++                cpu.write_raw_int(c.arg(1) + 2 * i, (uint8_t)s[i], 2);
++            cpu.write_raw_int(c.arg(1) + 2 * n, 0, 2);
++        }
++        h = true; return (int64_t)n;
++    };
++    S["LoadLibraryA"] = ret(0x00007F5000000000ll);
++    S["LoadLibraryW"] = S["LoadLibraryA"];
+     S["FreeLibrary"] = ret(1);
+-    S["GetProcAddress"] = ret(0);
++    S["GetProcAddress"] = [this](X86& c, bool& h) {
++        h = true;
++        if (c.arg(1) < 0x10000) return (int64_t)0;
++        std::string name = cstr(c.arg(1));
++        auto it = stubs_.find(name);
++        if (it == stubs_.end() && !name.empty() && name[0] == '_')
++            it = stubs_.find(name.substr(1));
++        if (it == stubs_.end()) {
++            missing_imports.push_back("GetProcAddress!" + name);
++            return (int64_t)0;
++        }
++        return (int64_t)register_host("dyn!" + name, it->second);
++    };
+     S["OutputDebugStringA"] = [this](X86& c, bool& h) {
+         debug_output.push_back(cstr(c.arg(0)));
+         h = true; return 0;
+@@ -943,19 +1011,61 @@
+     S["FormatMessageA"] = ret(0);
+     S["FormatMessageW"] = ret(0);
+     S["MultiByteToWideChar"] = [this](X86& c, bool& h) {
+-        std::string s = cstr(c.arg(2));
+-        int64_t need = (int64_t)s.size() + 1;
+-        if (c.arg(4) && c.arg(5) >= (uint64_t)need) {
+-            for (size_t i = 0; i <= s.size(); ++i)
+-                cpu.write_raw_int(c.arg(4) + 2 * i, (uint8_t)s.c_str()[i], 2);
++        // (cp, flags, src, src_len, dst, dst_cap); src_len<0 means
++        // NUL-terminated and the terminator is converted too.
++        int64_t n = s32(c.arg(3)), cap = s32(c.arg(5));
++        std::vector<uint8_t> raw;
++        if (n >= 0) {
++            for (int64_t i = 0; i < n; ++i)
++                raw.push_back((uint8_t)cpu.read_raw_int(c.arg(2) + i, 1));
++        } else {
++            std::string s = cstr(c.arg(2));
++            raw.assign(s.begin(), s.end());
++            raw.push_back(0);
++        }
++        // CP1252 undefined bytes fail with MB_ERR_INVALID_CHARS.
++        static const uint16_t kCp1252Hi[32] = {
++            0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
++            0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
++            0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
++            0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
++        std::vector<uint16_t> wide;
++        for (uint8_t b : raw) {
++            uint16_t w = b < 0x80 || b >= 0xA0 ? b : kCp1252Hi[b - 0x80];
++            if (!w && b) {
++                if (c.arg(1) & 1) { h = true; return (int64_t)0; }
++                w = 0xFFFD;
++            }
++            wide.push_back(w);
++        }
++        int64_t need = (int64_t)wide.size();
++        if (c.arg(4) && cap > 0) {
++            int64_t count = std::min(need, cap);
++            for (int64_t i = 0; i < count; ++i)
++                cpu.write_raw_int(c.arg(4) + 2 * i, wide[i], 2);
++            h = true; return count;
+         }
+         h = true; return need;
+     };
+     S["WideCharToMultiByte"] = [this](X86& c, bool& h) {
+-        std::string s = wcstr(c.arg(2));
+-        int64_t need = (int64_t)s.size() + 1;
+-        if (c.arg(4) && c.arg(5) >= (uint64_t)need)
+-            cpu.write(c.arg(4), (const uint8_t*)s.c_str(), s.size() + 1);
++        int64_t n = s32(c.arg(3)), cap = s32(c.arg(5));
++        std::string s;
++        if (n >= 0) {
++            for (int64_t i = 0; i < n; ++i) {
++                uint16_t ch = (uint16_t)cpu.read_raw_int(c.arg(2) + 2 * i, 2);
++                s += ch < 0x80 ? (char)ch : '?';
++            }
++        } else {
++            s = wcstr(c.arg(2));
++        }
++        int64_t need = (int64_t)s.size() + (n < 0 ? 1 : 0);
++        if (c.arg(4) && cap > 0) {
++            int64_t count = std::min(need, cap);
++            for (int64_t i = 0; i < count; ++i)
++                cpu.write_raw_int(c.arg(4) + i,
++                                  i < (int64_t)s.size() ? (uint8_t)s[i] : 0, 1);
++            h = true; return count;
++        }
+         h = true; return need;
+     };
+     S["CharUpperA"] = [](X86& c, bool& h) { h = true; return (int64_t)c.arg(0); };
+@@ -964,6 +1074,145 @@
+     S["lstrcmpiA"] = strcmp_impl;
+     S["wsprintfA"] = S["sprintf"];
+     S["wvsprintfA"] = S["sprintf"];
++    // CRT startup / console / locale surface measured with the real
++    // Flinch .aex (mirrors pe_runtime.py stubs).
++    S["IsProcessorFeaturePresent"] = ret(1);
++    S["EncodePointer"] = [](X86& c, bool& h) { h = true; return (int64_t)c.arg(0); };
++    S["DecodePointer"] = S["EncodePointer"];
++    S["WaitForSingleObjectEx"] = ret(0);
++    S["WaitForMultipleObjectsEx"] = ret(0);
++    S["TryAcquireSRWLockExclusive"] = ret(1);
++    S["TryAcquireSRWLockShared"] = ret(1);
++    S["WakeAllConditionVariable"] = ret(0);
++    S["WakeConditionVariable"] = ret(0);
++    S["SleepConditionVariableSRW"] = ret(1);
++    S["SleepConditionVariableCS"] = ret(1);
++    S["InitializeSListHead"] = ret(0);
++    S["InitializeCriticalSectionAndSpinCount"] = ret(1);
++    S["GetExitCodeThread"] = [this](X86& c, bool& h) {
++        if (c.arg(1)) cpu.write_raw_int(c.arg(1), 0, 4);
++        h = true; return 1;
++    };
++    S["GetStartupInfoA"] = S["GetStartupInfoW"] = [this](X86& c, bool& h) {
++        if (c.arg(0)) {
++            std::vector<uint8_t> zeros(104, 0);
++            cpu.write(c.arg(0), zeros.data(), 104);
++            cpu.write_raw_int(c.arg(0), 104, 4);
++        }
++        h = true; return 0;
++    };
++    S["RtlPcToFileHeader"] = [this](X86& c, bool& h) {
++        uint64_t pc = c.arg(0);
++        bool inside = pc >= load_base && pc < load_base + 0x1000000;
++        if (inside && c.arg(1)) cpu.write_raw_int(c.arg(1), load_base, 8);
++        h = true; return (int64_t)(inside ? load_base : 0);
++    };
++    S["ExitThread"] = S["FreeLibraryAndExitThread"] = S["ExitProcess"] =
++        S["TerminateProcess"] = [](X86& c, bool&) -> int64_t {
++            throw GuestExit((int)c.arg(0));
++        };
++    S["FindFirstFileW"] = S["FindFirstFileExA"] = S["FindFirstFileExW"] =
++        ret(-1);
++    S["FindNextFileW"] = ret(0);
++    S["GetFileType"] = ret(1);
++    S["SetStdHandle"] = ret(1);
++    S["FlushFileBuffers"] = ret(1);
++    S["GetConsoleOutputCP"] = S["GetConsoleCP"] = ret(65001);
++    S["GetConsoleMode"] = ret(0);
++    S["GetStdHandle"] = ret(0x1004);
++    S["WriteConsoleW"] = S["WriteConsoleA"] = ret(1);
++    S["GetACP"] = ret(1252);
++    S["GetOEMCP"] = ret(437);
++    S["IsValidCodePage"] = ret(1);
++    S["GetCPInfo"] = [this](X86& c, bool& h) {
++        if (c.arg(1)) {
++            std::vector<uint8_t> zeros(20, 0);
++            cpu.write(c.arg(1), zeros.data(), 20);
++            cpu.write_raw_int(c.arg(1), 1, 4);  // MaxCharSize
++            cpu.write_raw_int(c.arg(1) + 4, '?', 1);
++        }
++        h = true; return 1;
++    };
++    S["GetEnvironmentStringsW"] = [this](X86&, bool& h) {
++        static const char16_t env[] = u"PATH=C:\\ae\0\0";
++        uint64_t a = alloc(sizeof(env));
++        cpu.write(a, (const uint8_t*)env, sizeof(env));
++        h = true; return (int64_t)a;
++    };
++    S["GetEnvironmentStringsA"] = [this](X86&, bool& h) {
++        static const char env[] = "PATH=C:\\ae\0\0";
++        uint64_t a = alloc(sizeof(env));
++        cpu.write(a, (const uint8_t*)env, sizeof(env));
++        h = true; return (int64_t)a;
++    };
++    S["FreeEnvironmentStringsW"] = S["FreeEnvironmentStringsA"] = ret(1);
++    S["GetCommandLineA"] = [this](X86&, bool& h) {
++        h = true; return (int64_t)alloc_cstr("ae-host");
++    };
++    S["GetCommandLineW"] = [this](X86&, bool& h) {
++        static const char16_t s[] = u"ae-host";
++        uint64_t a = alloc(sizeof(s));
++        cpu.write(a, (const uint8_t*)s, sizeof(s));
++        h = true; return (int64_t)a;
++    };
++    S["GetModuleHandleExW"] = S["GetModuleHandleExA"] =
++        [this](X86& c, bool& h) {
++            if (c.arg(2)) cpu.write_raw_int(c.arg(2), load_base, 8);
++            h = true; return 1;
++        };
++    S["LoadLibraryExW"] = S["LoadLibraryExA"] = S["LoadLibraryA"];
++    S["SetUnhandledExceptionFilter"] = ret(0);
++    S["UnhandledExceptionFilter"] = ret(0);
++    S["RtlCaptureContext"] = ret(0);
++    S["RtlUnwindEx"] = ret(0);
++    S["RtlVirtualUnwind"] = ret(0);
++    S["ShellExecuteA"] = S["ShellExecuteW"] = [this](X86& c, bool& h) {
++        debug_output.push_back("ShellExecute: " + cstr(c.arg(2)));
++        h = true; return 33;
++    };
++    S["LCMapStringW"] = S["LCMapStringEx"] = [this](X86& c, bool& h) {
++        // (locale, flags, src, src_len, dst, dst_len[, ...])
++        std::string s = wcstr(c.arg(2));
++        int64_t need = (int64_t)s.size() + 1;
++        if (c.arg(4) && c.arg(5) >= (uint64_t)need) {
++            for (size_t i = 0; i <= s.size(); ++i)
++                cpu.write_raw_int(c.arg(4) + 2 * i, (uint8_t)s.c_str()[i], 2);
++        }
++        h = true; return need;
++    };
++    S["GetStringTypeW"] = S["GetStringTypeA"] = [this](X86& c, bool& h) {
++        // (locale, type, src, len, out u16[len])
++        int64_t len = (int64_t)c.arg(3);
++        std::string s;
++        if (len < 0) {
++            s = wcstr(c.arg(2));
++            len = (int64_t)s.size() + 1;
++        } else {
++            for (int64_t i = 0; i < len; ++i) {
++                uint16_t ch = (uint16_t)cpu.read_raw_int(c.arg(2) + 2 * i, 2);
++                s += ch < 0x80 ? (char)ch : '?';
++            }
++        }
++        if (c.arg(4)) {
++            for (int64_t i = 0; i < len; ++i) {
++                char ch = i < (int64_t)s.size() ? s[i] : 0;
++                uint16_t bits = 0;
++                if ((ch >= 'A' && ch <= 'Z')) bits = 0x0001 | 0x0100;
++                else if (ch >= 'a' && ch <= 'z') bits = 0x0002 | 0x0100;
++                else if (ch >= '0' && ch <= '9') bits = 0x0004;
++                else if (ch == ' ' || ch == '\t') bits = 0x0008;
++                cpu.write_raw_int(c.arg(4) + 2 * i, bits, 2);
++            }
++        }
++        h = true; return 1;
++    };
++    if (S.count("GetSystemInfo")) {
++        S["GetNativeSystemInfo"] = S["GetSystemInfo"];
++    }
++    S["GetSystemTimeAsFileTime"] = [this](X86& c, bool& h) {
++        if (c.arg(0)) cpu.write_raw_int(c.arg(0), 133500000000000000ull, 8);
++        h = true; return 0;
++    };
+ }
+ 
+ // ---- PF host (mirrors native_host.py + pf_abi.py) ----
+@@ -973,8 +1222,8 @@
+               kInVersion = 196, kInApplId = 204, kInNumParams = 208,
+               kInCurrentTime = 224, kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
+               kInTimeScale = 240, kInWidth = 252, kInHeight = 256,
+-              kInExtent = 260, kInDownX = 276, kInDownY = 284, kInPar = 292,
+-              kInGlobal = 304, kInSequence = 312, kInFrame = 320,
++              kInExtent = 260, kInDownX = 284, kInDownY = 292, kInPar = 300,
++              kInGlobal = 312, kInSequence = 320, kInFrame = 328,
+               kInPicaBasic = 384;
+ // PF_OutData offsets
+ constexpr int kOutMyVersion = 0, kOutName = 4, kOutGlobal = 40,
+@@ -1000,8 +1249,13 @@
+         {"AUDIO_SETUP", 20}, {"AUDIO_SETDOWN", 21},
+         {"ARBITRARY_CALLBACK", 22}, {"SMART_PRE_RENDER", 23},
+         {"SMART_RENDER", 24}, {"GET_FLATTENED_SEQUENCE_DATA", 25},
+-        {"GPU_DEVICE_SETUP", 26}, {"GPU_DEVICE_SETDOWN", 27},
+-        {"GPU_RENDER", 28}};
++        // GPU selectors verified 2026-12-29 (pf_abi.py PF_CMD):
++        // SMART_RENDER_GPU=31, GPU_DEVICE_SETUP=32,
++        // GPU_DEVICE_SETDOWN=33 -- not 26/27/28 as earlier
++        // revisions modelled.  send() refuses to send them.
++        {"SMART_RENDER_GPU", pf::kCmdSmartRenderGpu},
++        {"GPU_DEVICE_SETUP", pf::kCmdGpuDeviceSetup},
++        {"GPU_DEVICE_SETDOWN", pf::kCmdGpuDeviceSetdown}};
+     return m;
+ }
+ }  // namespace
+@@ -1102,6 +1356,14 @@
+                 if (kv.first.first == name) { it = suites_.find(kv.first); break; }
+         if (it == suites_.end()) {
+             missing_suites.push_back(name + " v" + std::to_string(version));
++            if (name == pf::kGpuDeviceSuiteName)
++                // GPU suite is deliberately not served: handing the
++                // guest CPU pointers as if they were CUDA/OpenCL/
++                // Metal device memory would be a fake.  The guest
++                // must fall back to CPU (documented behaviour when
++                // no GPU device is accepted).
++                gpu_suite_requests.push_back(
++                    name + " v" + std::to_string(version));
+             rt.cpu.write_raw_int(out_pp, 0, 8);
+             return (int64_t)1;
+         }
+@@ -1235,7 +1497,83 @@
+     }
+     reg({{"PF Iterate 16 Suite", 1}, {"PF Iterate 16 Suite", 2}},
+         stubs("Iterate16", 4));
+-    reg({{"PF World Suite", 1}, {"PF World Suite", 2}},
++    auto dispose_world = [this](X86& c, bool& h) {
++        uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
++        if (data) rt.free_mem(data);
++        h = true; return (int64_t)0;
++    };
++    // AEGP Memory Suite: new/free/lock/unlock/size/resize handle
++    // (mirrors native_host.py; measured need: guests that acquire
++    // AEGP suites during ABOUT/setup throw if AcquireSuite fails).
++    reg({{"AEGP Memory Suite", 1}},
++        {[this](X86& c, bool& h) {  // (plugin_id,name,size,flags,handleP)
++             uint64_t size = c.arg(2);
++             uint64_t data = rt.alloc(std::max<uint64_t>(size, 1));
++             uint64_t handle = rt.alloc(8);
++             rt.cpu.write_raw_int(handle, data, 8);
++             handles_[handle] = {data, size};
++             if (c.arg(4)) rt.cpu.write_raw_int(c.arg(4), handle, 8);
++             h = true; return (int64_t)0;
++         },
++         [this](X86& c, bool& h) {  // free handle
++             auto it = handles_.find(c.arg(0));
++             if (it != handles_.end()) {
++                 rt.free_mem(it->second.first);
++                 rt.free_mem(c.arg(0));
++                 handles_.erase(it);
++             }
++             h = true; return (int64_t)0;
++         },
++         [this](X86& c, bool& h) {  // (handle, ptrP)
++             auto it = handles_.find(c.arg(0));
++             uint64_t data = it == handles_.end() ? 0 : it->second.first;
++             if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), data, 8);
++             h = true; return (int64_t)(data ? 0 : 1);
++         },
++         stub("AEGPMemory.unlock"),
++         [this](X86& c, bool& h) {  // (handle, sizeP)
++             auto it = handles_.find(c.arg(0));
++             if (c.arg(1))
++                 rt.cpu.write_raw_int(c.arg(1),
++                     it == handles_.end() ? 0 : it->second.second, 8);
++             h = true; return (int64_t)0;
++         },
++         [this](X86& c, bool& h) {  // (name, new_size, handleP)
++             uint64_t size = c.arg(1);
++             uint64_t handle = c.arg(2)
++                 ? rt.cpu.read_raw_int(c.arg(2), 8) : 0;
++             auto it = handles_.find(handle);
++             h = true;
++             if (it == handles_.end()) return (int64_t)1;
++             uint64_t data = rt.alloc(std::max<uint64_t>(size, 1));
++             auto bytes = rt.cpu.read(it->second.first,
++                                      std::min(size, it->second.second));
++             rt.cpu.write(data, bytes.data(), bytes.size());
++             rt.free_mem(it->second.first);
++             it->second = {data, size};
++             rt.cpu.write_raw_int(handle, data, 8);
++             return (int64_t)0;
++         },
++         stub("AEGPMemory[6]"), stub("AEGPMemory[7]")});
++    // AEGP Utility Suite: entry 0 = ReportInfo(plugin_id, info).
++    // Measured with the real Flinch .aex: ABOUT acquires
++    // "AEGP Utility Suite" v13 (name fallback serves this table)
++    // and throws a C++ exception if AcquireSuite fails.
++    reg({{"AEGP Utility Suite", 1}, {"AEGP Utility Suite", 5}},
++        {[this](X86& c, bool& h) {
++             rt.debug_output.push_back(rt.cstr(c.arg(1)));
++             h = true; return (int64_t)0;
++         },
++         stub("AEGPUtility[1]"), stub("AEGPUtility[2]"),
++         stub("AEGPUtility[3]"), stub("AEGPUtility[4]"),
++         stub("AEGPUtility[5]"), stub("AEGPUtility[6]"),
++         stub("AEGPUtility[7]")});
++    // PF_WorldSuite1: new_world(effect_ref,w,h,flags,worldP),
++    // dispose_world.  PF_WorldSuite2: PF_NewWorld(effect_ref,w,h,
++    // clear,pixel_format,worldP), PF_DisposeWorld, PF_GetPixelFormat
++    // (FOURCC 'argb'/'ae16'/'ae32' little-endian).  Measured with
++    // the real Flinch .aex, which acquires v2 and checks the format.
++    reg({{"PF World Suite", 1}},
+         {[this](X86& c, bool& h) {  // new_world
+              int w = s32(c.arg(1)), ht = s32(c.arg(2));
+              int rb = w * 16;
+@@ -1243,43 +1581,29 @@
+              write_layer_def(c.arg(4), data, w, ht, rb, 3);
+              h = true; return (int64_t)0;
+          },
+-         [this](X86& c, bool& h) {
+-             uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
+-             if (data) rt.free_mem(data);
++         dispose_world});
++    reg({{"PF World Suite", 2}},
++        {[this](X86& c, bool& h) {  // PF_NewWorld
++             int w = s32(c.arg(1)), ht = s32(c.arg(2));
++             uint32_t fmt = (uint32_t)c.arg(4);
++             int px = fmt == 0x62677261 ? 4 : fmt == 0x36316561 ? 8 : 16;
++             int rb = w * px;
++             uint64_t data = rt.alloc(std::max(1, rb * ht));
++             write_layer_def(c.arg(5), data, w, ht, rb,
++                             (px > 4 ? 1 : 0) | 2);
+              h = true; return (int64_t)0;
+          },
+-         [this](X86& c, bool& h) {  // copy_world
+-             uint64_t s = c.arg(1), d = c.arg(2);
+-             int rows = std::min(s32(rt.cpu.read_raw_int(s + kLayerHeight, 4)),
+-                                 s32(rt.cpu.read_raw_int(d + kLayerHeight, 4)));
+-             int n = std::min(s32(rt.cpu.read_raw_int(s + kLayerRowbytes, 4)),
+-                              s32(rt.cpu.read_raw_int(d + kLayerRowbytes, 4)));
+-             for (int y = 0; y < rows; ++y) {
+-                 auto row = rt.cpu.read(
+-                     rt.cpu.read_raw_int(s + kLayerData, 8) +
+-                         y * s32(rt.cpu.read_raw_int(s + kLayerRowbytes, 4)), n);
+-                 rt.cpu.write(rt.cpu.read_raw_int(d + kLayerData, 8) +
+-                                  y * s32(rt.cpu.read_raw_int(d + kLayerRowbytes, 4)),
+-                              row.data(), n);
+-             }
++         dispose_world,
++         [this](X86& c, bool& h) {  // PF_GetPixelFormat
++             int rb = s32(rt.cpu.read_raw_int(c.arg(0) + kLayerRowbytes, 4));
++             int w = std::max(1, s32(rt.cpu.read_raw_int(
++                                     c.arg(0) + kLayerWidth, 4)));
++             int px = rb / w;
++             uint32_t fmt = px == 4 ? 0x62677261
++                            : px == 8 ? 0x36316561 : 0x32336561;
++             if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
+              h = true; return (int64_t)0;
+-         },
+-         [this](X86& c, bool& h) {  // fill_world (8bpc approx)
+-             uint64_t w = c.arg(3);
+-             int rb = s32(rt.cpu.read_raw_int(w + kLayerRowbytes, 4));
+-             int ht = s32(rt.cpu.read_raw_int(w + kLayerHeight, 4));
+-             int wd = std::max(1, s32(rt.cpu.read_raw_int(w + kLayerWidth, 4)));
+-             std::vector<uint8_t> row(rb, 0);
+-             if (rb / wd == 4 && c.arg(1)) {
+-                 auto color = rt.cpu.read(c.arg(1), 4);
+-                 for (int i = 0; i < rb; ++i) row[i] = color[i % 4];
+-             }
+-             for (int y = 0; y < ht; ++y)
+-                 rt.cpu.write(rt.cpu.read_raw_int(w + kLayerData, 8) + y * rb,
+-                              row.data(), rb);
+-             h = true; return (int64_t)0;
+-         },
+-         stub("World[4]"), stub("World[5]")});
++         }});
+     auto pixel_data = [this](X86& c, bool& h) {
+         rt.cpu.write_raw_int(c.arg(1),
+                              rt.cpu.read_raw_int(c.arg(0) + kLayerData, 8), 8);
+@@ -1358,9 +1682,9 @@
+         p.has_value = true;
+     } else if (t == "POPUP") {
+         p.value = s32(rt.cpu.read_raw_int(u + 0, 4));
+-        p.dephault = s32(rt.cpu.read_raw_int(u + 4, 4));
++        p.dephault = (int16_t)rt.cpu.read_raw_int(u + 6, 2);
+         uint64_t names_p = rt.cpu.read_raw_int(u + 8, 8);
+-        p.num_choices = s32(rt.cpu.read_raw_int(u + 16, 4));
++        p.num_choices = (int16_t)rt.cpu.read_raw_int(u + 4, 2);
+         if (names_p) p.names = rt.cstr(names_p, 512);
+         p.has_value = true;
+     } else if (t == "ANGLE") {
+@@ -1424,8 +1748,8 @@
+         rt.cpu.write_raw_int(u + 1, p.dephault ? 1 : 0, 1);
+     } else if (t == "POPUP") {
+         rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)v, 4);
+-        rt.cpu.write_raw_int(u + 4, (uint32_t)(int32_t)p.dephault, 4);
+-        rt.cpu.write_raw_int(u + 16, (uint32_t)p.num_choices, 4);
++        rt.cpu.write_raw_int(u + 6, (uint16_t)(int16_t)p.dephault, 2);
++        rt.cpu.write_raw_int(u + 4, (uint16_t)(int16_t)p.num_choices, 2);
+     } else if (t == "ANGLE") {
+         rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
+         rt.cpu.write_raw_int(u + 4, (uint32_t)(int32_t)(p.dephault * 65536), 4);
+@@ -1489,8 +1813,8 @@
+     w32(kInTimeScale, 30);
+     w32(kInWidth, (uint32_t)width);
+     w32(kInHeight, (uint32_t)height);
+-    rt.cpu.write_raw_int(in_addr_ + kInExtent + 4, (uint16_t)height, 2);
+-    rt.cpu.write_raw_int(in_addr_ + kInExtent + 6, (uint16_t)width, 2);
++    w32(kInExtent + 8, (uint32_t)width);
++    w32(kInExtent + 12, (uint32_t)height);
+     for (int off : {kInDownX, kInDownY, kInPar}) {
+         w32(off, 1);
+         w32(off + 4, 1);
+@@ -1527,6 +1851,13 @@
+                          uint64_t extra) {
+     auto it = cmd_map().find(cmd_name);
+     if (it == cmd_map().end()) throw std::runtime_error("unknown PF cmd " + cmd_name);
++    if (cmd_name == "GPU_DEVICE_SETUP" ||
++        cmd_name == "GPU_DEVICE_SETDOWN" ||
++        cmd_name == "SMART_RENDER_GPU")
++        throw std::runtime_error(
++            cmd_name + ": this host offers no GPU device "
++            "(what_gpu=NONE); GPU selectors are never sent and "
++            "the guest renders on CPU");
+     int cmd = it->second;
+     if (cmd_name == "PARAMS_SETUP") {
+         params.resize(1);
+@@ -1548,6 +1879,14 @@
+     collecting_ = false;
+     call_log.push_back(cmd_name);
+     read_out_data();
++    if (cmd_name == "GLOBAL_SETUP" ||
++        cmd_name == "QUERY_DYNAMIC_FLAGS") {
++        global_out_flags2 = out.out_flags2;
++        gpu_declared_f32 =
++            out.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
++        gpu_declared_directx =
++            out.out_flags2 & pf::kOutFlag2SupportsDirectxRendering;
++    }
+     if (err & 0xFFFFFFFFull)
+         throw std::runtime_error("guest EffectMain PF_Err " +
+                                  std::to_string(err & 0xFFFFFFFFull) +
+@@ -1558,7 +1897,39 @@
+     return out;
+ }
+ std::string NativeAeHost::about() { return send("ABOUT").return_msg; }
+-PfOut NativeAeHost::global_setup() { return send("GLOBAL_SETUP"); }
++PfOut NativeAeHost::global_setup() {
++    PfOut o = send("GLOBAL_SETUP");
++    global_out_flags2 = o.out_flags2;
++    gpu_declared_f32 = o.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
++    gpu_declared_directx =
++        o.out_flags2 & pf::kOutFlag2SupportsDirectxRendering;
++    return o;
++}
++GpuFallbackReport NativeAeHost::gpu_fallback_report() const {
++    // Explicit CPU-fallback contract for GPU-capable guests,
++    // mirroring native_host.NativeAEHost.gpu_fallback_report():
++    // what_gpu is always PF_GPU_Framework_NONE, gpu_data NULL, the
++    // GPU selectors are never sent, and the GPU device suite is
++    // not served (recorded in missing_suites).  That is the
++    // documented opt-out outcome -- if the effect rejects the GPU
++    // device it gets called for CPU render.  Executing real
++    // kernels would require a device the guest binary itself can
++    // dispatch to; none exists inside the interpreter, and
++    // pretending otherwise would corrupt output, so it is not
++    // faked.
++    GpuFallbackReport r;
++    r.declared_gpu_render_f32 = gpu_declared_f32;
++    r.declared_directx = gpu_declared_directx;
++    r.offered_framework = "NONE";
++    for (auto& c : call_log)
++        if (c == "GPU_DEVICE_SETUP" || c == "GPU_DEVICE_SETDOWN" ||
++            c == "SMART_RENDER_GPU")
++            r.gpu_selectors_sent.push_back(c);
++    r.gpu_render_possible_claims = gpu_render_possible_claims;
++    r.gpu_suite_requests = gpu_suite_requests;
++    r.render_path = "cpu";
++    return r;
++}
+ const std::vector<GuestParam>& NativeAeHost::params_setup() {
+     send("PARAMS_SETUP");
+     return params;
+@@ -1593,27 +1964,180 @@
+     }
+     p.has_value = true;
+ }
+-std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
+-                                        int w, int h) {
++std::vector<uint8_t> NativeAeHost::smart_render_raw(
++        const uint8_t* data, size_t size, int w, int h, int px_size,
++        int bitdepth, int world_flags) {
++    // SmartFX: SMART_PRE_RENDER (checkout_layer) then SMART_RENDER
++    // (checkout_layer_pixels/checkout_output).  Layouts measured
++    // against the real Flinch .aex (see native_host.py smart_render
++    // for the field-by-field notes).
+     width = w;
+     height = h;
+-    int rowbytes = w * 16;
++    int rowbytes = w * px_size;
+     uint64_t in_data = rt.alloc(rowbytes * h);
+     uint64_t out_data = rt.alloc(rowbytes * h);
+-    rt.cpu.write(in_data, (const uint8_t*)pixels.data(),
+-                 std::min<size_t>(pixels.size() * 4, rowbytes * h));
++    rt.cpu.write(in_data, data,
++                 std::min<size_t>(size, (size_t)rowbytes * h));
+     has_input_ = true;
+     in_data_ptr_ = in_data;
+-    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = 1;
++    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = world_flags;
++    auto w32 = [this](uint64_t a, int32_t v) {
++        rt.cpu.write_raw_int(a, (uint32_t)v, 4);
++    };
++    auto write_request = [&](uint64_t a) {
++        std::vector<uint8_t> zeros(64, 0);
++        rt.cpu.write(a, zeros.data(), 64);
++        w32(a, 0); w32(a + 4, 0); w32(a + 8, w); w32(a + 12, h);
++        w32(a + 16, 0);   // field: frame
++        w32(a + 20, 15);  // channel_mask ARGB
++    };
++    auto checkout_layer = [this, w, h, w32](X86& c, bool& hd) {
++        uint64_t req = c.arg(3), result = c.arg(7);
++        int rect[4] = {0, 0, w, h};
++        if (req) {
++            for (int i = 0; i < 4; ++i)
++                rect[i] = s32(rt.cpu.read_raw_int(req + 4 * i, 4));
++            rect[0] = std::max(rect[0], 0);
++            rect[1] = std::max(rect[1], 0);
++            rect[2] = std::min(rect[2], w);
++            rect[3] = std::min(rect[3], h);
++        }
++        if (result) {
++            std::vector<uint8_t> zeros(64, 0);
++            rt.cpu.write(result, zeros.data(), 64);
++            for (int base : {0, 16})
++                for (int i = 0; i < 4; ++i)
++                    w32(result + base + 4 * i, rect[i]);
++            w32(result + 32, 1);  // par num
++            w32(result + 36, 1);  // par den
++            rt.cpu.write_raw_int(result + 40, 1, 1);  // solid
++            w32(result + 44, w);  // ref_width
++            w32(result + 48, h);  // ref_height
++        }
++        hd = true; return (int64_t)0;
++    };
++    auto checkout_pixels = [this, in_data, w, h, rowbytes, world_flags](
++                               X86& c, bool& hd) {
++        if (c.arg(2)) {
++            uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
++            write_layer_def(world, in_data, w, h, rowbytes, world_flags);
++            rt.cpu.write_raw_int(c.arg(2), world, 8);
++        }
++        hd = true; return (int64_t)0;
++    };
++    auto checkout_output = [this, out_data, w, h, rowbytes, world_flags](
++                               X86& c, bool& hd) {
++        if (c.arg(1)) {
++            uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
++            write_layer_def(world, out_data, w, h, rowbytes,
++                            world_flags | 2);
++            rt.cpu.write_raw_int(c.arg(1), world, 8);
++        }
++        hd = true; return (int64_t)0;
++    };
++    uint64_t pre_cb = table({checkout_layer, stub("pre.GuidMixInPtr")},
++                            "smart_pre_cb");
++    uint64_t smart_cb = table(
++        {checkout_pixels, stub("smart.checkin_layer_pixels"),
++         checkout_output}, "smart_cb");
++    uint64_t pre_input = rt.alloc(128), pre_output = rt.alloc(64);
++    uint64_t pre_extra = rt.alloc(24);
++    write_request(pre_input);
++    rt.cpu.write_raw_int(pre_input + 44, (uint32_t)bitdepth, 2);
++    // PF_PreRenderInput GPU tail: gpu_data=NULL, what_gpu=NONE,
++    // device_index=0 -- no GPU device is offered, so the guest
++    // must not claim GPU_RENDER_POSSIBLE for this frame and the
++    // render below is the CPU SMART_RENDER (never
++    // SMART_RENDER_GPU).  A claim anyway is recorded, not honoured.
++    rt.cpu.write_raw_int(pre_input + 48, 0, 8);
++    w32(pre_input + 56, pf::kGpuFrameworkNone);
++    w32(pre_input + 60, 0);
++    std::vector<uint8_t> zeros(64, 0);
++    rt.cpu.write(pre_output, zeros.data(), 64);
++    rt.cpu.write_raw_int(pre_extra, pre_input, 8);
++    rt.cpu.write_raw_int(pre_extra + 8, pre_output, 8);
++    rt.cpu.write_raw_int(pre_extra + 16, pre_cb, 8);
++    send("SMART_PRE_RENDER", 0, pre_extra);
++    // PF_PreRenderOutput: result_rect[4] +0, max_result_rect[4]
++    // +16, solid u8 +32, reserved u8 +33, flags i16 +34,
++    // pre_render_data +40, delete_func +48.  Measured with Flinch:
++    // the guest writes double 1.0 bits at +16 (movups xmm6, a
++    // leftover scale constant) instead of a rect, while solid/
++    // data/delete land exactly on the offsets above -- guest-side
++    // quirk, not a host layout offset.  Only result_rect is used.
++    for (int i = 0; i < 4; ++i) {
++        smart_result_rect[i] =
++            s32(rt.cpu.read_raw_int(pre_output + 4 * i, 4));
++        smart_max_result_rect[i] =
++            s32(rt.cpu.read_raw_int(pre_output + 16 + 4 * i, 4));
++    }
++    smart_pre_flags =
++        (int16_t)rt.cpu.read_raw_int(pre_output + 34, 2);
++    if (smart_pre_flags & pf::kRenderOutputGpuRenderPossible)
++        gpu_render_possible_claims++;
++    uint64_t pre_render_data = rt.cpu.read_raw_int(pre_output + 40, 8);
++    uint64_t delete_func = rt.cpu.read_raw_int(pre_output + 48, 8);
++    uint64_t smart_input = rt.alloc(128), smart_extra = rt.alloc(16);
++    write_request(smart_input);
++    rt.cpu.write_raw_int(smart_input + 44, (uint32_t)bitdepth, 2);
++    rt.cpu.write_raw_int(smart_input + 48, pre_render_data, 8);
++    // PF_SmartRenderInput GPU tail, same NONE contract as above.
++    rt.cpu.write_raw_int(smart_input + 56, 0, 8);
++    w32(smart_input + 64, pf::kGpuFrameworkNone);
++    w32(smart_input + 68, 0);
++    rt.cpu.write_raw_int(smart_extra, smart_input, 8);
++    rt.cpu.write_raw_int(smart_extra + 8, smart_cb, 8);
++    try {
++        send("SMART_RENDER", 0, smart_extra);
++    } catch (...) {
++        has_input_ = false;
++        throw;
++    }
++    if (delete_func && pre_render_data) {
++        try { rt.call_guest(delete_func, {pre_render_data}); } catch (...) {}
++    }
++    has_input_ = false;
++    auto raw = rt.cpu.read(out_data, rowbytes * h);
++    rt.free_mem(in_data);
++    rt.free_mem(out_data);
++    return raw;
++}
++std::vector<float> NativeAeHost::smart_render(
++        const std::vector<float>& pixels, int w, int h) {
++    auto raw = smart_render_raw((const uint8_t*)pixels.data(),
++                                pixels.size() * 4, w, h, 16, 32, 1);
++    std::vector<float> result(w * h * 4);
++    std::memcpy(result.data(), raw.data(),
++                std::min(raw.size(), result.size() * 4));
++    return result;
++}
++std::vector<uint8_t> NativeAeHost::smart_render8(
++        const std::vector<uint8_t>& pixels, int w, int h) {
++    return smart_render_raw(pixels.data(), pixels.size(), w, h, 4, 8, 0);
++}
++std::vector<uint8_t> NativeAeHost::legacy_render_raw(
++        const uint8_t* data, size_t size, int w, int h, int px_size,
++        int world_flags) {
++    width = w;
++    height = h;
++    int rowbytes = w * px_size;
++    uint64_t in_data = rt.alloc(rowbytes * h);
++    uint64_t out_data = rt.alloc(rowbytes * h);
++    rt.cpu.write(in_data, data,
++                 std::min<size_t>(size, (size_t)rowbytes * h));
++    has_input_ = true;
++    in_data_ptr_ = in_data;
++    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = world_flags;
+     send("FRAME_SETUP");
+     int out_w = out.width ? out.width : w;
+     int out_h = out.height ? out.height : h;
+     if (out_w != w || out_h != h) {
+-        rowbytes = out_w * 16;
++        rowbytes = out_w * px_size;
+         rt.free_mem(out_data);
+         out_data = rt.alloc(rowbytes * out_h);
+     }
+-    write_layer_def(output_addr_, out_data, out_w, out_h, rowbytes, 1 | 2);
++    write_layer_def(output_addr_, out_data, out_w, out_h, rowbytes,
++                    world_flags | 2);
+     try {
+         send("RENDER", output_addr_);
+     } catch (...) {
+@@ -1626,9 +2150,23 @@
+     auto raw = rt.cpu.read(out_data, rowbytes * out_h);
+     rt.free_mem(in_data);
+     rt.free_mem(out_data);
+-    std::vector<float> result(out_w * out_h * 4);
++    return raw;
++}
++std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
++                                        int w, int h) {
++    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
++        return smart_render(pixels, w, h);
++    auto raw = legacy_render_raw((const uint8_t*)pixels.data(),
++                                 pixels.size() * 4, w, h, 16, 1);
++    std::vector<float> result(raw.size() / 4);
+     std::memcpy(result.data(), raw.data(), raw.size());
+     return result;
++}
++std::vector<uint8_t> NativeAeHost::render8(
++        const std::vector<uint8_t>& pixels, int w, int h) {
++    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
++        return smart_render8(pixels, w, h);
++    return legacy_render_raw(pixels.data(), pixels.size(), w, h, 4, 0);
+ }
+ void NativeAeHost::shutdown() {
+     for (const char* cmd : {"SEQUENCE_SETDOWN", "GLOBAL_SETDOWN"}) {
+diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
+--- a/shared/cpp/ae_hostemu/pe_pf.h
++++ b/shared/cpp/ae_hostemu/pe_pf.h
+@@ -28,6 +28,7 @@
+     std::vector<std::string> exports, import_dlls, missing_imports;
+     int imports = 0, relocations_applied = 0, tls_callbacks = 0;
+     int exception_entries = 0;
++    int tls_index = -1;
+ };
+ 
+ class PeRuntime {
+@@ -63,6 +64,7 @@
+     int depth_ = 0;
+     uint32_t last_error_ = 0;
+     std::map<uint64_t, uint64_t> tls_;
++    uint64_t tls_template_block_ = 0;
+     uint64_t tls_next_ = 0, tls_slots_ = 0;
+     std::vector<uint64_t> atexit_;
+     uint32_t rand_state_ = 1;
+@@ -81,7 +83,36 @@
+ constexpr int kCmdAbout = 0, kCmdGlobalSetup = 1, kCmdGlobalSetdown = 3,
+               kCmdParamsSetup = 4, kCmdSequenceSetup = 5,
+               kCmdSequenceSetdown = 8, kCmdFrameSetup = 10,
+-              kCmdRender = 11, kCmdFrameSetdown = 12;
++              kCmdRender = 11, kCmdFrameSetdown = 12,
++              kCmdSmartPreRender = 23, kCmdSmartRender = 24;
++// GPU selectors (AE 16.0+), verified 2026-12-29 against the public
++// after-effects-sys bindings, identical to pf_abi.py PF_CMD /
++// ae_minimal.h: SMART_RENDER_GPU=31, GPU_DEVICE_SETUP=32,
++// GPU_DEVICE_SETDOWN=33.  (Earlier revisions modelled 26/27/28,
++// which are not the GPU selectors.)  This host never sends them:
++// see NativeAeHost::gpu_fallback_report().
++constexpr int kCmdSmartRenderGpu = 31, kCmdGpuDeviceSetup = 32,
++              kCmdGpuDeviceSetdown = 33;
++// PF_OutFlag2 bits (same verified source; FLOAT_COLOR_AWARE is
++// 1<<12, not 1<<5).  Only bits this host acts on are named.
++constexpr uint32_t kOutFlag2SupportsQueryDynamicFlags = 1u << 0;
++constexpr uint32_t kOutFlag2SupportsSmartRender = 1u << 10;
++constexpr uint32_t kOutFlag2FloatColorAware = 1u << 12;
++constexpr uint32_t kOutFlag2SupportsGpuRenderF32 = 1u << 25;
++constexpr uint32_t kOutFlag2SupportsThreadedRendering = 1u << 27;
++constexpr uint32_t kOutFlag2SupportsDirectxRendering = 1u << 29;
++// PF_RenderOutputFlags (PF_PreRenderOutput.flags, short at +34).
++constexpr int kRenderOutputReturnsExtraPixels = 1;
++constexpr int kRenderOutputGpuRenderPossible = 2;
++// PF_GPU_Framework: what_gpu offered to the guest.  Always NONE.
++constexpr int kGpuFrameworkNone = 0, kGpuFrameworkOpenCl = 1,
++              kGpuFrameworkMetal = 2, kGpuFrameworkCuda = 3,
++              kGpuFrameworkDirectx = 4;
++// Suite a GPU guest acquires for device/context/queue and GPU world
++// data.  Not served: AcquireSuite fails and the request is recorded
++// in missing_suites / gpu_suite_requests, never faked.
++constexpr const char* kGpuDeviceSuiteName = "PF GPU Device Suite";
++constexpr int kGpuDeviceSuiteVersion = 1;
+ }  // namespace pf
+ 
+ struct GuestParam {
+@@ -107,6 +138,18 @@
+     std::string return_msg;
+ };
+ 
++// CPU-fallback contract state, mirroring
++// native_host.NativeAEHost.gpu_fallback_report().
++struct GpuFallbackReport {
++    bool declared_gpu_render_f32 = false;
++    bool declared_directx = false;
++    std::string offered_framework = "NONE";
++    std::vector<std::string> gpu_selectors_sent;  // always empty
++    int gpu_render_possible_claims = 0;
++    std::vector<std::string> gpu_suite_requests;
++    std::string render_path = "cpu";
++};
++
+ class NativeAeHost {
+   public:
+     PeRuntime& rt;
+@@ -114,6 +157,22 @@
+     int width = 0, height = 0;
+     std::vector<GuestParam> params;
+     std::vector<std::string> call_log, missing_suites, suite_calls;
++    // GPU fallback contract state (see gpu_fallback_report()): this
++    // host offers no GPU device, ever.  Declared capability is
++    // recorded from GLOBAL_SETUP flags2; per-frame
++    // GPU_RENDER_POSSIBLE claims and GPU-suite requests are
++    // recorded, not honoured with a fake device.
++    bool gpu_declared_f32 = false;
++    bool gpu_declared_directx = false;
++    int gpu_render_possible_claims = 0;
++    std::vector<std::string> gpu_suite_requests;
++    // Last SMART_PRE_RENDER output, as read back (mirrors
++    // native_host.py smart_pre_flags / smart_result_rect /
++    // smart_max_result_rect).
++    int smart_pre_flags = 0;
++    int smart_result_rect[4] = {0, 0, 0, 0};
++    int smart_max_result_rect[4] = {0, 0, 0, 0};
++    GpuFallbackReport gpu_fallback_report() const;
+     std::vector<int> utils_calls;
+     PfOut out;
+ 
+@@ -132,8 +191,21 @@
+     // Layer-local frame time for PF_InData.current_time (patch
+     // 0042); time_scale stays 30, so current_time = seconds * 30.
+     double time_seconds = 0;
+-    // float ARGB pixels in/out (width*height*4 floats)
++    // float ARGB pixels in/out (width*height*4 floats).  Effects
++    // that set PF_OutFlag2_SUPPORTS_SMART_RENDER (1<<10) in
++    // GLOBAL_SETUP are driven through SMART_PRE_RENDER/SMART_RENDER
++    // (measured with the real Flinch .aex); others use the legacy
++    // FRAME_SETUP/RENDER/FRAME_SETDOWN sequence.
+     std::vector<float> render(const std::vector<float>& pixels, int w, int h);
++    std::vector<float> smart_render(const std::vector<float>& pixels,
++                                    int w, int h);
++    // 8bpc ARGB bytes in/out (width*height*4 bytes), same
++    // SmartFX-vs-legacy dispatch as render().
++    std::vector<uint8_t> render8(const std::vector<uint8_t>& pixels,
++                                 int w, int h);
++    std::vector<uint8_t> smart_render8(const std::vector<uint8_t>& pixels,
++                                       int w, int h);
++    uint32_t global_out_flags2 = 0;
+     void shutdown();
+ 
+   private:
+@@ -156,6 +228,12 @@
+     void refresh_in_data();
+     void read_out_data();
+     void materialise_params();
++    std::vector<uint8_t> smart_render_raw(const uint8_t* data, size_t size,
++                                          int w, int h, int px_size,
++                                          int bitdepth, int world_flags);
++    std::vector<uint8_t> legacy_render_raw(const uint8_t* data, size_t size,
++                                           int w, int h, int px_size,
++                                           int world_flags);
+     GuestParam parse_param_def(uint64_t addr);
+     void write_param_def(uint64_t addr, const GuestParam& p);
+     void write_layer_def(uint64_t addr, uint64_t data, int w, int h,

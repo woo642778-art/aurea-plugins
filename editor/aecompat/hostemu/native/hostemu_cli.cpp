@@ -165,9 +165,13 @@ int run_pe(int argc, char** argv) {
     PfOut gs = host.global_setup();
     auto params = host.params_setup(); 
     host.send("SEQUENCE_SETUP");
-    host.set_param("Gain", gain);
-    host.set_param("Invert", invert);
-    host.set_param("Channels", channels);
+    // Sample-plugin parameters; absent on other guests (e.g. the
+    // real Flinch .aex), which then render at their defaults.
+    for (auto& nv : {std::pair<const char*, double>{"Gain", gain},
+                     {"Invert", (double)invert},
+                     {"Channels", (double)channels}}) {
+        try { host.set_param(nv.first, nv.second); } catch (...) {}
+    }
     std::vector<float> pixels(w * h * 4);
     for (int i = 0; i < w * h; ++i) {
         pixels[i * 4 + 0] = 1.0f;

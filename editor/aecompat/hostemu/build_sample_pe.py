@@ -172,6 +172,43 @@ def build(out_dir):
     return os.path.join(out_dir, "sample.aex")
 
 
+def build_gpu_sample(out_dir):
+    """Build gpu_sample_plugin.c (GPU-capable SmartFX sample for the
+    CPU-fallback contract test) into gpu_sample.aex.  Returns the
+    path or None when clang/ld.lld are unavailable (not-run)."""
+    clang = shutil.which("clang")
+    lld = shutil.which("ld.lld")
+    if not clang or not lld:
+        print("build_gpu_sample: clang/ld.lld unavailable "
+              f"(clang={clang}, ld.lld={lld}) -- not-run")
+        return None
+    os.makedirs(os.path.join(out_dir, "shim"), exist_ok=True)
+    for name, body in SHIM.items():
+        with open(os.path.join(out_dir, "shim", name), "w") as f:
+            f.write(body)
+    for name, body in (("ucrt_stubs.c", UCRT_STUBS),
+                       ("kernel_stubs.c", KERNEL_STUBS)):
+        with open(os.path.join(out_dir, name), "w") as f:
+            f.write(body)
+    cc = [clang, "--target=x86_64-pc-windows-msvc", "-O2",
+          "-fno-stack-protector"]
+    link = [lld, "-flavor", "link", "/dll", "/nodefaultlib",
+            "/entry:DllMain"]
+    _run(cc + ["-c", "ucrt_stubs.c", "-o", "ucrt_stubs.obj"], out_dir)
+    _run(cc + ["-c", "kernel_stubs.c", "-o", "kernel_stubs.obj"], out_dir)
+    _run(link + ["/out:ucrtbase.dll", "/implib:ucrtbase.lib",
+                 "ucrt_stubs.obj"], out_dir)
+    _run(link + ["/out:KERNEL32.dll", "/implib:KERNEL32.lib",
+                 "kernel_stubs.obj"], out_dir)
+    _run(cc + ["-nostdinc", "-Ishim", "-DAE_SAMPLE_PE_DLL", f"-I{HERE}",
+               "-c", os.path.join(HERE, "gpu_sample_plugin.c"),
+               "-o", "gpu_sample.obj"], out_dir)
+    _run(link + ["/export:EffectMain", "/out:gpu_sample.aex",
+                 "gpu_sample.obj", "ucrtbase.lib", "KERNEL32.lib"],
+         out_dir)
+    return os.path.join(out_dir, "gpu_sample.aex")
+
+
 VCRUNTIME_STUBS = """
 __declspec(dllexport) int __C_specific_handler(void*a,void*b,void*c,void*d)
 {(void)a;(void)b;(void)c;(void)d;return 1;}

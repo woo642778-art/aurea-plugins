@@ -98,7 +98,7 @@ IN_DATA = _layout([
     ("shutter_angle", "i32"),          # PF_Fixed 16.16
     ("width", "i32"),
     ("height", "i32"),
-    ("extent_hint", ("struct", _rect, 2)),
+    ("extent_hint", ("struct", _lrect, 4)),  # PF_UnionableRect
     ("output_origin_x", "i32"),
     ("output_origin_y", "i32"),
     ("downsample_x", ("struct", _rational, 4)),
@@ -164,8 +164,6 @@ _param_head = _layout([
     ("uu_id", "i32"),
     ("uu_change_flags", "i32"),
     ("ui_flags", "i32"),
-    ("ui_width", "i16"),
-    ("ui_height", "i16"),
     ("param_type", "i32"),
     ("name", ("bytes", 32)),
     ("flags", "i32"),
@@ -199,8 +197,8 @@ U_CHECKBOX = _layout([              # PF_CheckboxDef (bd)
     ("value", "u8"), ("dephault", "u8"), ("reserved", ("bytes", 2)),
 ])[0]
 U_POPUP = _layout([                 # PF_PopupDef (pd)
-    ("value", "i32"), ("dephault", "i32"), ("namesP", "ptr"),
-    ("num_choices", "i32"),
+    ("value", "i32"), ("num_choices", "i16"), ("dephault", "i16"),
+    ("namesP", "ptr"),
 ])[0]
 U_COLOR = _layout([                 # PF_ColorDef (cd), PF_Pixel ARGB u8
     ("value", ("bytes", 4)), ("dephault", ("bytes", 4)),
@@ -233,9 +231,47 @@ PF_CMD = {
     "QUERY_DYNAMIC_FLAGS": 18, "AUDIO_RENDER": 19, "AUDIO_SETUP": 20,
     "AUDIO_SETDOWN": 21, "ARBITRARY_CALLBACK": 22,
     "SMART_PRE_RENDER": 23, "SMART_RENDER": 24,
-    "GET_FLATTENED_SEQUENCE_DATA": 25, "GPU_DEVICE_SETUP": 26,
-    "GPU_DEVICE_SETDOWN": 27, "GPU_RENDER": 28,
+    "GET_FLATTENED_SEQUENCE_DATA": 25,
+    # GPU selectors (AE 16.0+).  Values verified 2026-12-29 against the
+    # public after-effects-sys bindings (bindgen output of the SDK
+    # headers, docs.rs): SMART_RENDER_GPU=31, GPU_DEVICE_SETUP=32,
+    # GPU_DEVICE_SETDOWN=33.  Earlier revisions of this file modelled
+    # them as 26/27/28, which are *not* the GPU selectors -- a guest
+    # switching on the real values would never have matched.
+    "SMART_RENDER_GPU": 31, "GPU_DEVICE_SETUP": 32,
+    "GPU_DEVICE_SETDOWN": 33,
 }
+# PF_GPU_Framework (same public bindings): the framework the host
+# offers in PF_PreRenderInput/PF_SmartRenderInput.what_gpu and in
+# PF_GPUDeviceSetupInput.  This host offers NONE, always (see
+# native_host.NativeAEHost.gpu_fallback_report).
+PF_GPU_FRAMEWORK = {
+    "NONE": 0, "OPENCL": 1, "METAL": 2, "CUDA": 3, "DIRECTX": 4,
+}
+PF_GPU_FRAMEWORK_NAME = {v: k for k, v in PF_GPU_FRAMEWORK.items()}
+# PF_OutFlag2 bits verified against the same public bindings (and
+# consistent with the measured Flinch flags2=0xa001408: bits 3/10/12/
+# 25/27 = PRESERVES_FULLY_OPAQUE_PIXELS?/SMART_RENDER/FLOAT/GPU_F32/
+# THREADED).  Only bits this host acts on are named.
+PF_OUT_FLAG2 = {
+    "SUPPORTS_QUERY_DYNAMIC_FLAGS": 1,
+    "SUPPORTS_SMART_RENDER": 1024,            # 1 << 10
+    "FLOAT_COLOR_AWARE": 4096,                # 1 << 12
+    "SUPPORTS_GPU_RENDER_F32": 33554432,      # 1 << 25
+    "SUPPORTS_THREADED_RENDERING": 134217728,  # 1 << 27
+    "SUPPORTS_DIRECTX_RENDERING": 536870912,  # 1 << 29
+}
+# PF_RenderOutputFlags (PF_PreRenderOutput.flags, a short at offset 34:
+# result_rect[16] + max_result_rect[16] + solid u8 + reserved u8).
+PF_RENDER_OUTPUT_FLAG = {
+    "RETURNS_EXTRA_PIXELS": 1,
+    "GPU_RENDER_POSSIBLE": 2,
+}
+# Suite a GPU guest acquires to get device/context/queue and GPU
+# world data (kPFGPUDeviceSuite, version 1).  This host does not
+# serve it: AcquireSuite fails and the request is recorded in
+# missing_suites -- never faked with CPU pointers.
+PF_GPU_DEVICE_SUITE = ("PF GPU Device Suite", 1)
 PF_PARAM_TYPE = {
     0: "LAYER", 1: "SLIDER", 2: "FIXED", 3: "ANGLE", 4: "CHECKBOX",
     5: "COLOR", 6: "POINT", 7: "POPUP", 8: "CUSTOM", 9: "NO_DATA",
@@ -310,9 +346,9 @@ def parse_param_def(mem, addr):
         p.dephault = bool(mem.read(u + U_CHECKBOX["dephault"], 1)[0])
     elif t == "POPUP":
         p.value = _r(mem, u + U_POPUP["value"], "<i")
-        p.dephault = _r(mem, u + U_POPUP["dephault"], "<i")
+        p.dephault = _r(mem, u + U_POPUP["dephault"], "<h")
         names_p = _r(mem, u + U_POPUP["namesP"], "<Q")
-        p.extra["num_choices"] = _r(mem, u + U_POPUP["num_choices"], "<i")
+        p.extra["num_choices"] = _r(mem, u + U_POPUP["num_choices"], "<h")
         if names_p:
             raw = mem.read(names_p, 512).split(b"\0")[0]
             p.extra["names"] = raw.decode("utf-8", "replace")
@@ -365,9 +401,9 @@ def write_param_def(mem, addr, p: GuestParam):
                   bytes([1 if p.dephault else 0]))
     elif t == "POPUP" and v is not None:
         _w(mem, u + U_POPUP["value"], "<i", int(v))
-        _w(mem, u + U_POPUP["dephault"], "<i",
+        _w(mem, u + U_POPUP["dephault"], "<h",
            int(p.dephault if p.dephault is not None else v))
-        _w(mem, u + U_POPUP["num_choices"], "<i",
+        _w(mem, u + U_POPUP["num_choices"], "<h",
            int(p.extra.get("num_choices", 0)))
     elif t == "COLOR" and v is not None:
         mem.write(u + U_COLOR["value"], bytes(v)[:4].ljust(4, b"\0"))

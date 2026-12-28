@@ -662,8 +662,12 @@ CASES = [
       "zmm": {0: f32x16(1.0, 2.0, 0.3333, 100.0, *([1.5] * 12))},
       "mem": {DATA + 64: struct.pack("<16H", *([0x3C00] * 16))},
       "dumps": [(DATA, 48)]}),
-    ("evex_u_bit_unsupported",
-     ".byte 0x62,0xf5,0x74,0x48,0x58,0xc2\n ret",
+    # EVEX embedded rounding, directed mode (LL=1, b=1, reg src):
+    # unsupported in both.  (The old U-bit/FP16 case is gone:
+    # Python implements AVX512-FP16 now, C++ does not yet -- see
+    # README-native residuals; that gap is not a golden case.)
+    ("evex_embedded_rounding_unsupported",
+     ".byte 0x62,0xf1,0x74,0x38,0x58,0xc2\n ret",
      {"zmm": {1: f32x16(*range(16)), 2: f32x16(*([1.0] * 16))}}),
     ("evex_vl128_256", "vaddps xmm0, xmm1, xmm2\n vaddps ymm3, ymm1, ymm2\n ret",
      {"zmm": {0: bytes([0xAA] * 64), 1: f32x16(*range(16)),
@@ -675,6 +679,60 @@ CASES = [
      {"zmm": {0: bytes([0xAA] * 64), 17: bytes([0xCC] * 64)}}),
     ("cpuid_xgetbv", "mov eax, 7\n xor ecx, ecx\n cpuid\n mov rbx, rax\n mov eax, 1\n cpuid\n xor ecx, ecx\n xgetbv\n ret",
      {}),
+    # RIP-relative + immediate: the displacement base is the end of
+    # the whole instruction, immediate included.  Code loads at
+    # 0x10000, DATA=0x20000, so disp = 0x10000 - insn_len.  The
+    # cmp case is the measured Flinch load-stop (CRT onexit-table
+    # check cmp qword [rip+disp], -1 read a shifted qword and took
+    # the wrong branch); the rest cover each imm_len table entry.
+    ("riprel_cmp_imm8_eq",
+     "cmp qword ptr [rip + 0xfff8], -1\n jne 1f\n mov eax, 1\n ret\n"
+     "1: mov eax, 2\n ret",
+     {"mem": {DATA: struct.pack("<q", -1)}}),
+    ("riprel_cmp_imm8_ne",
+     "cmp qword ptr [rip + 0xfff8], -1\n jne 1f\n mov eax, 1\n ret\n"
+     "1: mov eax, 2\n ret",
+     {"mem": {DATA: struct.pack("<q", 0)}}),
+    ("riprel_add_imm8", "add qword ptr [rip + 0xfff8], 5\n ret",
+     {"mem": {DATA: struct.pack("<q", 37)}, "dumps": [(DATA, 8)]}),
+    ("riprel_mov_imm32",
+     "mov dword ptr [rip + 0xfff6], 0x12345678\n ret",
+     {"dumps": [(DATA, 4)]}),
+    ("riprel_test_imm32", "test dword ptr [rip + 0xfff6], 0x8000\n ret",
+     {"mem": {DATA: struct.pack("<I", 0x8000)}}),
+    ("riprel_test_imm8", "test byte ptr [rip + 0xfff9], 0x80\n ret",
+     {"mem": {DATA: bytes([0x80])}}),
+    ("riprel_shift_imm8", "shl qword ptr [rip + 0xfff8], 3\n ret",
+     {"mem": {DATA: struct.pack("<q", 0x11)}, "dumps": [(DATA, 8)]}),
+    ("riprel_imul_imm32", "imul rax, qword ptr [rip + 0xfff5], 6\n ret",
+     {"mem": {DATA: struct.pack("<q", 7)}}),
+    ("riprel_imul_imm8", "imul rax, qword ptr [rip + 0xfff8], 6\n ret",
+     {"mem": {DATA: struct.pack("<q", 7)}}),
+    ("riprel_bt_imm8", "bt qword ptr [rip + 0xfff7], 40\n ret",
+     {"mem": {DATA: struct.pack("<Q", 1 << 40)}}),
+    ("riprel_cmpps_imm8", "cmpps xmm0, [rip + 0xfff8], 1\n ret",
+     {"ymm": {0: f32x4(1, 5, 3, 9)},
+      "mem": {DATA: struct.pack("<4f", 2, 4, 3, 1)}}),
+    ("riprel_pshufd_imm8", "pshufd xmm0, [rip + 0xfff7], 0x1b\n ret",
+     {"mem": {DATA: struct.pack("<4i", 10, 20, 30, 40)}}),
+    ("riprel_roundps_imm8", "roundps xmm0, [rip + 0xfff6], 1\n ret",
+     {"mem": {DATA: struct.pack("<4f", 1.5, -1.5, 2.5, -2.5)}}),
+    ("riprel_vcmpps_imm8", "vcmpps ymm0, ymm1, [rip + 0xfff7], 1\n ret",
+     {"ymm": {1: struct.pack("<8f", *range(8))},
+      "mem": {DATA: struct.pack("<8f", *([3.5] * 8))}}),
+    ("riprel_vpermilps_imm8",
+     "vpermilps ymm0, [rip + 0xfff5], 0x1b\n ret",
+     {"mem": {DATA: struct.pack("<8f", *range(8))}}),
+    # pblendvb/blendvps/blendvpd: implicit xmm0 mask (measured:
+    # Flinch all-operators path executes 66 0F38 10).
+    ("pblendvb", "pblendvb xmm1, xmm2\n ret",
+     {"ymm": {0: i8x16(*([0x80, 0] * 8)),
+              1: i8x16(*range(16)), 2: i8x16(*range(100, 116))}}),
+    ("blendvps_pd", "blendvps xmm1, xmm2\n blendvpd xmm3, xmm4\n ret",
+     {"ymm": {0: struct.pack("<4I", 0x80000000, 0, 0x80000000, 0)
+              + bytes(16),
+              1: f32x4(1, 2, 3, 4), 2: f32x4(5, 6, 7, 8),
+              3: f64x2(1.5, 2.5), 4: f64x2(3.5, 4.5)}}),
     # traps / unsupported (error class must match)
     ("trap_int3", "int3\n ret", {}),
     ("trap_ud2", "ud2\n ret", {}),

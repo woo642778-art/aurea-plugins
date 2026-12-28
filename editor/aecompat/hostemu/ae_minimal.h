@@ -33,7 +33,20 @@ enum {
     PF_Cmd_GET_EXTERNAL_DEPENDENCIES, PF_Cmd_COMPLETELY_GENERAL,
     PF_Cmd_QUERY_DYNAMIC_FLAGS, PF_Cmd_AUDIO_RENDER, PF_Cmd_AUDIO_SETUP,
     PF_Cmd_AUDIO_SETDOWN, PF_Cmd_ARBITRARY_CALLBACK,
-    PF_Cmd_SMART_PRE_RENDER, PF_Cmd_SMART_RENDER
+    PF_Cmd_SMART_PRE_RENDER, PF_Cmd_SMART_RENDER,
+    PF_Cmd_GET_FLATTENED_SEQUENCE_DATA,
+    /* 26..30 are other selectors; GPU values verified 2026-12-29
+     * against the public after-effects-sys bindings. */
+    PF_Cmd_SMART_RENDER_GPU = 31,
+    PF_Cmd_GPU_DEVICE_SETUP = 32,
+    PF_Cmd_GPU_DEVICE_SETDOWN = 33
+};
+
+/* PF_GPU_Framework: framework offered in what_gpu fields. */
+enum {
+    PF_GPU_Framework_NONE = 0, PF_GPU_Framework_OPENCL = 1,
+    PF_GPU_Framework_METAL = 2, PF_GPU_Framework_CUDA = 3,
+    PF_GPU_Framework_DIRECTX = 4
 };
 
 enum {
@@ -47,7 +60,17 @@ enum {
 
 #define PF_OutFlag_PIX_INDEPENDENT   (1u << 12)
 #define PF_OutFlag_DEEP_COLOR_AWARE  (1u << 13)
-#define PF_OutFlag2_FLOAT_COLOR_AWARE (1u << 5)
+/* PF_OutFlag2 bits (verified vs public after-effects-sys bindings;
+ * FLOAT_COLOR_AWARE is 1<<12, not 1<<5 as earlier revisions had). */
+#define PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS (1u << 0)
+#define PF_OutFlag2_SUPPORTS_SMART_RENDER        (1u << 10)
+#define PF_OutFlag2_FLOAT_COLOR_AWARE            (1u << 12)
+#define PF_OutFlag2_SUPPORTS_GPU_RENDER_F32      (1u << 25)
+#define PF_OutFlag2_SUPPORTS_THREADED_RENDERING  (1u << 27)
+#define PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING   (1u << 29)
+/* PF_RenderOutputFlags (PF_PreRenderOutput.flags). */
+#define PF_RenderOutputFlag_RETURNS_EXTRA_PIXELS (1 << 0)
+#define PF_RenderOutputFlag_GPU_RENDER_POSSIBLE  (1 << 1)
 #define PF_VERSION(maj, min, bug, stage, build) \
     (((maj) << 19) | ((min) << 15) | ((bug) << 11) | ((stage) << 9) | (build))
 
@@ -83,8 +106,6 @@ typedef PF_LayerDef PF_EffectWorld;
 typedef struct PF_ParamDef {
     struct { int32_t id; int32_t change_flags; } uu;
     int32_t ui_flags;
-    int16_t ui_width;
-    int16_t ui_height;
     PF_ParamType param_type;
     char name[32];
     int32_t flags;
@@ -106,9 +127,9 @@ typedef struct PF_ParamDef {
             char reserved[2];
         } bd;
         struct {                                       /* POPUP */
-            int32_t value, dephault;
+            int32_t value;
+            int16_t num_choices, dephault;
             const char *namesP;
-            int32_t num_choices;
         } pd;
         struct { PF_Pixel value, dephault; } cd;       /* COLOR */
         struct {                                       /* POINT */
@@ -173,7 +194,7 @@ typedef struct PF_InData {
     PF_Fixed shutter_angle;
     int32_t width;
     int32_t height;
-    PF_Rect extent_hint;
+    PF_LRect extent_hint; /* PF_UnionableRect */
     int32_t output_origin_x;
     int32_t output_origin_y;
     PF_RationalScale downsample_x;
@@ -211,6 +232,98 @@ typedef struct {
     PF_SoundWorld dest_snd;
     PF_OutFlags2 out_flags2;
 } PF_OutData;
+
+/* SmartFX + GPU extras (public SDK guide field order).  The host
+ * (native_host.py) writes what_gpu=PF_GPU_Framework_NONE and
+ * gpu_data=NULL: no GPU device is offered, so a GPU-capable guest
+ * must take its CPU SMART_RENDER path. */
+typedef struct {
+    PF_LRect rect;
+    int32_t field;
+    int32_t channel_mask;
+    PF_Boolean preserve_rgb_of_zero_alpha;
+    char unused[3];
+    int32_t reserved[4];
+} PF_RenderRequest;
+
+typedef struct {
+    PF_LRect result_rect;
+    PF_LRect max_result_rect;
+    PF_RationalScale par;
+    PF_Boolean solid;
+    uint8_t reservedB[3];
+    int32_t ref_width;
+    int32_t ref_height;
+} PF_CheckoutResult;
+
+typedef struct {
+    PF_RenderRequest output_request;
+    int16_t bitdepth;
+    const void *gpu_data;
+    int32_t what_gpu;              /* PF_GPU_Framework */
+    uint32_t device_index;
+} PF_PreRenderInput;
+
+typedef struct {
+    PF_LRect result_rect;
+    PF_LRect max_result_rect;
+    PF_Boolean solid;
+    uint8_t reserved;
+    int16_t flags;                 /* PF_RenderOutputFlags */
+    void *pre_render_data;
+    void *delete_func;
+} PF_PreRenderOutput;
+
+typedef struct {
+    PF_Err (*checkout_layer)(PF_ProgPtr, int32_t, int32_t,
+                             const PF_RenderRequest *, int32_t, int32_t,
+                             uint32_t, PF_CheckoutResult *);
+    PF_Err (*guid_mix_in_ptr)(PF_ProgPtr, const void *, uint32_t);
+} PF_PreRenderCallbacks;
+
+typedef struct {
+    PF_PreRenderInput *input;
+    PF_PreRenderOutput *output;
+    PF_PreRenderCallbacks *cb;
+} PF_PreRenderExtra;
+
+typedef struct {
+    PF_RenderRequest output_request;
+    int16_t bitdepth;
+    void *pre_render_data;
+    const void *gpu_data;
+    int32_t what_gpu;
+    uint32_t device_index;
+} PF_SmartRenderInput;
+
+typedef struct {
+    PF_Err (*checkout_layer_pixels)(PF_ProgPtr, int32_t,
+                                    PF_EffectWorld **);
+    PF_Err (*checkin_layer_pixels)(PF_ProgPtr, int32_t);
+    PF_Err (*checkout_output)(PF_ProgPtr, PF_EffectWorld **);
+} PF_SmartRenderCallbacks;
+
+typedef struct {
+    PF_SmartRenderInput *input;
+    PF_SmartRenderCallbacks *cb;
+} PF_SmartRenderExtra;
+
+typedef struct {
+    int32_t what_gpu;
+    uint32_t device_index;
+} PF_GPUDeviceSetupInput;
+typedef struct { void *gpu_data; } PF_GPUDeviceSetupOutput;
+typedef struct {
+    PF_GPUDeviceSetupInput *input;
+    PF_GPUDeviceSetupOutput *output;
+} PF_GPUDeviceSetupExtra;
+typedef struct {
+    void *gpu_data;
+    int32_t what_gpu;
+    uint32_t device_index;
+} PF_GPUDeviceSetdownInput;
+typedef struct { PF_GPUDeviceSetdownInput input; }
+    PF_GPUDeviceSetdownExtra;
 
 /* SPBasicSuite (PICA): acquire/release suites by name+version. */
 typedef struct {

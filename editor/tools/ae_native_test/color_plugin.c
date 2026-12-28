@@ -65,7 +65,7 @@ PF_Err EffectMain(PF_Cmd cmd, PF_InData* in, PF_OutData* out,
     switch(cmd){
       case PF_Cmd_ABOUT: snprintf(out->return_msg,sizeof(out->return_msg),"ColorPoint 1.0"); return 0;
       case PF_Cmd_GLOBAL_SETUP: out->my_version=PF_VERSION(1,0,0,0,1);
-        out->out_flags=0x3000; out->out_flags2=0x20; return 0;
+        out->out_flags=0x3000; out->out_flags2=PF_OutFlag2_FLOAT_COLOR_AWARE; /* 1<<12 = 0x1000; was 0x20 (1<<5), not FLOAT */ return 0;
       case PF_Cmd_PARAMS_SETUP: return ParamsSetup(in,out);
       case PF_Cmd_FRAME_SETUP: out->width=in->width; out->height=in->height; return 0;
       case PF_Cmd_RENDER: return Render(params,output);

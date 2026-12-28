@@ -109,15 +109,15 @@ class TestNativePE(unittest.TestCase):
 
     def test_abi_offsets_match_c_header(self):
         # Values measured from ae_minimal.h with gcc offsetof.
-        self.assertEqual(pf_abi.IN_DATA[1], 400)
+        self.assertEqual(pf_abi.IN_DATA[1], 408)
         self.assertEqual(pf_abi.OUT_DATA[1], 408)
         self.assertEqual(pf_abi.LAYER_DEF[1], 120)
-        self.assertEqual(pf_abi.PARAM_DEF_SIZE, 184)
+        self.assertEqual(pf_abi.PARAM_DEF_SIZE, 176)
         self.assertEqual(pf_abi.IN_DATA[0]["utils"], 176)
-        self.assertEqual(pf_abi.IN_DATA[0]["pica_basicP"], 376)
+        self.assertEqual(pf_abi.IN_DATA[0]["pica_basicP"], 384)
         self.assertEqual(pf_abi.OUT_DATA[0]["return_msg"], 100)
         self.assertEqual(pf_abi.LAYER_DEF[0]["data"], 24)
-        self.assertEqual(pf_abi.PARAM_U_OFFSET, 64)
+        self.assertEqual(pf_abi.PARAM_U_OFFSET, 56)
 
 
 class TestExceptionPE(unittest.TestCase):
@@ -193,6 +193,30 @@ class TestExceptionPE(unittest.TestCase):
         # entry suppressed: runtime runs .CRT initializers itself
         rt, report = self._load(run_entry=True, crt_startup="runtime")
         self.assertGreaterEqual(report["static_initializers_run"], 1)
+
+
+class TestWideCharToMultiByte(unittest.TestCase):
+    def test_explicit_length_includes_embedded_nuls(self):
+        # Regression: explicit src_len must convert all code units,
+        # embedded NULs included (Flinch CRT environment conversion
+        # measured n=12 returning 10 before the fix).
+        import struct as _struct
+        rt = PERuntime()
+        wide = "A\0B\0\0C".encode("utf-16-le")
+        src = rt.alloc(len(wide), 16)
+        rt.mem.write(src, wide)
+        dst = rt.alloc(64, 16)
+        cpu = rt.cpu
+        cpu.reg["rcx"] = 0          # CP_ACP
+        cpu.reg["rdx"] = 0          # flags
+        cpu.reg["r8"] = src
+        cpu.reg["r9"] = 6           # explicit length incl. NULs
+        rsp = cpu.reg["rsp"]
+        rt.mem.write(rsp + 0x28, _struct.pack("<Q", dst))
+        rt.mem.write(rsp + 0x30, _struct.pack("<Q", 64))
+        rt._wc2mb(cpu)
+        self.assertEqual(cpu.reg["rax"], 6)
+        self.assertEqual(rt.mem.read(dst, 6), b"A\0B\0\0C")
 
 
 if __name__ == "__main__":

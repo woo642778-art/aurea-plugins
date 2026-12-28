@@ -13,6 +13,7 @@ from arm64_min import ARM64CPU, UnsupportedInstruction
 from macho_loader import (CPU_TYPE_ARM64, CPU_TYPE_X86_64, MachOError,
                           parse_macho)
 
+MASK64 = 0xFFFFFFFFFFFFFFFF
 TEXT_BASE = 0x100000000
 DATA_BASE = TEXT_BASE + 0x4000
 LINKEDIT_BASE = TEXT_BASE + 0x8000
@@ -669,7 +670,7 @@ class ARM64InterpreterTest(unittest.TestCase):
     def test_unsupported_instructions_report(self):
         for word, why in ((0xD4000001, "svc"),
                           (0xD53B0000, "mrs x0, unknown sysreg"),
-                          (0x85024020, "sve gather")):
+                          (0x4522E420, "sve2 aesd crypto")):
             cpu = ARM64CPU()
             cpu.mem.load(0x10000, struct.pack("<I", word))
             cpu.pc = 0x10000
@@ -1535,13 +1536,148 @@ class SVESMETest(unittest.TestCase):
         self.assertEqual(rows[0], [20, 20, 20, 20])
         self.assertEqual(rows[3], [116, 116, 116, 116])
 
-    def test_unsupported_sve_gather_reports(self):
-        cpu = ARM64CPU()
-        # ld1w {z0.s}, p0/z, [x1, z2.s, uxtw] -- gather, not in subset
-        cpu.mem.load(0x10000, struct.pack("<I", 0x85024020))
-        cpu.pc = 0x10000
-        with self.assertRaises(UnsupportedInstruction):
-            cpu.step()
+    def test_sve_gather_scatter(self):
+        # ld1w {z0.s}, p0/z, [x0, z1.s, uxtw #2]
+        def setup(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.set_x(0, 0x30000)
+            cpu.z[1] = sum(i << (32 * i) for i in range(4))
+            for i in range(8):
+                cpu.mem.write_int(0x30000 + 4 * i, 100 + i, 4)
+        cpu = run_sve_words([0x85214000, RET_WORD], setup)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [100, 101, 102, 103])
+        # predicate zeroing: only lane 1 active
+        def setup2(cpu):
+            setup(cpu)
+            cpu.p[0] = 0x0010
+        cpu = run_sve_words([0x85214000, RET_WORD], setup2)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [0, 101, 0, 0])
+        # ld1b {z0.d}, p0/z, [x0, z1.d] with sign-extending ld1sb
+        def setup3(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.set_x(0, 0x30000)
+            cpu.z[1] = 0 | (1 << 64)
+            cpu.mem.write(0x30000, bytes([0x80, 0x7F]))
+        cpu = run_sve_words([0xC441C000, RET_WORD], setup3)
+        self.assertEqual([cpu.z[0] & MASK64, cpu.z[0] >> 64],
+                         [0x80, 0x7F])
+        cpu = run_sve_words([0xC4418000, RET_WORD], setup3)
+        self.assertEqual([cpu.z[0] & MASK64, cpu.z[0] >> 64],
+                         [MASK64 - 0x7F, 0x7F])
+        # sxtw negative index: ld1b {z0.s}, p0/z, [x0, z1.s, sxtw]
+        def setup4(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.set_x(0, 0x30010)
+            cpu.z[1] = sum(((i - 2) & 0xFFFFFFFF) << (32 * i)
+                           for i in range(4))
+            cpu.mem.write(0x3000E, bytes([10, 11, 12, 13, 14]))
+        cpu = run_sve_words([0x84414000, RET_WORD], setup4)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [10, 11, 12, 13])
+        # vector+imm: ld1w {z0.s}, p0/z, [z1.s, #8]
+        def setup5(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.z[1] = sum((0x30000 + 4 * i) << (32 * i)
+                           for i in range(4))
+            for i in range(8):
+                cpu.mem.write_int(0x30000 + 4 * i, 200 + i, 4)
+        cpu = run_sve_words([0x8522C020, RET_WORD], setup5)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [202, 203, 204, 205])
+        # scatter: st1w {z0.s}, p0, [x0, z1.s, uxtw #2] reversed
+        def setup6(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.set_x(0, 0x30000)
+            cpu.z[0] = sum((10 + i) << (32 * i) for i in range(4))
+            cpu.z[1] = sum((3 - i) << (32 * i) for i in range(4))
+        cpu = run_sve_words([0xE5618000, RET_WORD], setup6)
+        self.assertEqual([cpu.mem.read_int(0x30000 + 4 * i, 4)
+                          for i in range(4)], [13, 12, 11, 10])
+        # scatter vector+imm: st1b {z0.d}, p0, [z1.d, #5]
+        def setup7(cpu):
+            cpu.p[0] = 0xFFFF
+            cpu.z[0] = 0xAA | (0xBB << 64)
+            cpu.z[1] = 0x30000 | (0x30010 << 64)
+        cpu = run_sve_words([0xE445A020, RET_WORD], setup7)
+        self.assertEqual(cpu.mem.read_int(0x30005, 1), 0xAA)
+        self.assertEqual(cpu.mem.read_int(0x30015, 1), 0xBB)
+        # ldff1b {z0.d}, p0/z, [x0, z1.d] executes as ld1b
+        cpu = run_sve_words([0xC441E000, RET_WORD], setup3)
+        self.assertEqual([cpu.z[0] & MASK64, cpu.z[0] >> 64],
+                         [0x80, 0x7F])
+
+    def test_sme2_multi_vector(self):
+        # whilelt pn8.s, x0, x1, vlx4 (count 6) ;
+        # ld1w {z0.s-z3.s}, pn8/z, [x2]
+        def setup(cpu):
+            cpu.set_x(0, 0)
+            cpu.set_x(1, 6)
+            cpu.set_x(2, 0x30000)
+            for i in range(16):
+                cpu.mem.write_int(0x30000 + 4 * i, i, 4)
+        cpu = run_sve_words([0x25A16410, 0xA040C040, RET_WORD], setup)
+        self.assertEqual([(cpu.z[0] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [0, 1, 2, 3])
+        self.assertEqual([(cpu.z[1] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [4, 5, 0, 0])
+        self.assertEqual(cpu.z[2], 0)
+        # ptrue pn8.s ; st1w {z0.s-z3.s}, pn8, [x0]
+        def setup2(cpu):
+            cpu.set_x(0, 0x30000)
+            for v in range(4):
+                cpu.z[v] = sum((v * 4 + i) << (32 * i)
+                               for i in range(4))
+        cpu = run_sve_words([0x25A07810, 0xA060C000, RET_WORD], setup2)
+        self.assertEqual([cpu.mem.read_int(0x30000 + 4 * i, 4)
+                          for i in range(16)], list(range(16)))
+        # multi-vector add {z0.s-z3.s}, {z0.s-z3.s}, z4.s
+        def setup3(cpu):
+            for v in range(4):
+                cpu.z[v] = sum((v * 10 + i) << (32 * i)
+                               for i in range(4))
+            cpu.z[4] = sum(100 << (32 * i) for i in range(4))
+        cpu = run_sve_words([0xC1A4AB00, RET_WORD], setup3)
+        self.assertEqual([(cpu.z[3] >> (32 * i)) & 0xFFFFFFFF
+                          for i in range(4)], [130, 131, 132, 133])
+        # multi-vector fmul {z0.s-z3.s}, {z4.s-z7.s}, z8.s
+        def setup4(cpu):
+            for v in range(4, 8):
+                cpu.z[v] = sum(struct.unpack(
+                    "<I", struct.pack("<f", float(v)))[0] << (32 * i)
+                    for i in range(4))
+            cpu.z[8] = sum(struct.unpack(
+                "<I", struct.pack("<f", 0.5))[0] << (32 * i)
+                for i in range(4))
+        cpu = run_sve_words([0xC1B1E880, RET_WORD], setup4)
+        self.assertEqual([struct.unpack(
+            "<f", struct.pack("<I", (cpu.z[0] >> (32 * i))
+                              & 0xFFFFFFFF))[0] for i in range(4)],
+            [2.0] * 4)
+        self.assertEqual([struct.unpack(
+            "<f", struct.pack("<I", (cpu.z[3] >> (32 * i))
+                              & 0xFFFFFFFF))[0] for i in range(4)],
+            [3.5] * 4)
+        # ldr zt0, [x0] ; str zt0, [x1]
+        def setup5(cpu):
+            cpu.set_x(0, 0x30000)
+            cpu.set_x(1, 0x30100)
+            cpu.mem.write(0x30000, bytes(range(64)))
+        cpu = run_sve_words([0xE11F8000, 0xE13F8020, RET_WORD], setup5)
+        self.assertEqual(cpu.mem.read(0x30100, 64), bytes(range(64)))
+        self.assertEqual(bytes(cpu.zt), bytes(range(64)))
+
+    def test_unsupported_sve2_sme2_reports(self):
+        # SVE2 crypto and SME2 LUTI stay outside the subset and
+        # must be reported, not silently mis-executed
+        for word in (0x4522E420,          # aesd z0.b, z0.b, z1.b
+                     0xC08A4100):         # luti4 {z0.b,z1.b}, zt0, z8[0]
+            cpu = ARM64CPU()
+            cpu.mem.load(0x10000, struct.pack("<I", word))
+            cpu.pc = 0x10000
+            with self.assertRaises(UnsupportedInstruction):
+                cpu.step()
 
 
 def build_synthetic_dylib(source, filename, extra_flags=(),

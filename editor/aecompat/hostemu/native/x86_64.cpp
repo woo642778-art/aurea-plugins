@@ -245,7 +245,8 @@ void X86::set_flags_word(uint64_t v) {
     sf = v & 0x80; df = v & 0x400; of = v & 0x800;
 }
 X86::Rm X86::decode_modrm(int r_bit, int x_bit, int b_bit,
-                          uint64_t seg_base, bool addr32) {
+                          uint64_t seg_base, bool addr32, int imm_len,
+                          int imm_len_low_digit) {
     int modrm = fetch1();
     int mod = modrm >> 6, r = ((modrm >> 3) & 7) | (r_bit << 3), rm = modrm & 7;
     if (mod == 3) return {r, true, (uint64_t)(rm | (b_bit << 3))};
@@ -262,7 +263,9 @@ X86::Rm X86::decode_modrm(int r_bit, int x_bit, int b_bit,
         }
     } else if (mod == 0 && rm == 5) {
         int64_t disp = (int64_t)fetch_int(4, true);  // fetch before reading rip (eval order!)
-        addr = rip + disp;
+        int extra = imm_len_low_digit >= 0 && (r & 7) <= 1
+                        ? imm_len_low_digit : imm_len;
+        addr = rip + extra + disp;
     } else {
         addr = reg[rm | (b_bit << 3)];
         if (mod == 1) addr += fetch_int(1, true);
@@ -520,7 +523,22 @@ void X86::step() {
     int r_bit = (rex >> 2) & 1, x_bit = (rex >> 1) & 1, b_bit = rex & 1;
     int opsize = (rex & 8) ? 8 : (op66 ? 2 : 4);
     int bits = opsize * 8;
-    auto decode = [&]() { return decode_modrm(r_bit, x_bit, b_bit, seg_base, addr32); };
+    auto decode = [&]() {
+        // Immediate length after ModRM (RIP-relative base is the end
+        // of the instruction; mirrors x86_min.step's decode()).
+        int imm_len = 0, imm_len_low = -1;
+        if (op == 0x80 || op == 0x82 || op == 0x83 || op == 0xC0 ||
+            op == 0xC1 || op == 0xC6 || op == 0x6B)
+            imm_len = 1;
+        else if (op == 0x81 || op == 0xC7 || op == 0x69)
+            imm_len = opsize == 2 ? 2 : 4;
+        else if (op == 0xF6)
+            imm_len_low = 1;
+        else if (op == 0xF7)
+            imm_len_low = opsize == 2 ? 2 : 4;
+        return decode_modrm(r_bit, x_bit, b_bit, seg_base, addr32,
+                            imm_len, imm_len_low);
+    };
 
     if ((op == 0xC4 || op == 0xC5) && !rex_present && !op66 && !rep) {
         exec_vex(op, start, seg_base, addr32);
@@ -797,7 +815,15 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
                   uint64_t seg_base, bool addr32, uint64_t start) {
     int r_bit = (rex >> 2) & 1, x_bit = (rex >> 1) & 1, b_bit = rex & 1;
     int opsize = (rex & 8) ? 8 : (op66 ? 2 : 4);
-    auto decode = [&]() { return decode_modrm(r_bit, x_bit, b_bit, seg_base, addr32); };
+    auto decode = [&]() {
+        int imm_len = (op2 == 0x70 || op2 == 0x71 || op2 == 0x72 ||
+                       op2 == 0x73 || op2 == 0xA4 || op2 == 0xAC ||
+                       op2 == 0xBA || op2 == 0xC2 || op2 == 0xC4 ||
+                       op2 == 0xC5 || op2 == 0xC6)
+                          ? 1 : 0;
+        return decode_modrm(r_bit, x_bit, b_bit, seg_base, addr32,
+                            imm_len);
+    };
     if (op2 == 0x38 || op2 == 0x3A) {
         int op3 = fetch1();
         if (op2 == 0x38 && (op3 == 0xF0 || op3 == 0xF1)) {
@@ -1143,7 +1169,13 @@ bool X86::exec_sse(int op, const VecCtx& c) {
         return true;
     }
     int r_bit = (c.rex >> 2) & 1, x_bit = (c.rex >> 1) & 1, b_bit = c.rex & 1;
-    Rm rm = decode_modrm(r_bit, x_bit, b_bit, c.seg_base, c.addr32);
+    int imm_len = (op == 0x70 || op == 0x71 || op == 0x72 ||
+                   op == 0x73 || op == 0xC2 || op == 0xC4 ||
+                   op == 0xC5 || op == 0xC6 ||
+                   (!vex && (op == 0xA4 || op == 0xAC || op == 0xBA)))
+                      ? 1 : 0;
+    Rm rm = decode_modrm(r_bit, x_bit, b_bit, c.seg_base, c.addr32,
+                         imm_len);
     int dst = rm.reg;
     int src1 = vex ? c.vvvv : dst;
     auto A = [&]() { return vec_src(Rm{0, true, (uint64_t)src1}, width); };
@@ -1463,14 +1495,26 @@ bool X86::exec_sse(int op, const VecCtx& c) {
         }
         return true;
     }
-    if (op == 0xE6) {  // cvtpd2dq(66)/cvttpd2dq(F2)/cvtpd2pi?/movq2dq(F3)
+    if (op == 0xE6) {  // cvtdq2pd(F3)/cvttpd2dq(66)/cvtpd2dq(F2)
         Vec256 src = B(), out;
+        if (prefix == 0xF3) {
+            int n = width / 8;
+            for (int i = 0; i < n; ++i) {
+                int32_t v = (int32_t)lane(src, i, 4);
+                double y = (double)v;
+                uint64_t bits;
+                std::memcpy(&bits, &y, 8);
+                set_lane(out, i, 8, bits);
+            }
+            setD(out);
+            return true;
+        }
         if (prefix == 0x66 || prefix == 0xF2) {
             int n = width / 8;
             for (int i = 0; i < n; ++i) {
                 double y = ld(src, i);
                 int32_t v = std::isnan(y) ? INT32_MIN
-                    : (int32_t)(prefix == 0xF2 ? std::trunc(y) : std::nearbyint(y));
+                    : (int32_t)(prefix == 0x66 ? std::trunc(y) : std::nearbyint(y));
                 set_lane(out, i, 4, (uint32_t)v);
             }
             setD(out);
@@ -1841,9 +1885,16 @@ bool X86::exec_sse_0f38(int op, const VecCtx& c) {
             return false;
         case 0x13:  // vcvtph2ps (F3? pp=0) -- not in Python subset
             return false;
-        case 0x14: case 0x15: {  // blendvps/blendvpd (mask xmm0 / VEX: implicit? legacy xmm0)
+        case 0x10: case 0x14: case 0x15: {
+            // pblendvb/blendvps/blendvpd: implicit mask in xmm0
+            // (measured: real Flinch all-operators path executes
+            // 66 0F38 10; Python x86_min handles all three).
             Vec256 maskv = ymm[0];
-            if (op == 0x14) {
+            if (op == 0x10) {
+                for (int i = 0; i < width; ++i)
+                    set_lane(r, i, 1, lane(maskv, i, 1) & 0x80
+                                          ? lane(b, i, 1) : lane(a, i, 1));
+            } else if (op == 0x14) {
                 for (int i = 0; i < width / 4; ++i)
                     set_lane(r, i, 4, lane(maskv, i, 4) & 0x80000000ull
                                           ? lane(b, i, 4) : lane(a, i, 4));
@@ -1938,7 +1989,7 @@ bool X86::exec_sse_0f3a(int op, const VecCtx& c) {
     bool vex = c.vex, L = c.L;
     int width = L ? 32 : 16;
     int r_bit = (c.rex >> 2) & 1, x_bit = (c.rex >> 1) & 1, b_bit = c.rex & 1;
-    Rm rm = decode_modrm(r_bit, x_bit, b_bit, c.seg_base, c.addr32);
+    Rm rm = decode_modrm(r_bit, x_bit, b_bit, c.seg_base, c.addr32, 1);
     int dst = rm.reg, src1 = vex ? c.vvvv : dst;
     auto A = [&]() { return vec_src(Rm{0, true, (uint64_t)src1}, width); };
     auto B = [&](int bytes = -1) { return vec_src(rm, bytes < 0 ? width : bytes); };
@@ -2382,7 +2433,7 @@ bool X86::vex_0f3a(int op, const VecCtx& c) {
     bool L = c.L;
     auto decode = [&]() {
         return decode_modrm((c.rex >> 2) & 1, (c.rex >> 1) & 1, c.rex & 1,
-                            c.seg_base, c.addr32);
+                            c.seg_base, c.addr32, 1);
     };
     switch (op) {
         case 0x18: {  // vinsertf128 / vinserti128
@@ -3154,8 +3205,9 @@ bool X86::exec_kop(int op, const VecCtx& c) {
     int prefix = c.prefix;
     bool w = (c.rex >> 3) & 1;
     auto decode = [&]() {
+        int imm_len = (c.map == 3 && op >= 0x30 && op <= 0x33) ? 1 : 0;
         return decode_modrm((c.rex >> 2) & 1, (c.rex >> 1) & 1, c.rex & 1,
-                            c.seg_base, c.addr32);
+                            c.seg_base, c.addr32, imm_len);
     };
     if (c.map == 3 && op >= 0x30 && op <= 0x33 && prefix == 0x66) {
         // kshiftr (30/31) / kshiftl (32/33) imm8

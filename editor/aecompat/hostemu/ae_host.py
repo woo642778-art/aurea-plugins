@@ -56,9 +56,22 @@ class PF_Cmd(IntEnum):
     SMART_PRE_RENDER = 23
     SMART_RENDER = 24
     GET_FLATTENED_SEQUENCE_DATA = 25
-    GPU_DEVICE_SETUP = 26
-    GPU_DEVICE_SETDOWN = 27
-    GPU_RENDER = 28
+    # GPU selectors (AE 16.0+), values verified 2026-12-29 against the
+    # public after-effects-sys bindings: 31/32/33, not 26/27/28.
+    SMART_RENDER_GPU = 31
+    GPU_DEVICE_SETUP = 32
+    GPU_DEVICE_SETDOWN = 33
+
+
+class PF_GPU_Framework(IntEnum):
+    """Framework offered to the guest; this host always offers NONE,
+    so a GPU-capable guest takes its CPU path (see AEHost docstring
+    on gpu_fallback_report)."""
+    NONE = 0
+    OPENCL = 1
+    METAL = 2
+    CUDA = 3
+    DIRECTX = 4
 
 
 class PF_OutFlag(IntFlag):
@@ -83,15 +96,19 @@ class PF_OutFlag(IntFlag):
 
 
 class PF_OutFlag2(IntFlag):
+    # Bit values verified 2026-12-29 against the public
+    # after-effects-sys bindings (docs.rs bindgen output); earlier
+    # revisions modelled SUPPORTS_SMART_RENDER/FLOAT_COLOR_AWARE/
+    # SUPPORTS_THREADED_RENDERING at 1<<4/1<<5/1<<6, which do not
+    # match real guests (measured Flinch flags2=0xa001408 has bits
+    # 10/12/25/27 = SMART_RENDER/FLOAT/GPU_RENDER_F32/THREADED).
     NONE = 0
-    SUPPORTS_QUERY_DYNAMIC_FLAGS = 1 << 0
-    I_AM_THREADSAFE = 1 << 1
-    REVEALS_ZERO_ALPHA = 1 << 2
-    PRESERVES_FULLY_OPAQUE_PIXELS = 1 << 3
-    SUPPORTS_SMART_RENDER = 1 << 4
-    FLOAT_COLOR_AWARE = 1 << 5
-    SUPPORTS_THREADED_RENDERING = 1 << 6
-    MUTABLE_RENDER_SEQUENCE_DATA_SLOWER = 1 << 7
+    SUPPORTS_QUERY_DYNAMIC_FLAGS = 1
+    SUPPORTS_SMART_RENDER = 1 << 10
+    FLOAT_COLOR_AWARE = 1 << 12
+    SUPPORTS_GPU_RENDER_F32 = 1 << 25
+    SUPPORTS_THREADED_RENDERING = 1 << 27
+    SUPPORTS_DIRECTX_RENDERING = 1 << 29
 
 
 class PF_ParamType(IntEnum):
@@ -417,6 +434,14 @@ class PF_InData:
     # SmartFX-ish extras (modelled, not ABI)
     pre_render_data: Any = None
     output_request: Any = None
+    # GPU (AE 16.0+): what_gpu/gpu_data/device_index as in
+    # PF_PreRenderInput/PF_SmartRenderInput.  This host has no GPU
+    # device to offer, so these stay NONE/None/0 and the guest is
+    # driven on its CPU path -- the documented fallback when a
+    # device is rejected / no GPU_RENDER_POSSIBLE handshake happens.
+    what_gpu: PF_GPU_Framework = PF_GPU_Framework.NONE
+    gpu_data: Any = None
+    device_index: int = 0
 
 
 @dataclass
@@ -496,8 +521,44 @@ class AEHost:
         self._collecting_params = False
         self.call_log: list[PF_Cmd] = []
 
+    # -- GPU fallback contract ------------------------------------------
+    GPU_CMDS = (PF_Cmd.GPU_DEVICE_SETUP, PF_Cmd.GPU_DEVICE_SETDOWN,
+                PF_Cmd.SMART_RENDER_GPU)
+
+    def gpu_fallback_report(self):
+        """Explicit CPU-fallback contract for GPU-capable guests.
+
+        Per the public SDK guide, GPU rendering needs a three-stage
+        handshake: SUPPORTS_GPU_RENDER_F32 in GLOBAL_SETUP/PiPL, the
+        guest accepting a framework in GPU_DEVICE_SETUP, and
+        GPU_RENDER_POSSIBLE in every SMART_PRE_RENDER.  This host
+        offers no device (what_gpu=NONE), never sends the GPU
+        selectors, and drives SMART_RENDER/RENDER on CPU instead --
+        the same outcome as AE when the guest rejects the device.
+        Actual kernel execution would require handing the guest a
+        real CUDA/OpenCL/Metal/DirectX device+context+queue and
+        GPU-resident worlds (PF_GPUDeviceSuite); the guest binary
+        runs in an interpreter with no such device, so it is not
+        faked here."""
+        flags2 = int(self.out_data.out_flags2)
+        return {
+            "declared_gpu_render_f32": bool(
+                flags2 & PF_OutFlag2.SUPPORTS_GPU_RENDER_F32),
+            "declared_directx": bool(
+                flags2 & PF_OutFlag2.SUPPORTS_DIRECTX_RENDERING),
+            "offered_framework": self.in_data.what_gpu.name,
+            "gpu_selectors_sent": [c.name for c in self.call_log
+                                   if c in self.GPU_CMDS],
+            "render_path": "cpu",
+        }
+
     # -- low level -----------------------------------------------------
     def send(self, cmd, output=None, extra=None):
+        if cmd in self.GPU_CMDS:
+            raise HostStateError(
+                f"{cmd.name}: this host offers no GPU device "
+                "(what_gpu=NONE); GPU selectors are never sent and "
+                "the guest renders on CPU")
         allowed = _TRANSITIONS[self.state]
         if cmd not in allowed:
             raise HostStateError(

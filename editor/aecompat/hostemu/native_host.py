@@ -43,10 +43,21 @@ class NativeAEHost:
         self.mem = runtime.mem
         self.effect_main = effect_main_addr
         self.width, self.height = width, height
+        self.current_time = 0
+        self.smart_checkouts = {}
         self.params = [GuestParam("Input", 0, 0)]     # params[0] layer
         self.collecting = False
         self.call_log = []
         self.missing_suites = []
+        # GPU fallback contract state (see gpu_fallback_report): this
+        # host offers no GPU device, ever.  Declared capability is
+        # recorded from GLOBAL_SETUP flags2; per-frame
+        # GPU_RENDER_POSSIBLE claims and GPU-suite requests are
+        # recorded, not honoured with a fake device.
+        self.gpu_declared_f32 = False
+        self.gpu_declared_directx = False
+        self.gpu_render_possible_claims = 0
+        self.gpu_suite_requests = []
         self.suite_calls = []
         self.utils_calls = []
         self.handles = {}          # handle addr -> [data addr, size]
@@ -192,6 +203,13 @@ class NativeAEHost:
                     break
         if table is None:
             self.missing_suites.append((name, version))
+            if name == pf_abi.PF_GPU_DEVICE_SUITE[0]:
+                # GPU suite is deliberately not served: handing the
+                # guest CPU pointers as if they were CUDA/OpenCL/
+                # Metal device memory would be a fake.  The guest
+                # must fall back to CPU (documented behaviour when
+                # no GPU device is accepted).
+                self.gpu_suite_requests.append((name, version))
             _w(self.mem, out_pp, "<Q", 0)
             cpu.set_return(1)          # kSPBadParameterError-ish
             return
@@ -236,11 +254,14 @@ class NativeAEHost:
         reg([("AEGP Utility Suite", 1), ("AEGP Utility Suite", 5)],
             [self._aegp_report_info] +
             [self._stub(f"AEGPUtility[{i}]") for i in range(1, 8)])
-        # PF World Suite: new_world/dispose/copy/fill/...
-        reg([("PF World Suite", 1), ("PF World Suite", 2)], [
+        # PF World Suite v1: new_world/dispose_world only
+        reg([("PF World Suite", 1)], [
             self._suite_new_world, self._suite_dispose_world,
-            self._suite_copy_world, self._suite_fill_world,
-            self._stub("World[4]"), self._stub("World[5]"),
+        ])
+        # PF World Suite v2: PF_NewWorld/PF_DisposeWorld/PF_GetPixelFormat
+        reg([("PF World Suite", 2)], [
+            self._suite_new_world2, self._suite_dispose_world,
+            self._suite_get_pixel_format,
         ])
         # PF Pixel Data Suite: get_pixel_data8/16/float
         reg([("PF Pixel Data Suite", 1), ("PF Pixel Data Suite", 2)],
@@ -312,6 +333,28 @@ class NativeAEHost:
         data = self.rt.alloc(max(rowbytes * height, 1), 16)
         pf_abi.write_layer_def(self.mem, world_p, data, width, height,
                                rowbytes, world_flags=3)
+        cpu.set_return(0)
+
+    def _suite_new_world2(self, cpu):
+        # PF_NewWorld(effect_ref, width, height, clear, pixel_format,
+        #             worldP)
+        width, height = _signed(cpu.arg(1)), _signed(cpu.arg(2))
+        fmt, world_p = cpu.arg(4) & 0xFFFFFFFF, cpu.arg(5)
+        px = {0x62677261: 4, 0x36316561: 8, 0x32336561: 16}.get(fmt, 16)
+        rowbytes = width * px
+        data = self.rt.alloc(max(rowbytes * height, 1), 16)
+        pf_abi.write_layer_def(self.mem, world_p, data, width, height,
+                               rowbytes,
+                               world_flags=(1 if px > 4 else 0) | 2)
+        cpu.set_return(0)
+
+    def _suite_get_pixel_format(self, cpu):
+        # PF_GetPixelFormat(worldP, pixel_formatP)
+        w = self._world_fields(cpu.arg(0))
+        px = w["rowbytes"] // max(w["width"], 1)
+        fmt = {4: 0x62677261, 8: 0x36316561}.get(px, 0x32336561)
+        if cpu.arg(1):
+            _w(self.mem, cpu.arg(1), "<I", fmt)
         cpu.set_return(0)
 
     def _suite_dispose_world(self, cpu):
@@ -477,6 +520,7 @@ class NativeAEHost:
         _w(mem, base + o["version"] + 2, "<h", 28)
         _w(mem, base + o["appl_id"], "<I", 0x46585443)   # 'FXTC'
         _w(mem, base + o["num_params"], "<i", len(self.params))
+        _w(mem, base + o["current_time"], "<i", self.current_time)
         _w(mem, base + o["time_step"], "<i", 1)
         _w(mem, base + o["total_time"], "<i", 300)
         _w(mem, base + o["local_time_step"], "<i", 1)
@@ -484,8 +528,8 @@ class NativeAEHost:
         _w(mem, base + o["width"], "<i", self.width)
         _w(mem, base + o["height"], "<i", self.height)
         ext = base + o["extent_hint"]
-        for i, v in enumerate((0, 0, self.height, self.width)):
-            _w(mem, ext + 2 * i, "<h", v)
+        for i, v in enumerate((0, 0, self.width, self.height)):
+            _w(mem, ext + 4 * i, "<i", v)
         for name in ("downsample_x", "downsample_y", "pixel_aspect_ratio"):
             _w(mem, base + o[name], "<i", 1)
             _w(mem, base + o[name] + 4, "<i", 1)
@@ -525,8 +569,53 @@ class NativeAEHost:
                 pf_abi.write_param_def(self.mem, p.addr, p)
             _w(self.mem, self.params_addr + 8 * i, "<Q", p.addr)
 
+    GPU_CMDS = ("GPU_DEVICE_SETUP", "GPU_DEVICE_SETDOWN",
+                "SMART_RENDER_GPU")
+
+    def gpu_fallback_report(self):
+        """Explicit CPU-fallback contract for GPU-capable guests.
+
+        Public SDK guide handshake for GPU rendering: (1)
+        PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 in GLOBAL_SETUP/PiPL,
+        (2) guest accepts a framework in PF_Cmd_GPU_DEVICE_SETUP by
+        setting that flag again, (3) PF_RenderOutputFlag_
+        GPU_RENDER_POSSIBLE in every SMART_PRE_RENDER; then frames
+        arrive as PF_Cmd_SMART_RENDER_GPU with GPU-resident worlds
+        (PF_EffectWorld.data == NULL, buffers via PF_GPUDeviceSuite
+        GetGPUWorldData, kernels dispatched on the host's CUDA/
+        OpenCL/Metal/DirectX device+context+queue).
+
+        This host has no such device to offer the interpreted guest:
+        what_gpu is always PF_GPU_Framework_NONE, gpu_data NULL, the
+        GPU selectors are never sent, and the GPU device suite is
+        not served (recorded in missing_suites).  That is exactly
+        the documented opt-out outcome -- "if the effect rejects
+        the GPU device it will get called for CPU render" -- so a
+        conforming guest renders through SMART_RENDER/RENDER.
+        Executing real kernels would require a device the guest
+        binary itself can dispatch to (its statically linked CUDA
+        code, runtime-compiled Metal/OpenCL shaders, ...); none
+        exists inside the interpreter, and pretending otherwise
+        would corrupt output, so it is not faked."""
+        return {
+            "declared_gpu_render_f32": self.gpu_declared_f32,
+            "declared_directx": self.gpu_declared_directx,
+            "offered_framework": "NONE",
+            "gpu_selectors_sent": [c for c in self.call_log
+                                   if c in self.GPU_CMDS],
+            "gpu_render_possible_claims":
+                self.gpu_render_possible_claims,
+            "gpu_suite_requests": list(self.gpu_suite_requests),
+            "render_path": "cpu",
+        }
+
     def send(self, cmd_name, output_addr=0, extra=0, input_layer=None,
              max_steps=50_000_000):
+        if cmd_name in self.GPU_CMDS:
+            raise RuntimeError(
+                f"{cmd_name}: this host offers no GPU device "
+                "(what_gpu=NONE); GPU selectors are never sent and "
+                "the guest renders on CPU")
         cmd = PF_CMD[cmd_name]
         if cmd_name == "PARAMS_SETUP":
             self.params = self.params[:1]
@@ -544,6 +633,14 @@ class NativeAEHost:
             self.collecting = False
         self.call_log.append(cmd_name)
         self._read_out_data()
+        if cmd_name in ("GLOBAL_SETUP", "QUERY_DYNAMIC_FLAGS"):
+            self.global_out_flags2 = self.out["out_flags2"]
+            self.gpu_declared_f32 = bool(
+                self.out["out_flags2"]
+                & pf_abi.PF_OUT_FLAG2["SUPPORTS_GPU_RENDER_F32"])
+            self.gpu_declared_directx = bool(
+                self.out["out_flags2"]
+                & pf_abi.PF_OUT_FLAG2["SUPPORTS_DIRECTX_RENDERING"])
         if err & 0xFFFFFFFF:
             raise RuntimeError(
                 f"guest EffectMain returned PF_Err {err & 0xFFFFFFFF} "
@@ -561,7 +658,15 @@ class NativeAEHost:
         return self.send("ABOUT")["return_msg"]
 
     def global_setup(self):
-        return self.send("GLOBAL_SETUP")
+        out = self.send("GLOBAL_SETUP")
+        self.global_out_flags2 = out["out_flags2"]
+        self.gpu_declared_f32 = bool(
+            out["out_flags2"]
+            & pf_abi.PF_OUT_FLAG2["SUPPORTS_GPU_RENDER_F32"])
+        self.gpu_declared_directx = bool(
+            out["out_flags2"]
+            & pf_abi.PF_OUT_FLAG2["SUPPORTS_DIRECTX_RENDERING"])
+        return out
 
     def params_setup(self):
         self.send("PARAMS_SETUP")
@@ -576,7 +681,12 @@ class NativeAEHost:
 
     def render(self, pixels, width, height, float_pixels=True):
         """pixels: list of (a,r,g,b) floats, or bytes for 8bpc ARGB.
-        Returns output in the same form."""
+        Returns output in the same form.  SmartFX effects
+        (PF_OutFlag2_SUPPORTS_SMART_RENDER, 1<<10) go through
+        smart_render instead of the legacy sequence."""
+        if getattr(self, "global_out_flags2", 0) & pf_abi.PF_OUT_FLAG2[
+                "SUPPORTS_SMART_RENDER"]:
+            return self.smart_render(pixels, width, height, float_pixels)
         self.width, self.height = width, height
         px_size = 16 if float_pixels else 4
         rowbytes = width * px_size
@@ -613,6 +723,155 @@ class NativeAEHost:
         if float_pixels:
             return [struct.unpack_from("<ffff", raw, i * 16)
                     for i in range(out_w * out_h)]
+        return raw
+
+    def smart_render(self, pixels, width, height, float_pixels=True):
+        """PF_Cmd_SMART_PRE_RENDER + SMART_RENDER (SmartFX).
+
+        Layouts from the public SDK guide: PF_RenderRequest{rect,
+        field, channel_mask, preserve_rgb_of_zero_alpha, unused[3],
+        reserved[4]}; PF_PreRenderInput{output_request, bitdepth};
+        PF_PreRenderOutput{result_rect, max_result_rect, solid,
+        reserved, flags, pre_render_data, delete_func};
+        PF_PreRenderExtra{input*, output*, cb*} with cb =
+        {checkout_layer}; PF_SmartRenderInput{output_request,
+        bitdepth, pre_render_data}; PF_SmartRenderExtra{input*, cb*}
+        with cb = {checkout_layer_pixels, checkin_layer_pixels,
+        checkout_output}; PF_CheckoutResult{result_rect,
+        max_result_rect, par, solid, reservedB[3], ref_width,
+        ref_height}."""
+        self.width, self.height = width, height
+        px_size = 16 if float_pixels else 4
+        rowbytes = width * px_size
+        in_data = self.rt.alloc(rowbytes * height, 16)
+        out_data = self.rt.alloc(rowbytes * height, 16)
+        raw = (b"".join(struct.pack("<ffff", *p) for p in pixels)
+               if float_pixels else bytes(pixels))
+        self.mem.write(in_data, raw)
+        flags = 1 if float_pixels else 0
+        self.smart_checkouts = {}
+
+        def write_request(addr):
+            self.mem.write(addr, bytes(64))
+            for i, v in enumerate((0, 0, width, height)):
+                _w(self.mem, addr + 4 * i, "<i", v)
+            _w(self.mem, addr + 16, "<i", 0)      # field: frame
+            _w(self.mem, addr + 20, "<i", 15)     # channel_mask ARGB
+
+        def cb_checkout_layer(cpu):
+            # (effect_ref, index, checkout_id, req, time, step, scale,
+            #  result)
+            index, checkout_id = _signed(cpu.arg(1)), _signed(cpu.arg(2))
+            req, result = cpu.arg(3), cpu.arg(7)
+            self.smart_checkouts[checkout_id] = (index, _signed(cpu.arg(4)))
+            self.smart_checkout_req = [_r(self.mem, req + 4 * i, '<i') for i in range(8)] if req else None
+            rect = [0, 0, width, height]
+            if req:
+                rect = [_r(self.mem, req + 4 * i, "<i") for i in range(4)]
+                rect = [max(rect[0], 0), max(rect[1], 0),
+                        min(rect[2], width), min(rect[3], height)]
+            if result:
+                self.mem.write(result, bytes(64))
+                for base in (0, 16):
+                    for i, v in enumerate(rect):
+                        _w(self.mem, result + base + 4 * i, "<i", v)
+                _w(self.mem, result + 32, "<i", 1)   # par num
+                _w(self.mem, result + 36, "<i", 1)   # par den
+                self.mem.write(result + 40, bytes([1]))  # solid
+                _w(self.mem, result + 44, "<i", width)   # ref_width
+                _w(self.mem, result + 48, "<i", height)  # ref_height
+            self.smart_checkout_result_raw = self.mem.read(result, 64) if result else b''
+            cpu.set_return(PF_ERR_NONE)
+
+        def cb_checkout_pixels(cpu):
+            # (effect_ref, checkout_id, PF_EffectWorld **pixels)
+            world_pp = cpu.arg(2)
+            if world_pp:
+                world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
+                pf_abi.write_layer_def(
+                    self.mem, world, in_data, width, height, rowbytes,
+                    world_flags=flags)
+                _w(self.mem, world_pp, "<Q", world)
+            cpu.set_return(PF_ERR_NONE)
+
+        def cb_checkout_output(cpu):
+            # (effect_ref, PF_EffectWorld **output)
+            world_pp = cpu.arg(1)
+            if world_pp:
+                world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
+                pf_abi.write_layer_def(
+                    self.mem, world, out_data, width, height, rowbytes,
+                    world_flags=flags | 2)
+                _w(self.mem, world_pp, "<Q", world)
+            cpu.set_return(PF_ERR_NONE)
+
+        pre_cb = self._table([cb_checkout_layer,
+                              self._stub("pre.GuidMixInPtr")])
+        smart_cb = self._table([cb_checkout_pixels,
+                                self._stub("smart.checkin_layer_pixels"),
+                                cb_checkout_output])
+        pre_input = self.rt.alloc(128, 16)
+        write_request(pre_input)
+        _w(self.mem, pre_input + 44, "<h", 32 if float_pixels else 8)
+        # PF_PreRenderInput GPU tail: gpu_data=NULL, what_gpu=NONE,
+        # device_index=0 -- no GPU device is offered, so the guest
+        # must not claim GPU_RENDER_POSSIBLE for this frame and the
+        # render below is the CPU SMART_RENDER (never
+        # SMART_RENDER_GPU).  A claim anyway is recorded, not
+        # honoured.
+        _w(self.mem, pre_input + 48, "<Q", 0)
+        _w(self.mem, pre_input + 56, "<i",
+           pf_abi.PF_GPU_FRAMEWORK["NONE"])
+        _w(self.mem, pre_input + 60, "<I", 0)
+        pre_output = self.rt.alloc(64, 16)
+        self.mem.write(pre_output, bytes(64))
+        pre_extra = self.rt.alloc(24, 16)
+        for i, v in enumerate((pre_input, pre_output, pre_cb)):
+            _w(self.mem, pre_extra + 8 * i, "<Q", v)
+        self.send("SMART_PRE_RENDER", extra=pre_extra,
+                  input_layer=(in_data, width, height, rowbytes, flags))
+        self.smart_pre_output_raw = self.mem.read(pre_output, 64)
+        # PF_PreRenderOutput.flags (short at 34, after the two rects
+        # and solid/reserved bytes).  GPU_RENDER_POSSIBLE claimed
+        # while what_gpu=NONE is a guest contract violation; count
+        # it and still render on CPU.
+        self.smart_pre_flags = _r(self.mem, pre_output + 34, "<h")
+        if self.smart_pre_flags & pf_abi.PF_RENDER_OUTPUT_FLAG[
+                "GPU_RENDER_POSSIBLE"]:
+            self.gpu_render_possible_claims += 1
+        pre_render_data = _r(self.mem, pre_output + 40, "<Q")
+        delete_func = _r(self.mem, pre_output + 48, "<Q")
+        self.smart_pre_data_raw = self.mem.read(pre_render_data, 0x350) if pre_render_data else b''
+        self.smart_result_rect = tuple(
+            _r(self.mem, pre_output + 4 * i, "<i") for i in range(4))
+        self.smart_max_result_rect = tuple(
+            _r(self.mem, pre_output + 16 + 4 * i, "<i") for i in range(4))
+
+        smart_input = self.rt.alloc(128, 16)
+        write_request(smart_input)
+        _w(self.mem, smart_input + 44, "<h", 32 if float_pixels else 8)
+        _w(self.mem, smart_input + 48, "<Q", pre_render_data)
+        # PF_SmartRenderInput GPU tail, same NONE contract as above.
+        _w(self.mem, smart_input + 56, "<Q", 0)
+        _w(self.mem, smart_input + 64, "<i",
+           pf_abi.PF_GPU_FRAMEWORK["NONE"])
+        _w(self.mem, smart_input + 68, "<I", 0)
+        smart_extra = self.rt.alloc(16, 16)
+        _w(self.mem, smart_extra, "<Q", smart_input)
+        _w(self.mem, smart_extra + 8, "<Q", smart_cb)
+        self.send("SMART_RENDER", extra=smart_extra,
+                  input_layer=(in_data, width, height, rowbytes, flags))
+        if delete_func and pre_render_data:
+            try:
+                self.rt.call_guest(delete_func, [pre_render_data])
+            except Exception:
+                pass
+        raw = self.mem.read(out_data, rowbytes * height)
+        self.rt.free(in_data)
+        self.rt.free(out_data)
+        if float_pixels:
+            return [struct.unpack_from("<ffff", raw, i * 16)
+                    for i in range(width * height)]
         return raw
 
     def shutdown(self):

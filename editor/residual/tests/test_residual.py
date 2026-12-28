@@ -346,3 +346,84 @@ class EditingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesktopCepServerTest(unittest.TestCase):
+    """Loopback desktop CEP server (patch 0044 reference)."""
+
+    def setUp(self):
+        import urllib.request
+        self.urllib = urllib.request
+        files = {
+            "index.html": b"<html><head></head><body>panel</body></html>",
+            "js/app.js": b"console.log(1)",
+        }
+        self.evaluated = []
+        self.closed = []
+        token = "a" * 32
+        entry_html = cep.inject_desktop_bridge(
+            files["index.html"].decode(), "/*cs*/", "ext.id", token)
+        self.server = cep.DesktopCepServer(
+            files, "index.html", entry_html,
+            lambda script: self.evaluated.append(script) or "42",
+            on_close=lambda: self.closed.append(True), token=token)
+        self.url = self.server.start()
+        self.base = self.url.rsplit("/", 1)[0] + "/"
+
+    def tearDown(self):
+        self.server.stop()
+
+    def _get(self, url, headers=None):
+        req = self.urllib.Request(url, headers=headers or {})
+        try:
+            with self.urllib.urlopen(req, timeout=5) as r:
+                return r.status, r.headers, r.read()
+        except self.urllib.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    def _post(self, url, body, headers=None):
+        req = self.urllib.Request(url, data=body.encode(),
+                                  headers=headers or {}, method="POST")
+        try:
+            with self.urllib.urlopen(req, timeout=5) as r:
+                return r.status, r.read().decode()
+        except self.urllib.HTTPError as e:
+            return e.code, e.read().decode()
+
+    def test_entry_and_package_files_served_with_csp(self):
+        status, headers, body = self._get(self.url)
+        self.assertEqual(status, 200)
+        self.assertIn(b"__cepHostEval", body)
+        self.assertIn(b"X-Cep-Token", body)
+        self.assertEqual(headers.get("Content-Security-Policy"),
+                         cep.DESKTOP_CSP)
+        status, _h, body = self._get(self.base + "js/app.js")
+        self.assertEqual((status, body), (200, b"console.log(1)"))
+
+    def test_wrong_token_and_traversal_blocked(self):
+        bad = self.url.replace("a" * 32, "b" * 32)
+        self.assertEqual(self._get(bad)[0], 404)
+        self.assertEqual(
+            self._get(self.base + "../index.html")[0], 404)
+        self.assertEqual(
+            self._get(self.base + "%2e%2e/index.html")[0], 404)
+        self.assertEqual(self._get(self.base + "missing.js")[0], 404)
+
+    def test_eval_requires_token_header_and_origin(self):
+        url = self.base + "__cep/eval"
+        self.assertEqual(self._post(url, "1+1")[0], 404)
+        self.assertEqual(self._post(
+            url, "1+1", {"X-Cep-Token": "b" * 32})[0], 404)
+        self.assertEqual(self._post(
+            url, "1+1", {"X-Cep-Token": "a" * 32,
+                          "Origin": "https://evil.example"})[0], 404)
+        status, body = self._post(
+            url, "app.project.name", {"X-Cep-Token": "a" * 32})
+        self.assertEqual((status, body), (200, "42"))
+        self.assertEqual(self.evaluated, ["app.project.name"])
+
+    def test_close_route(self):
+        status, _body = self._post(
+            self.base + "__cep/close", "", {"X-Cep-Token": "a" * 32})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.closed, [True])

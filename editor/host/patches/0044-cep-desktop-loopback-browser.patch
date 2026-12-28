@@ -1,0 +1,562 @@
+diff --git a/pc/build.gradle.kts b/pc/build.gradle.kts
+index 20bd82c..c7ba005 100644
+--- a/pc/build.gradle.kts
++++ b/pc/build.gradle.kts
+@@ -132,7 +132,7 @@ compose.desktop {
+             jvmArgs += gcFlags + "-Dapple.awt.application.name=$macAppName"
+             if (isMac && macArch == null) jvmArgs += "-XX:SharedArchiveFile=\$APPDIR/app.jsa"
+             if (isWindows) jvmArgs += listOf("-XX:SharedArchiveFile=$appArchive", "-XX:+AutoCreateSharedArchive", "-XX:+VerifySharedSpaces", "-Dam.cdsArchive=$appArchive")
+-            modules("jdk.localedata", "jdk.management")
++            modules("jdk.localedata", "jdk.management", "jdk.httpserver")
+             macOS {
+                 bundleID = if (testerBuild) "app.absentmotion.tester" else "app.absentmotion.desktop"
+                 minimumSystemVersion = "11.0"
+diff --git a/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt b/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt
+index cb284b2..7a861f8 100644
+--- a/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt
++++ b/pc/src/standins/kotlin/app/absentmotion/ui/home/CepPanelPc.kt
+@@ -1,17 +1,29 @@
+-// CEP panel dialog, desktop (patch 0042 split). There is no
+-// embedded WebView in the desktop build, so the panel cannot
+-// render here; say so plainly instead of showing the blank area
+-// the Android WebView stub produced before. The .zxp still parses
+-// and the same package opens on Android/iOS. AbsentMotion is
+-// Apache-2.0.
++// CEP panel dialog, desktop (patch 0044). The desktop build is JVM
++// Compose with no embedded WebView and no JavaFX dependency, so the
++// panel runs in the system browser against a loopback-only HTTP
++// server owned by this process. Reference implementation and the
++// security contract: editor/residual/cep.py DesktopCepServer --
++// bind 127.0.0.1 ephemeral, per-session token in every route,
++// Host-header check, evalScript requires the X-Cep-Token header and
++// a same-origin Origin, package files only, restrictive CSP, no
++// network beyond this origin (same policy as Android/iOS WebViews).
++// Honest limit: a browser tab, not an embedded/docked panel.
++// AbsentMotion is Apache-2.0.
+ package app.absentmotion.ui.home
+ 
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.font.FontWeight
+@@ -20,10 +32,305 @@ import androidx.compose.ui.unit.sp
+ import androidx.compose.ui.window.Dialog
+ import app.absentmotion.R
+ import app.absentmotion.aecompat.CepPackage
++import app.absentmotion.aecompat.cepEvalScript
++import app.absentmotion.aecompat.cepMimeType
++import app.absentmotion.library.ProjectStore
++import app.absentmotion.model.Scene
++import app.absentmotion.platform.LocalContext
+ import app.absentmotion.ui.theme.Am
++import com.sun.net.httpserver.HttpExchange
++import com.sun.net.httpserver.HttpServer
++import java.net.InetSocketAddress
++import java.net.URI
++import java.security.SecureRandom
++import java.util.concurrent.Executors
++
++internal const val CEP_DESKTOP_CSP =
++    "default-src 'self' data: blob:; " +
++        "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
++        "style-src 'self' 'unsafe-inline'; " +
++        "img-src 'self' data: blob:; font-src 'self' data:; " +
++        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
++internal const val CEP_DESKTOP_TOKEN_HEADER = "X-Cep-Token"
++internal const val CEP_DESKTOP_MAX_SCRIPT_BYTES = 1_000_000
++
++/** Desktop bridge JS; mirrors cep.py desktop_bridge_script. */
++internal fun cepDesktopBridgeScript(
++    extensionId: String,
++    token: String,
++): String {
++    val ext = extensionId.replace(Regex("[^A-Za-z0-9_.-]"), "")
++    val tok = token.replace(Regex("[^A-Za-z0-9]"), "")
++    return """
++        (function(){
++          var token='$tok';
++          window.__cepHostEval=function(script,callback){
++            fetch('__cep/eval',{method:'POST',
++              headers:{'$CEP_DESKTOP_TOKEN_HEADER':token,
++                'Content-Type':'text/plain;charset=utf-8'},
++              body:String(script)})
++              .then(function(r){ return r.text(); })
++              .then(function(t){ if(callback) callback(t); })
++              .catch(function(){ if(callback)
++                callback('EvalScript error.'); });
++          };
++          window.__adobe_cep__={
++            evalScript:function(script,callback){
++              window.__cepHostEval(script,callback); },
++            getExtensionId:function(){ return '$ext'; },
++            getHostEnvironment:function(){
++              return JSON.stringify({appName:'AEFT',appVersion:'0.0',
++                appLocale:'en_US',appUILocale:'en_US',
++                isAppOnline:true}); },
++            addEventListener:function(){},
++            removeEventListener:function(){},
++            dispatchEvent:function(){},
++            requestOpenExtension:function(){},
++            closeExtension:function(){
++              fetch('__cep/close',{method:'POST',
++                headers:{'$CEP_DESKTOP_TOKEN_HEADER':token}})
++                .catch(function(){}); window.close(); }
++          };
++        })();
++    """.trimIndent()
++}
++
++internal fun cepInjectDesktopBridge(
++    html: String,
++    csInterfaceJs: String,
++    extensionId: String,
++    token: String,
++): String {
++    val injection = "<script>\n$csInterfaceJs\n</script>\n" +
++        "<script>\n${cepDesktopBridgeScript(extensionId, token)}\n</script>\n"
++    val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
++    if (head != null) {
++        return html.substring(0, head.range.last + 1) + "\n" +
++            injection + html.substring(head.range.last + 1)
++    }
++    val htmlTag = Regex("<html[^>]*>", RegexOption.IGNORE_CASE).find(html)
++    if (htmlTag != null) {
++        return html.substring(0, htmlTag.range.last + 1) +
++            "\n<head>$injection</head>" +
++            html.substring(htmlTag.range.last + 1)
++    }
++    return injection + html
++}
++
++/** Package path for the part after /s/<token>/, or null to block. */
++internal fun cepDesktopPackagePath(rest: String): String? {
++    if (rest.isEmpty() || rest.startsWith("/") || '\\' in rest) {
++        return null
++    }
++    if (rest.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
++        return null
++    }
++    return rest
++}
++
++internal class DesktopCepServer(
++    private val pkg: CepPackage,
++    private val entryHtmlForToken: (String) -> String,
++    private val evalScript: (String) -> String,
++    private val onClose: () -> Unit,
++) {
++    val token: String = ByteArray(16).also {
++        SecureRandom().nextBytes(it)
++    }.joinToString("") { "%02x".format(it) }
++    private var httpd: HttpServer? = null
++    var port: Int = 0
++        private set
++
++    val url: String
++        get() = "http://127.0.0.1:$port/s/$token/" +
++            pkg.entry.split('/').joinToString("/") {
++                java.net.URLEncoder.encode(it, "UTF-8")
++                    .replace("+", "%20")
++            }
++
++    fun start(): String {
++        val server = HttpServer.create(
++            InetSocketAddress("127.0.0.1", 0), 0,
++        )
++        port = server.address.port
++        server.executor = Executors.newCachedThreadPool { runnable ->
++            Thread(runnable, "cep-desktop").apply { isDaemon = true }
++        }
++        server.createContext("/") { exchange -> handle(exchange) }
++        server.start()
++        httpd = server
++        return url
++    }
++
++    fun stop() {
++        httpd?.stop(0)
++        httpd = null
++    }
++
++    private fun route(exchange: HttpExchange): String? {
++        val host = exchange.requestHeaders.getFirst("Host") ?: return null
++        if (host != "127.0.0.1:$port" && host != "localhost:$port") {
++            return null
++        }
++        val path = exchange.requestURI.path ?: return null
++        val prefix = "/s/$token/"
++        if (!path.startsWith(prefix)) return null
++        return path.removePrefix(prefix)
++    }
++
++    private fun tokenOk(exchange: HttpExchange): Boolean {
++        if (exchange.requestHeaders.getFirst(CEP_DESKTOP_TOKEN_HEADER)
++            != token
++        ) {
++            return false
++        }
++        val origin = exchange.requestHeaders.getFirst("Origin")
++        return origin == null || origin == "http://127.0.0.1:$port" ||
++            origin == "http://localhost:$port"
++    }
++
++    private fun send(
++        exchange: HttpExchange,
++        code: Int,
++        body: ByteArray,
++        contentType: String,
++    ) {
++        exchange.responseHeaders.set("Content-Type", contentType)
++        exchange.responseHeaders.set("Cache-Control", "no-store")
++        exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
++        exchange.responseHeaders.set(
++            "Content-Security-Policy", CEP_DESKTOP_CSP,
++        )
++        exchange.sendResponseHeaders(code, body.size.toLong())
++        exchange.responseBody.use { it.write(body) }
++    }
++
++    private fun handle(exchange: HttpExchange) {
++        runCatching {
++            val rest = route(exchange)
++            when (exchange.requestMethod) {
++                "GET" -> {
++                    val path = rest?.let { cepDesktopPackagePath(it) }
++                    when {
++                        path == null -> send(
++                            exchange, 404,
++                            "not found".toByteArray(), "text/plain",
++                        )
++                        path == pkg.entry -> send(
++                            exchange, 200,
++                            entryHtmlForToken(token).toByteArray(
++                                Charsets.UTF_8,
++                            ),
++                            "text/html; charset=utf-8",
++                        )
++                        else -> {
++                            val data = pkg.files[path]
++                            if (data == null) {
++                                send(
++                                    exchange, 404,
++                                    "not found".toByteArray(),
++                                    "text/plain",
++                                )
++                            } else {
++                                send(
++                                    exchange, 200, data,
++                                    cepMimeType(path),
++                                )
++                            }
++                        }
++                    }
++                }
++                "POST" -> {
++                    if ((rest != "__cep/eval" && rest != "__cep/close") ||
++                        !tokenOk(exchange)
++                    ) {
++                        send(
++                            exchange, 404, "not found".toByteArray(),
++                            "text/plain",
++                        )
++                        return@runCatching
++                    }
++                    val body = exchange.requestBody.readNBytes(
++                        CEP_DESKTOP_MAX_SCRIPT_BYTES + 1,
++                    )
++                    if (body.size > CEP_DESKTOP_MAX_SCRIPT_BYTES) {
++                        send(
++                            exchange, 413,
++                            "EvalScript error.".toByteArray(),
++                            "text/plain",
++                        )
++                        return@runCatching
++                    }
++                    if (rest == "__cep/close") {
++                        send(
++                            exchange, 200, "ok".toByteArray(),
++                            "text/plain",
++                        )
++                        onClose()
++                    } else {
++                        val result = runCatching {
++                            evalScript(body.toString(Charsets.UTF_8))
++                        }.getOrDefault("EvalScript error.")
++                        send(
++                            exchange, 200,
++                            result.toByteArray(Charsets.UTF_8),
++                            "text/plain; charset=utf-8",
++                        )
++                    }
++                }
++                else -> send(
++                    exchange, 404, "not found".toByteArray(),
++                    "text/plain",
++                )
++            }
++        }.onFailure {
++            runCatching {
++                send(
++                    exchange, 500, "EvalScript error.".toByteArray(),
++                    "text/plain",
++                )
++            }
++        }
++    }
++}
+ 
+ @Composable
+ internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
++    val context = LocalContext.current
++    var report by remember { mutableStateOf<String?>(null) }
++    var url by remember { mutableStateOf<String?>(null) }
++    var panelClosed by remember { mutableStateOf(false) }
++    DisposableEffect(pkg) {
++        val server = DesktopCepServer(
++            pkg = pkg,
++            entryHtmlForToken = { token ->
++                cepInjectDesktopBridge(
++                    pkg.files[pkg.entry]?.toString(Charsets.UTF_8) ?: "",
++                    cepCsInterfaceJs(context), pkg.id, token,
++                )
++            },
++            evalScript = { script ->
++                val result = cepEvalScript(context, script) { scenes ->
++                    val store = ProjectStore(context)
++                    scenes.forEach { store.create(Scene(it)) }
++                }
++                report = result
++                result
++            },
++            onClose = { panelClosed = true },
++        )
++        val started = runCatching { server.start() }.getOrNull()
++        url = started
++        if (started != null) {
++            runCatching {
++                java.awt.Desktop.getDesktop().browse(URI(started))
++            }
++        }
++        onDispose { server.stop() }
++    }
++    LaunchedEffect(panelClosed) {
++        if (panelClosed) onClose()
++    }
+     Dialog(onDismissRequest = onClose) {
+         Column(
+             Modifier.fillMaxWidth().background(Am.Panel).padding(12.dp),
+@@ -33,10 +340,42 @@ internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
+                 fontWeight = FontWeight.SemiBold,
+             )
+             Text(
+-                stringResource(R.string.cep_panel_desktop_unsupported),
++                stringResource(R.string.cep_panel_desktop_hint),
+                 color = Am.OnDarkDim, fontSize = 12.sp,
+                 modifier = Modifier.padding(top = 8.dp),
+             )
++            url?.let {
++                Text(
++                    it, color = Am.OnDarkDim, fontSize = 11.sp,
++                    modifier = Modifier.padding(top = 8.dp),
++                )
++            }
++            report?.let {
++                Text(
++                    stringResource(R.string.cep_panel_report, it),
++                    color = Am.OnDarkDim, fontSize = 12.sp,
++                    modifier = Modifier.padding(top = 8.dp),
++                )
++            }
++            Row(Modifier.padding(top = 12.dp)) {
++                DeskButton(
++                    stringResource(R.string.cep_panel_desktop_open),
++                    {
++                        url?.let { target ->
++                            runCatching {
++                                java.awt.Desktop.getDesktop()
++                                    .browse(URI(target))
++                            }
++                        }
++                    },
++                    enabled = url != null,
++                )
++                DeskButton(
++                    stringResource(R.string.action_close),
++                    onClose,
++                    Modifier.padding(start = 8.dp),
++                )
++            }
+         }
+     }
+ }
+diff --git a/pc/src/test/kotlin/app/absentmotion/pc/CepDesktopServerTest.kt b/pc/src/test/kotlin/app/absentmotion/pc/CepDesktopServerTest.kt
+new file mode 100644
+index 0000000..8d9595e
+--- /dev/null
++++ b/pc/src/test/kotlin/app/absentmotion/pc/CepDesktopServerTest.kt
+@@ -0,0 +1,124 @@
++package app.absentmotion.pc
++
++// Desktop CEP loopback server (patch 0044): package files served
++// under a per-session token, evalScript gated by token header +
++// origin, traversal blocked. Mirrors residual/cep.py tests.
++import app.absentmotion.aecompat.CepPackage
++import app.absentmotion.ui.home.CEP_DESKTOP_CSP
++import app.absentmotion.ui.home.DesktopCepServer
++import app.absentmotion.ui.home.cepInjectDesktopBridge
++import java.net.HttpURLConnection
++import java.net.URI
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class CepDesktopServerTest {
++    private fun request(
++        url: String,
++        method: String = "GET",
++        body: String? = null,
++        headers: Map<String, String> = emptyMap(),
++    ): Pair<Int, String> {
++        val conn = URI(url).toURL().openConnection()
++            as HttpURLConnection
++        conn.requestMethod = method
++        conn.connectTimeout = 5000
++        conn.readTimeout = 5000
++        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
++        if (body != null) {
++            conn.doOutput = true
++            conn.outputStream.use { it.write(body.toByteArray()) }
++        }
++        val code = conn.responseCode
++        val stream = if (code < 400) conn.inputStream
++        else conn.errorStream
++        val text = stream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
++        if (method == "GET" && code == 200) {
++            assertEquals(
++                CEP_DESKTOP_CSP,
++                conn.getHeaderField("Content-Security-Policy"),
++            )
++        }
++        conn.disconnect()
++        return code to text
++    }
++
++    @Test
++    fun panelServedAndEvalGated() {
++        val files = mapOf(
++            "index.html" to
++                "<html><head></head><body>panel</body></html>"
++                    .toByteArray(),
++            "js/app.js" to "console.log(1)".toByteArray(),
++        )
++        val pkg = CepPackage(
++            "ext.id", "Panel", "index.html", 320, 480, files,
++        )
++        val evaluated = mutableListOf<String>()
++        var closed = false
++        val server = DesktopCepServer(
++            pkg = pkg,
++            entryHtmlForToken = { token ->
++                cepInjectDesktopBridge(
++                    files.getValue("index.html")
++                        .toString(Charsets.UTF_8),
++                    "/*cs*/", pkg.id, token,
++                )
++            },
++            evalScript = { script ->
++                evaluated += script
++                "42"
++            },
++            onClose = { closed = true },
++        )
++        try {
++            val url = server.start()
++            val base = url.substringBeforeLast('/') + "/"
++            val (code, body) = request(url)
++            assertEquals(200, code)
++            assertTrue(body.contains("__cepHostEval"))
++            assertEquals(
++                200 to "console.log(1)", request(base + "js/app.js"),
++            )
++            // Wrong token and traversal are blocked.
++            assertEquals(
++                404,
++                request(url.replace(server.token, "0".repeat(32))).first,
++            )
++            assertEquals(404, request(base + "../index.html").first)
++            // evalScript needs the token header and a clean origin.
++            assertEquals(
++                404, request(base + "__cep/eval", "POST", "1+1").first,
++            )
++            assertEquals(
++                404,
++                request(
++                    base + "__cep/eval", "POST", "1+1",
++                    mapOf(
++                        "X-Cep-Token" to server.token,
++                        "Origin" to "https://evil.example",
++                    ),
++                ).first,
++            )
++            assertEquals(
++                200 to "42",
++                request(
++                    base + "__cep/eval", "POST", "app.project.name",
++                    mapOf("X-Cep-Token" to server.token),
++                ),
++            )
++            assertEquals(listOf("app.project.name"), evaluated)
++            assertEquals(
++                200,
++                request(
++                    base + "__cep/close", "POST", "",
++                    mapOf("X-Cep-Token" to server.token),
++                ).first,
++            )
++            assertTrue(closed)
++        } finally {
++            server.stop()
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt b/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
+index a3e03ef..2642468 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
+@@ -7,8 +7,9 @@
+ // The dialog itself is platform code, like HelpScreen: Android
+ // WebView (android/.../CepPanelDialog.kt), iOS WKWebView with a
+ // custom scheme handler + script-message bridge
+-// (ios standins CepPanelIos.kt), desktop explicit-unsupported
+-// (pc standins CepPanelPc.kt). This file keeps the shared settings
++// (ios standins CepPanelIos.kt), desktop system browser against a
++// loopback server (pc standins CepPanelPc.kt, patch 0044). This
++// file keeps the shared settings
+ // entry and the evalScript host logic both WebViews call.
+ // Original code for this editor; base AbsentMotion is Apache-2.0.
+ package app.absentmotion.ui.home
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index c2caab1..a204c0e 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3726,6 +3726,8 @@
+     <string name="cep_panel_bad_package">Not a CEP package</string>
+     <string name="cep_panel_report">evalScript: %1$s</string>
+     <string name="cep_panel_desktop_unsupported">CEP panels need an embedded WebView, which the desktop build does not have. Open this .zxp on Android or iOS to run the panel.</string>
++    <string name="cep_panel_desktop_hint">The panel runs in your system browser, served by this app on this computer only. Keep this dialog open while you use it; closing it stops the panel.</string>
++    <string name="cep_panel_desktop_open">Open in browser</string>
+     <string name="collab_open">Collaboration (merge / realtime)</string>
+     <string name="collab_title">Collaboration</string>
+     <string name="collab_merge_hint">Pick base, ours and theirs project XML files, merge, resolve conflicts, then save as a new project.</string>

@@ -516,3 +516,97 @@ per-material PBR 유니폼, 다중 포스필드 UI. 푸시는 사용자 지시
 - **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
   빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티
   .aex/.plugin/.zxp(Flinch 실측은 사용자 승인 대기). CI 블로커 유지.
+
+## Flinch 실제 .aex 실측 (2026-12-28 밤, 사용자 승인)
+
+- 출처: github.com/xjuanfxx/flinch v0.4.0, MIT 라이선스.
+  Flinch-windows.zip SHA-256
+  4e4881ba3c5e782ae9678ea6e461dba85f91f7b171c4f748ad15a0431091311d,
+  Flinch.aex (843,264바이트) SHA-256
+  708da9a3848d621345dde36ac8929e926f7f81dc92d09ff7d37ce1d5831267c6.
+  바이너리는 로컬 실측용만, 저장소 미커밋.
+- readers 파싱: Flinch / XJFX Flinch(식별용), PiPL EffectMain,
+  임포트 88개(KERNEL32+SHELL32), 익스포트 EffectMain·
+  PluginDataEntryFunction2.
+- Python 호스트 실측 도달: 로드·DllMain/CRT 스타트업·ABOUT
+  ("Flinch 0.4.0 by xjuanfxx…")·GLOBAL_SETUP(flags 0x6000006,
+  flags2 0xa001408)·PARAMS_SETUP 76개·SEQUENCE_SETUP·
+  SMART_PRE_RENDER·SMART_RENDER 전부 성공. missing_imports는
+  GetProcAddress 선택 조회 4개(FlsGetValue2 등)뿐,
+  missing_suites 0.
+- 렌더 수치(64×64 체커+그라디언트, 32bpc): 기본값 항등
+  (maxdiff 0), Blur/Color/Light/Scale/Slide 개별 연산자
+  t=0/30에서 비항등(max 0.02~0.9), 전체 연산자 t=30
+  max 0.8264·mean 0.37786, 출력 이미지 육안 확인(강한
+  블러/트위치). 8bpc 전체 연산자도 성공(바이트 12,288개 변화).
+  Time 연산자는 단일 프레임 입력이라 항등(시간 입력 없음).
+- 성능(Python 인터프리터): 기본값 64×64 약 0.36초/76k명령,
+  전체 연산자 64×64 32bpc 20.8초/3.59M명령, 8bpc 22.6초.
+  128×128 전체 연산자는 120초 초과(미완). 디바이스 실용은
+  네이티브 경로 필요.
+- 실측으로 고친 결함: 보안 쿠키 상위 16비트 0 마스크,
+  PF_ParamDef 레이아웃(u 오프셋 56, 크기 176)·팝업 레이아웃,
+  PF_InData extent_hint 16바이트(pica_basicP 384),
+  PF World Suite v2(PF_NewWorld/PF_GetPixelFormat, FOURCC
+  'argb'/'ae16'/'ae32'), PF_CheckoutResult ref_width/height
+  오프셋 44/48, SmartFX 호스트(checkout_layer/pixels/output),
+  CVTDQ2PD 방향(F3 0F E6; 기존 역방향 디코드가 downsample
+  스케일을 0으로 만들어 전 연산자 NaN 크래시), CP1252
+  MB_ERR_INVALID_CHARS, GetModuleFileNameW 와이드,
+  임포트 스텁 20여 개.
+- C++ 네이티브: SmartFX smart_render·World Suite v2·임포트
+  스텁 이식(패치 0043). 단 Flinch 로드는 CRT 로케일/벡터
+  경로에서 게스트 포인터 오염으로 아직 중단(HeapSize에
+  쓰레기 포인터) — 네이티브 Flinch 렌더는 **미검증**.
+  Python 경로만 실측 완료.
+- 검증: hostemu 테스트 141개 통과, verify_all 빠른 등급
+  30스위트/508테스트 통과(static:patches 43). 패치 0043은
+  0036+0042 적용본에 적용 확인. 깨끗한 v5.7.1 전체 순서
+  적용은 클론 네트워크 실패로 이번에 재실행 못 함.
+- 잔여: max_result_rect 두 번째 필드에 게스트가 double 1.0
+  비트를 씀(호스트는 result_rect 사용, 원인 미규명),
+  GPU 렌더 경로 미구현(CPU 폴백으로 구동), 네이티브 CRT
+  로드 중단, iOS 빌드/IPA·디바이스 렌더 not-run.
+
+## 네이티브 Flinch 렌더 + 잔여 슬라이스 (2026-12-29 아침)
+
+사용자 지시 "구현해" (07:49). 로컬만, 푸시 없음, 워크플로 미변경,
+matchName 대체 없음. Flinch 바이너리는 /tmp 실측용만(해시 재확인,
+저장소 미커밋).
+
+- C++ 네이티브 Flinch 종단 실증: 로드 중단 원인 4건 순차 특정·수정
+  (RIP-relative+immediate 디코드 누락이 최초 원인 — CRT onexit 검사
+  오분기→쓰레기 포인터 HeapSize; AEGP Utility/Memory Suite 미등록;
+  TLS 템플릿 셋업 누락; pblendvb 미구현). ABOUT/GLOBAL(flags
+  0x6000006, flags2 0xa001408)/PARAMS 76개/missing_suites 0,
+  기본값 항등·전체 연산자·8bpc 전부 Python과 출력 비트 동일,
+  명령 수 동일(전체 3,591,423), C++ 0.155초 vs Python 22.0초
+  (약 142배). 패치 0043 재생성, 0036 내장 사본 교체.
+- max_result_rect 이상값 규명: 호스트 레이아웃 오류 아님. 게스트가
+  PreRender 출력 +16에 movups로 double 1.0 비트를 씀(게스트 쪽).
+  호스트는 result_rect만 사용.
+- GPU 계약 정정: 실제 셀렉터 SMART_RENDER_GPU=31/GPU_DEVICE_SETUP
+  =32/SETDOWN=33, flag2 SMART 1<<10/FLOAT 1<<12/GPU_F32 1<<25/
+  THREADED 1<<27/DIRECTX 1<<29 (기존 모델 수치 오류 정정, Flinch
+  flags2 비트와 일치). Python+C++ 양쪽 CPU 폴백 계약 구현
+  (what_gpu=NONE 명시, GPU suite는 missing 기록, 클레임 카운트,
+  GPU 셀렉터 거부). GPU 커널 실실행은 게스트가 디스패치할
+  디바이스/컨텍스트/큐가 없어 미구현 — 문서화된 CPU 폴백까지.
+- 데스크톱 CEP 패치 0044: 시스템 브라우저+루프백 서버(세션 토큰,
+  Host/Origin 검사, CSP, 경로 탈출 차단), evalScript는 공유 경로로
+  씬 적용. 브라우저 탭이지 도킹 패널 아님. Kotlin 미컴파일.
+- 인터프리터 잔여(Python만, C++ 미이식): GFNI 3종(호스트 네이티브
+  600케이스 비트 일치), AVX512-FP16 주요 산술/변환(Fraction 정확
+  연산, 랜덤 20,511케이스 독립 참조 일치), SVE gather/scatter,
+  SME2 부분집합(멀티벡터 ld/st·add·fmul, while/ptrue pn, zt0).
+  지원 그룹 146→152. 잔여 미지원: FP16 complex FMA/getmant/
+  reduce/directed rounding, SME2 LUTI·FMLA·FP8, SVE2 crypto,
+  C++ SEH/C++ 예외 언와인딩, C++ FP16/GFNI 이식.
+- 통합 검증(실측): 패치 0001~0044 깨끗한 v5.7.1(HEAD 50f3bc2
+  아카이브) 순서 적용 44/44. verify_all 빠른 등급 31스위트/
+  523테스트 전부 통과, 새 실패 0. hostemu 테스트 161개, 골든
+  221케이스 통과.
+- **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
+  빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 브라우저 CEP 실행,
+  실제 GPU 플러그인, Flinch 외 서드파티 .aex 커버리지. CI 블로커
+  (워크플로 교체는 사용자 몫) 유지. 이번 슬라이스 전부 미푸시.

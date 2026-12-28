@@ -356,8 +356,10 @@ class TestInteger(unittest.TestCase):
         cpu = run(code, setup)
         self.assertEqual(cpu.reg["rbx"], 0x756E6547)
         for code, exc in (([0xCC], Trap), ([0x0F, 0x0B], Trap),
-                          ([0x62, 0xF5, 0x6C, 0x48, 0x58, 0xCB],
-                           UnsupportedOpcode)):   # vaddph (FP16)
+                          # vaddph {rd-sae}: directed embedded
+                          # rounding stays unsupported/measurable
+                          ([0x62, 0xF5, 0x6C, 0x38, 0x58, 0xCB],
+                           UnsupportedOpcode)):
             cpu = X86Min()
             cpu.load(bytes(code))
             with self.assertRaises(exc):
@@ -579,6 +581,25 @@ class TestSSE(unittest.TestCase):
         self.assertEqual(struct.unpack(
             "<4i", cpu.xmm[0].to_bytes(16, "little")), (1, 2, 3, 4))
 
+    def test_cvtdq2pd_cvttpd2dq_cvtpd2dq(self):
+        # F3 0F E6 cvtdq2pd, 66 0F E6 cvttpd2dq, F2 0F E6 cvtpd2dq.
+        # Direction measured with the real Flinch .aex: its SmartFX
+        # pre-render divides downsample factors via cvtdq2pd; the
+        # reversed decode zeroed the scale and NaN'd every operator.
+        def setup(c):
+            c.xmm[0] = int.from_bytes(struct.pack("<2i", 1, -3), "little")
+        cpu = run([0xF3, 0x0F, 0xE6, 0xC0, 0xC3], setup)
+        self.assertEqual(xmm_f64(cpu, 0), (1.0, -3.0))
+
+        def setup2(c):
+            c.xmm[0] = int.from_bytes(f64s(1.9, -2.9), "little")
+        cpu = run([0x66, 0x0F, 0xE6, 0xC0, 0xC3], setup2)
+        self.assertEqual(struct.unpack(
+            "<2i", cpu.xmm[0].to_bytes(16, "little")[:8]), (1, -2))
+        cpu = run([0xF2, 0x0F, 0xE6, 0xC0, 0xC3], setup2)
+        self.assertEqual(struct.unpack(
+            "<2i", cpu.xmm[0].to_bytes(16, "little")[:8]), (2, -3))
+
 
 class TestAVX(unittest.TestCase):
     def test_vex256_pixel(self):
@@ -648,12 +669,16 @@ class TestAVX(unittest.TestCase):
                          bytes(range(31, 15, -1)))
 
     def test_evex_unsupported_reported(self):
-        # vaddph zmm1,zmm2,zmm3 (AVX512-FP16) is outside the
-        # subset and must be reported, not silently mis-executed
-        cpu = X86Min()
-        cpu.load(bytes([0x62, 0xF5, 0x6C, 0x48, 0x58, 0xCB, 0xC3]))
-        with self.assertRaises(UnsupportedOpcode):
-            cpu.run()
+        # FP16 forms outside the subset (complex FMA, vgetmant)
+        # and directed embedded rounding must be reported, not
+        # silently mis-executed
+        for code in ([0x62, 0xF6, 0x6E, 0x48, 0x56, 0xCB],  # vfmaddcph
+                     [0x62, 0xF3, 0x7C, 0x48, 0x26, 0xCB, 0x00],
+                     [0x62, 0xF5, 0x6C, 0x38, 0x58, 0xCB]):
+            cpu = X86Min()
+            cpu.load(bytes(code + [0xC3]))
+            with self.assertRaises(UnsupportedOpcode):
+                cpu.run()
 
     def test_vex_vvvv_unused_ops_and_avx2_permutes(self):
         # vcomiss xmm1,xmm2 (C5 F8 2F CA): vvvv unused, reg field is lhs.
@@ -1445,6 +1470,367 @@ class TestRipRelativeImmediate(unittest.TestCase):
         target = cpu.load_addr + 10 + 0x100
         self.assertEqual(
             struct.unpack("<i", cpu.read(target, 4))[0], 0x7B)
+
+
+def h_bits(x):
+    return struct.unpack("<H", struct.pack("<e", x))[0]
+
+
+def h_val(bits):
+    return struct.unpack("<e", (bits & 0xFFFF).to_bytes(2, "little"))[0]
+
+
+def pack_h(vals):
+    out = 0
+    for i, v in enumerate(vals):
+        out |= (v & 0xFFFF) << (16 * i)
+    return out
+
+
+def lanes_h(val, count):
+    return [(val >> (16 * i)) & 0xFFFF for i in range(count)]
+
+
+class TestGFNI(unittest.TestCase):
+    # Expected values below were produced by executing the same
+    # operations natively on a GFNI+AVX-512 host CPU (intrinsics),
+    # not derived from the interpreter's own GF code.
+    A = bytes([0, 1, 2, 3, 0x57, 0x83, 0xFF, 0x53,
+               0xCA, 1, 2, 3, 9, 0x0B, 0x0D, 0x0E])
+    B = bytes([2, 2, 2, 2, 0x83, 0x57, 2, 0xCA,
+               0x53, 1, 2, 3, 9, 0x0B, 0x0D, 0x0E])
+    MUL = bytes([0, 2, 4, 6, 0xC1, 0xC1, 0xE5, 1,
+                 1, 1, 4, 5, 0x41, 0x45, 0x51, 0x54])
+
+    def test_mulb_legacy_vex_evex(self):
+        def setup(cpu):
+            cpu.xmm[1] = int.from_bytes(self.A, "little")
+            cpu.xmm[3] = int.from_bytes(self.B, "little")
+        # legacy gf2p8mulb xmm1, xmm3 (dest is also src1)
+        cpu = run([0x66, 0x0F, 0x38, 0xCF, 0xCB, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1].to_bytes(16, "little"), self.MUL)
+        # VEX vgf2p8mulb ymm1, ymm2, ymm3
+        def setup2(cpu):
+            cpu.ymm[2] = int.from_bytes(self.A * 2, "little")
+            cpu.ymm[3] = int.from_bytes(self.B * 2, "little")
+        cpu = run([0xC4, 0xE2, 0x6D, 0xCF, 0xCB, 0xC3], setup2)
+        self.assertEqual(cpu.ymm[1].to_bytes(32, "little"),
+                         self.MUL * 2)
+        # EVEX vgf2p8mulb zmm1, zmm2, zmm3
+        def setup3(cpu):
+            cpu.zmm[2] = int.from_bytes(self.A * 4, "little")
+            cpu.zmm[3] = int.from_bytes(self.B * 4, "little")
+        cpu = run([0x62, 0xF2, 0x6D, 0x48, 0xCF, 0xCB, 0xC3], setup3)
+        self.assertEqual(cpu.zmm[1].to_bytes(64, "little"),
+                         self.MUL * 4)
+        # EVEX masked zeroing vgf2p8mulb zmm1{k2}{z}, zmm2, zmm3
+        def setup4(cpu):
+            setup3(cpu)
+            cpu.k[2] = 0b101
+        cpu = run([0x62, 0xF2, 0x6D, 0xCA, 0xCF, 0xCB, 0xC3], setup4)
+        got = cpu.zmm[1].to_bytes(64, "little")
+        self.assertEqual(got[0], self.MUL[0])
+        self.assertEqual(got[1], 0)
+        self.assertEqual(got[2], self.MUL[2])
+        self.assertEqual(got[3], 0)
+
+    def test_affine_and_inverse(self):
+        inb = bytes([1, 2, 0x80, 0xFF, 0x53, 0, 1, 2] + [0] * 8)
+        # identity-ish matrix qword bytes 01 02 04 .. 80: output is
+        # the bit-reversed input (native-verified)
+        mat = bytes([1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80] + [0] * 8)
+        def setup(cpu):
+            cpu.xmm[1] = int.from_bytes(inb, "little")
+            cpu.xmm[3] = int.from_bytes(mat, "little")
+        cpu = run([0x66, 0x0F, 0x3A, 0xCE, 0xCB, 0x00, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1].to_bytes(16, "little")[:8],
+                         bytes([0x80, 0x40, 1, 0xFF, 0xCA, 0,
+                                0x80, 0x40]))
+        cpu = run([0x66, 0x0F, 0x3A, 0xCE, 0xCB, 0x63, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1].to_bytes(16, "little")[:8],
+                         bytes([0xE3, 0x23, 0x62, 0x9C, 0xA9, 0x63,
+                                0xE3, 0x23]))
+        # affineinv: GF inverse first, then the same affine map
+        cpu = run([0x66, 0x0F, 0x3A, 0xCF, 0xCB, 0x00, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1].to_bytes(16, "little")[:8],
+                         bytes([0x80, 0xB1, 0xC1, 0x38, 0x53, 0,
+                                0x80, 0xB1]))
+        # VEX ymm affine with imm 0x42, matrix in both qwords
+        def setup2(cpu):
+            cpu.ymm[2] = int.from_bytes(inb * 2, "little")
+            cpu.ymm[3] = int.from_bytes(mat * 2, "little")
+        cpu = run([0xC4, 0xE3, 0xED, 0xCE, 0xCB, 0x42, 0xC3], setup2)
+        lane = cpu.ymm[1].to_bytes(32, "little")
+        self.assertEqual(lane[0], 0x80 ^ 0x42)
+        self.assertEqual(lane[16], 0x80 ^ 0x42)
+
+    def test_affine_evex_broadcast(self):
+        # vgf2p8affineqb zmm1, zmm2, qword [rax]{1to8}, 0x63
+        addr = 0x10000 + 0x8000
+        def setup(cpu):
+            cpu.reg["rax"] = addr
+            cpu.write(addr, (0x0102040810204080).to_bytes(8, "little"))
+            cpu.zmm[2] = int.from_bytes(bytes([0x53] * 64), "little")
+        cpu = run([0x62, 0xF3, 0xED, 0x58, 0xCE, 0x08, 0x63, 0xC3],
+                  setup)
+        self.assertEqual(cpu.zmm[1].to_bytes(64, "little"),
+                         bytes([0x30] * 64))
+
+
+class TestFP16(unittest.TestCase):
+    def test_packed_arith(self):
+        a = [1.5, -2.0, 0.1, 100.0, 0.0, -0.0, 65504.0, 6.1e-5]
+        b = [2.25, 0.5, 0.2, -3.0, 5.0, 5.0, 2.0, 2.0]
+        def setup(cpu):
+            cpu.zmm[2] = pack_h([h_bits(x) for x in a] * 4)
+            cpu.zmm[3] = pack_h([h_bits(x) for x in b] * 4)
+        # vaddph / vmulph / vdivph / vminph / vmaxph zmm1,zmm2,zmm3
+        for op, fn in ((0x58, lambda x, y: x + y),
+                       (0x59, lambda x, y: x * y),
+                       (0x5E, lambda x, y: x / y),
+                       (0x5D, min), (0x5F, max)):
+            cpu = run([0x62, 0xF5, 0x6C, 0x48, op, 0xCB, 0xC3], setup)
+            got = [h_val(v) for v in lanes_h(cpu.zmm[1], 8)]
+            want = []
+            for x, y in zip(a, b):
+                r = fn(h_val(h_bits(x)), h_val(h_bits(y)))
+                want.append(h_val(h_bits(r)) if abs(r) < 65520
+                            else float("inf"))
+            self.assertEqual(got, want, hex(op))
+        # vsqrtph zmm1, zmm3 (b lanes: sqrt of negatives -> NaN)
+        cpu = run([0x62, 0xF5, 0x7C, 0x48, 0x51, 0xCB, 0xC3], setup)
+        got = lanes_h(cpu.zmm[1], 8)
+        self.assertEqual(h_val(got[0]), 1.5)
+        self.assertTrue(math.isnan(h_val(got[3])))
+
+    def test_scalar_and_special_values(self):
+        def setup(cpu):
+            cpu.xmm[2] = pack_h([h_bits(1.5), h_bits(9.0)])
+            cpu.xmm[3] = pack_h([h_bits(2.25), h_bits(9.0)])
+        # vaddsh xmm1, xmm2, xmm3: low lane adds, upper from src1
+        cpu = run([0x62, 0xF5, 0x6E, 0x08, 0x58, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.xmm[1], 2),
+                         [h_bits(3.75), h_bits(9.0)])
+        # NaN propagation (quieted), inf - inf, 0/0, div by zero
+        cases = [
+            (0x58, 0x7D00, h_bits(1.0), 0x7F00),   # SNaN quieted
+            (0x5C, 0x7C00, 0x7C00, 0x7E00),        # inf - inf
+            (0x5E, 0x0000, 0x0000, 0x7E00),        # 0/0
+            (0x5E, h_bits(1.0), 0x8000, 0xFC00),   # 1/-0
+            (0x59, 0x0000, 0x7C00, 0x7E00),        # 0*inf
+            (0x58, 0x8000, 0x8000, 0x8000),        # -0 + -0
+            (0x58, 0x8000, 0x0000, 0x0000),        # -0 + +0
+            (0x5D, h_bits(1.0), 0x7E00, 0x7E00),   # min NaN -> src2
+        ]
+        for op, av, bv, want in cases:
+            def setup2(cpu, av=av, bv=bv):
+                cpu.xmm[2] = av
+                cpu.xmm[3] = bv
+            cpu = run([0x62, 0xF5, 0x6E, 0x08, op, 0xCB, 0xC3], setup2)
+            self.assertEqual(cpu.xmm[1] & 0xFFFF, want, hex(op))
+        # subnormal result: min subnormal * 0.5 rounds to zero (RNE
+        # tie to even), * 1.5 rounds to 2 quanta
+        def setup3(cpu):
+            cpu.xmm[2] = 0x0001
+            cpu.xmm[3] = h_bits(0.5)
+        cpu = run([0x62, 0xF5, 0x6E, 0x08, 0x59, 0xCB, 0xC3], setup3)
+        self.assertEqual(cpu.xmm[1] & 0xFFFF, 0)
+        def setup4(cpu):
+            cpu.xmm[2] = 0x0001
+            cpu.xmm[3] = h_bits(1.5)
+        cpu = run([0x62, 0xF5, 0x6E, 0x08, 0x59, 0xCB, 0xC3], setup4)
+        self.assertEqual(cpu.xmm[1] & 0xFFFF, 2)
+
+    def test_masking_broadcast_disp8(self):
+        def setup(cpu):
+            cpu.zmm[1] = pack_h([h_bits(9.0)] * 32)
+            cpu.zmm[2] = pack_h([h_bits(1.0)] * 32)
+            cpu.zmm[3] = pack_h([h_bits(2.0)] * 32)
+            cpu.k[2] = 0b101
+        # vaddph zmm1{k2}{z}, zmm2, zmm3
+        cpu = run([0x62, 0xF5, 0x6C, 0xCA, 0x58, 0xCB, 0xC3], setup)
+        got = lanes_h(cpu.zmm[1], 4)
+        self.assertEqual(got, [h_bits(3.0), 0, h_bits(3.0), 0])
+        # vaddph zmm1, zmm2, word [rax]{1to32}; disp8 form [rax+2]
+        addr = 0x10000 + 0x8000
+        def setup2(cpu):
+            cpu.reg["rax"] = addr
+            cpu.write(addr, struct.pack("<H", h_bits(0.25)))
+            cpu.zmm[2] = pack_h([h_bits(1.0)] * 32)
+        cpu = run([0x62, 0xF5, 0x6C, 0x58, 0x58, 0x08, 0xC3], setup2)
+        self.assertEqual(lanes_h(cpu.zmm[1], 32),
+                         [h_bits(1.25)] * 32)
+        # vaddsh xmm1, xmm2, word [rax] (scalar memory operand)
+        cpu = run([0x62, 0xF5, 0x6E, 0x08, 0x58, 0x08, 0xC3], setup2)
+        self.assertEqual(cpu.xmm[1] & 0xFFFF, h_bits(1.25))
+        # RN-SAE packed and scalar forms execute
+        cpu = run([0x62, 0xF5, 0x6C, 0x18, 0x58, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(3.0), h_bits(3.0)])
+        cpu = run([0x62, 0xF5, 0x6E, 0x18, 0x58, 0xCB, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1] & 0xFFFF, h_bits(3.0))
+
+    def test_fma_cmp_comish(self):
+        def setup(cpu):
+            cpu.zmm[1] = pack_h([h_bits(0.5)] * 32)
+            cpu.zmm[2] = pack_h([h_bits(2.0)] * 32)
+            cpu.zmm[3] = pack_h([h_bits(3.0)] * 32)
+        # vfmadd132ph: dest*src2 + src1 = 0.5*3+2
+        cpu = run([0x62, 0xF6, 0x6D, 0x48, 0x98, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 1), [h_bits(3.5)])
+        # vfmadd213ph: src1*dest + src2 = 2*0.5+3
+        cpu = run([0x62, 0xF6, 0x6D, 0x48, 0xA8, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 1), [h_bits(4.0)])
+        # vfmadd231ph: src1*src2 + dest = 2*3+0.5
+        cpu = run([0x62, 0xF6, 0x6D, 0x48, 0xB8, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 1), [h_bits(6.5)])
+        # vfmaddsub132ph: even lanes sub, odd add
+        cpu = run([0x62, 0xF6, 0x6D, 0x48, 0x96, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(-0.5), h_bits(3.5)])
+        # vcmpph k1, zmm2, zmm3, 1 (lt): 2 < 3 all lanes
+        cpu = run([0x62, 0xF3, 0x6C, 0x48, 0xC2, 0xCB, 0x01, 0xC3],
+                  setup)
+        self.assertEqual(cpu.k[1], 0xFFFFFFFF)
+        # vucomish xmm1, xmm3 with 0.5 vs 3.0 -> CF=1, ZF=PF=0
+        cpu = run([0x62, 0xF5, 0x7C, 0x08, 0x2E, 0xCB, 0xC3], setup)
+        self.assertTrue(cpu.cf)
+        self.assertFalse(cpu.zf or cpu.pf)
+
+    def test_converts(self):
+        def setup(cpu):
+            cpu.ymm[3] = pack_h([h_bits(float(i)) for i in range(16)])
+        # vcvtph2psx zmm1, ymm3
+        cpu = run([0x62, 0xF6, 0x7D, 0x48, 0x13, 0xCB, 0xC3], setup)
+        got = struct.unpack("<16f", cpu.zmm[1].to_bytes(64, "little"))
+        self.assertEqual(got, tuple(float(i) for i in range(16)))
+        # vcvtps2phx ymm1, zmm3 (src f32 lanes from zmm3 bit pattern
+        # is not meaningful; set f32 source instead)
+        def setup2(cpu):
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<16f", *[i * 0.5 for i in range(16)]),
+                "little")
+        cpu = run([0x62, 0xF5, 0x7D, 0x48, 0x1D, 0xCB, 0xC3], setup2)
+        self.assertEqual(lanes_h(cpu.ymm[1], 16),
+                         [h_bits(i * 0.5) for i in range(16)])
+        # vcvtph2dq zmm1, ymm3 / vcvttph2dq (1.5->2 round, ->1 trunc)
+        def setup3(cpu):
+            cpu.ymm[3] = pack_h([h_bits(1.5), h_bits(-2.5)] * 8)
+        cpu = run([0x62, 0xF5, 0x7D, 0x48, 0x5B, 0xCB, 0xC3], setup3)
+        self.assertEqual(struct.unpack(
+            "<4i", (cpu.zmm[1] & ((1 << 128) - 1)).to_bytes(16,
+                                                            "little")),
+            (2, -2, 2, -2))
+        cpu = run([0x62, 0xF5, 0x7E, 0x48, 0x5B, 0xCB, 0xC3], setup3)
+        self.assertEqual(struct.unpack(
+            "<4i", (cpu.zmm[1] & ((1 << 128) - 1)).to_bytes(16,
+                                                            "little")),
+            (1, -2, 1, -2))
+        # vcvtdq2ph ymm1, zmm3
+        def setup4(cpu):
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<16i", *range(16)), "little")
+        cpu = run([0x62, 0xF5, 0x7C, 0x48, 0x5B, 0xCB, 0xC3], setup4)
+        self.assertEqual(lanes_h(cpu.ymm[1], 16),
+                         [h_bits(float(i)) for i in range(16)])
+        # vcvtph2w / vcvtph2uw / vcvtw2ph zmm forms
+        def setup5(cpu):
+            cpu.zmm[3] = pack_h([h_bits(3.5), h_bits(-1.5)] * 16)
+        cpu = run([0x62, 0xF5, 0x7D, 0x48, 0x7D, 0xCB, 0xC3], setup5)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2), [4, 0xFFFE])
+        cpu = run([0x62, 0xF5, 0x7C, 0x48, 0x7D, 0xCB, 0xC3], setup5)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2), [4, 0x8000])
+        def setup6(cpu):
+            cpu.zmm[3] = pack_h([3, 0xFFFE] * 16)
+        cpu = run([0x62, 0xF5, 0x7E, 0x48, 0x7D, 0xCB, 0xC3], setup6)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(3.0), h_bits(-2.0)])
+        # vcvtph2pd zmm1, xmm3 / vcvtpd2ph xmm1, zmm3
+        def setup7(cpu):
+            cpu.xmm[3] = pack_h([h_bits(1.5)] * 8)
+        cpu = run([0x62, 0xF5, 0x7C, 0x48, 0x5A, 0xCB, 0xC3], setup7)
+        self.assertEqual(struct.unpack(
+            "<8d", cpu.zmm[1].to_bytes(64, "little")), (1.5,) * 8)
+        def setup8(cpu):
+            cpu.zmm[3] = int.from_bytes(
+                struct.pack("<8d", *[2.5] * 8), "little")
+        cpu = run([0x62, 0xF5, 0xFD, 0x48, 0x5A, 0xCB, 0xC3], setup8)
+        self.assertEqual(lanes_h(cpu.xmm[1], 8), [h_bits(2.5)] * 8)
+
+    def test_scalar_converts_and_moves(self):
+        def setup(cpu):
+            cpu.xmm[2] = pack_h([h_bits(9.0), h_bits(8.0)])
+            cpu.xmm[3] = pack_h([h_bits(2.5)])
+            cpu.reg["rax"] = 1000
+        # vcvtsh2si eax, xmm3 ; vcvtsh2usi eax, xmm3
+        cpu = run([0x62, 0xF5, 0x7E, 0x08, 0x2D, 0xC3, 0xC3], setup)
+        self.assertEqual(cpu.reg["rax"], 2)
+        cpu = run([0x62, 0xF5, 0x7E, 0x08, 0x79, 0xC3, 0xC3], setup)
+        self.assertEqual(cpu.reg["rax"], 2)
+        # vcvtsi2sh xmm1, xmm2, eax
+        cpu = run([0x62, 0xF5, 0x6E, 0x08, 0x2A, 0xC8, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1] & 0xFFFF,
+                         h_bits(1000.0))
+        self.assertEqual(lanes_h(cpu.xmm[1], 2)[1], h_bits(8.0))
+        # vcvtss2sh / vcvtsh2ss
+        def setup2(cpu):
+            cpu.xmm[2] = pack_h([h_bits(9.0)])
+            cpu.xmm[3] = struct.unpack(
+                "<I", struct.pack("<f", 1.25))[0]
+        cpu = run([0x62, 0xF5, 0x6C, 0x08, 0x1D, 0xCB, 0xC3], setup2)
+        self.assertEqual(cpu.xmm[1] & 0xFFFF, h_bits(1.25))
+        def setup3(cpu):
+            cpu.xmm[2] = 0
+            cpu.xmm[3] = h_bits(1.25)
+        cpu = run([0x62, 0xF6, 0x6C, 0x08, 0x13, 0xCB, 0xC3], setup3)
+        self.assertEqual(cpu.xmm[1] & 0xFFFFFFFF,
+                         struct.unpack("<I", struct.pack("<f", 1.25))[0])
+        # vmovsh xmm1, xmm2, xmm3 (merge) and vmovw forms
+        cpu = run([0x62, 0xF5, 0x6E, 0x08, 0x10, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.xmm[1], 2),
+                         [h_bits(2.5), h_bits(8.0)])
+        cpu = run([0x62, 0xF5, 0x7D, 0x08, 0x6E, 0xC8, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1], 1000)
+        def setup4(cpu):
+            cpu.xmm[1] = 0xBEEF
+        cpu = run([0x62, 0xF5, 0x7D, 0x08, 0x7E, 0xC8, 0xC3], setup4)
+        self.assertEqual(cpu.reg["rax"], 0xBEEF)
+        cpu = run([0x62, 0xF5, 0x7E, 0x08, 0x6E, 0xCB, 0xC3], setup)
+        self.assertEqual(cpu.xmm[1], h_bits(2.5))
+
+    def test_rcp_getexp_scalef_rndscale_fpclass(self):
+        def setup(cpu):
+            cpu.zmm[2] = pack_h([h_bits(3.0)] * 32)
+            cpu.zmm[3] = pack_h([h_bits(4.0), h_bits(2.0),
+                                 h_bits(0.5), h_bits(-1.0)] * 8)
+        # vrcpph zmm1, zmm3: exact-rounded reciprocal
+        cpu = run([0x62, 0xF6, 0x7D, 0x48, 0x4C, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(0.25), h_bits(0.5)])
+        # vrsqrtph zmm1, zmm3
+        cpu = run([0x62, 0xF6, 0x7D, 0x48, 0x4E, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(0.5), h_bits(1 / math.sqrt(2))])
+        # vgetexpph zmm1, zmm3: 4->2, 2->1, 0.5->-1, -1->0
+        cpu = run([0x62, 0xF6, 0x7D, 0x48, 0x42, 0xCB, 0xC3], setup)
+        self.assertEqual([h_val(v) for v in lanes_h(cpu.zmm[1], 4)],
+                         [2.0, 1.0, -1.0, 0.0])
+        # vscalefph zmm1, zmm2, zmm3: 3 * 2^floor(b)
+        cpu = run([0x62, 0xF6, 0x6D, 0x48, 0x2C, 0xCB, 0xC3], setup)
+        self.assertEqual([h_val(v) for v in lanes_h(cpu.zmm[1], 4)],
+                         [48.0, 12.0, 3.0, 1.5])
+        # vrndscaleph zmm1, zmm3, 0x00 (round to integer, RN)
+        def setup2(cpu):
+            cpu.zmm[3] = pack_h([h_bits(2.5), h_bits(3.5),
+                                 h_bits(-2.5), h_bits(0.25)] * 8)
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x08, 0xCB, 0x00, 0xC3],
+                  setup2)
+        self.assertEqual([h_val(v) for v in lanes_h(cpu.zmm[1], 4)],
+                         [2.0, 4.0, -2.0, 0.0])
+        # vfpclassph k1, zmm3, 0x40 (negative finite)
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x66, 0xCB, 0x40, 0xC3],
+                  setup)
+        self.assertEqual(cpu.k[1] & 0xF, 0b1000)
 
 
 class TestInventory(unittest.TestCase):

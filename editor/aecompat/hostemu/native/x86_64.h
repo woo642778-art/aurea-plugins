@@ -145,8 +145,15 @@ class X86 {
     uint64_t flags_word() const;
     void set_flags_word(uint64_t v);
     struct Rm { int reg; bool is_reg; uint64_t where; };
+    // imm_len is the immediate length following the ModRM/SIB/
+    // displacement; RIP-relative addressing is relative to the end
+    // of the whole instruction, so it must be added to the
+    // displacement base (mirrors x86_min._decode_modrm).  When
+    // imm_len_low_digit >= 0 it replaces imm_len for opcode-extension
+    // digits 0/1 (F6/F7 TEST forms, whose other digits have no imm).
     Rm decode_modrm(int r_bit, int x_bit, int b_bit, uint64_t seg_base,
-                    bool addr32);
+                    bool addr32, int imm_len = 0,
+                    int imm_len_low_digit = -1);
     uint64_t rm_get(const Rm& rm, int size, bool rex) const;
     void rm_set(const Rm& rm, uint64_t val, int size, bool rex);
     uint64_t shift_op(int digit, uint64_t val, int count, int bits);

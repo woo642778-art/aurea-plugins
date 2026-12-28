@@ -28,6 +28,7 @@ struct PeReport {
     std::vector<std::string> exports, import_dlls, missing_imports;
     int imports = 0, relocations_applied = 0, tls_callbacks = 0;
     int exception_entries = 0;
+    int tls_index = -1;
 };
 
 class PeRuntime {
@@ -63,6 +64,7 @@ class PeRuntime {
     int depth_ = 0;
     uint32_t last_error_ = 0;
     std::map<uint64_t, uint64_t> tls_;
+    uint64_t tls_template_block_ = 0;
     uint64_t tls_next_ = 0, tls_slots_ = 0;
     std::vector<uint64_t> atexit_;
     uint32_t rand_state_ = 1;
@@ -77,11 +79,40 @@ class PeRuntime {
 // ---- PF ABI (offsets identical to pf_abi.py / ae_minimal.h) ----
 namespace pf {
 constexpr int kInDataSize = 400, kOutDataSize = 408, kLayerDefSize = 120;
-constexpr int kParamUOffset = 64, kParamDefSize = 184;
+constexpr int kParamUOffset = 56, kParamDefSize = 176;
 constexpr int kCmdAbout = 0, kCmdGlobalSetup = 1, kCmdGlobalSetdown = 3,
               kCmdParamsSetup = 4, kCmdSequenceSetup = 5,
               kCmdSequenceSetdown = 8, kCmdFrameSetup = 10,
-              kCmdRender = 11, kCmdFrameSetdown = 12;
+              kCmdRender = 11, kCmdFrameSetdown = 12,
+              kCmdSmartPreRender = 23, kCmdSmartRender = 24;
+// GPU selectors (AE 16.0+), verified 2026-12-29 against the public
+// after-effects-sys bindings, identical to pf_abi.py PF_CMD /
+// ae_minimal.h: SMART_RENDER_GPU=31, GPU_DEVICE_SETUP=32,
+// GPU_DEVICE_SETDOWN=33.  (Earlier revisions modelled 26/27/28,
+// which are not the GPU selectors.)  This host never sends them:
+// see NativeAeHost::gpu_fallback_report().
+constexpr int kCmdSmartRenderGpu = 31, kCmdGpuDeviceSetup = 32,
+              kCmdGpuDeviceSetdown = 33;
+// PF_OutFlag2 bits (same verified source; FLOAT_COLOR_AWARE is
+// 1<<12, not 1<<5).  Only bits this host acts on are named.
+constexpr uint32_t kOutFlag2SupportsQueryDynamicFlags = 1u << 0;
+constexpr uint32_t kOutFlag2SupportsSmartRender = 1u << 10;
+constexpr uint32_t kOutFlag2FloatColorAware = 1u << 12;
+constexpr uint32_t kOutFlag2SupportsGpuRenderF32 = 1u << 25;
+constexpr uint32_t kOutFlag2SupportsThreadedRendering = 1u << 27;
+constexpr uint32_t kOutFlag2SupportsDirectxRendering = 1u << 29;
+// PF_RenderOutputFlags (PF_PreRenderOutput.flags, short at +34).
+constexpr int kRenderOutputReturnsExtraPixels = 1;
+constexpr int kRenderOutputGpuRenderPossible = 2;
+// PF_GPU_Framework: what_gpu offered to the guest.  Always NONE.
+constexpr int kGpuFrameworkNone = 0, kGpuFrameworkOpenCl = 1,
+              kGpuFrameworkMetal = 2, kGpuFrameworkCuda = 3,
+              kGpuFrameworkDirectx = 4;
+// Suite a GPU guest acquires for device/context/queue and GPU world
+// data.  Not served: AcquireSuite fails and the request is recorded
+// in missing_suites / gpu_suite_requests, never faked.
+constexpr const char* kGpuDeviceSuiteName = "PF GPU Device Suite";
+constexpr int kGpuDeviceSuiteVersion = 1;
 }  // namespace pf
 
 struct GuestParam {
@@ -107,6 +138,18 @@ struct PfOut {
     std::string return_msg;
 };
 
+// CPU-fallback contract state, mirroring
+// native_host.NativeAEHost.gpu_fallback_report().
+struct GpuFallbackReport {
+    bool declared_gpu_render_f32 = false;
+    bool declared_directx = false;
+    std::string offered_framework = "NONE";
+    std::vector<std::string> gpu_selectors_sent;  // always empty
+    int gpu_render_possible_claims = 0;
+    std::vector<std::string> gpu_suite_requests;
+    std::string render_path = "cpu";
+};
+
 class NativeAeHost {
   public:
     PeRuntime& rt;
@@ -114,6 +157,22 @@ class NativeAeHost {
     int width = 0, height = 0;
     std::vector<GuestParam> params;
     std::vector<std::string> call_log, missing_suites, suite_calls;
+    // GPU fallback contract state (see gpu_fallback_report()): this
+    // host offers no GPU device, ever.  Declared capability is
+    // recorded from GLOBAL_SETUP flags2; per-frame
+    // GPU_RENDER_POSSIBLE claims and GPU-suite requests are
+    // recorded, not honoured with a fake device.
+    bool gpu_declared_f32 = false;
+    bool gpu_declared_directx = false;
+    int gpu_render_possible_claims = 0;
+    std::vector<std::string> gpu_suite_requests;
+    // Last SMART_PRE_RENDER output, as read back (mirrors
+    // native_host.py smart_pre_flags / smart_result_rect /
+    // smart_max_result_rect).
+    int smart_pre_flags = 0;
+    int smart_result_rect[4] = {0, 0, 0, 0};
+    int smart_max_result_rect[4] = {0, 0, 0, 0};
+    GpuFallbackReport gpu_fallback_report() const;
     std::vector<int> utils_calls;
     PfOut out;
 
@@ -132,8 +191,21 @@ class NativeAeHost {
     // Layer-local frame time for PF_InData.current_time (patch
     // 0042); time_scale stays 30, so current_time = seconds * 30.
     double time_seconds = 0;
-    // float ARGB pixels in/out (width*height*4 floats)
+    // float ARGB pixels in/out (width*height*4 floats).  Effects
+    // that set PF_OutFlag2_SUPPORTS_SMART_RENDER (1<<10) in
+    // GLOBAL_SETUP are driven through SMART_PRE_RENDER/SMART_RENDER
+    // (measured with the real Flinch .aex); others use the legacy
+    // FRAME_SETUP/RENDER/FRAME_SETDOWN sequence.
     std::vector<float> render(const std::vector<float>& pixels, int w, int h);
+    std::vector<float> smart_render(const std::vector<float>& pixels,
+                                    int w, int h);
+    // 8bpc ARGB bytes in/out (width*height*4 bytes), same
+    // SmartFX-vs-legacy dispatch as render().
+    std::vector<uint8_t> render8(const std::vector<uint8_t>& pixels,
+                                 int w, int h);
+    std::vector<uint8_t> smart_render8(const std::vector<uint8_t>& pixels,
+                                       int w, int h);
+    uint32_t global_out_flags2 = 0;
     void shutdown();
 
   private:
@@ -156,6 +228,12 @@ class NativeAeHost {
     void refresh_in_data();
     void read_out_data();
     void materialise_params();
+    std::vector<uint8_t> smart_render_raw(const uint8_t* data, size_t size,
+                                          int w, int h, int px_size,
+                                          int bitdepth, int world_flags);
+    std::vector<uint8_t> legacy_render_raw(const uint8_t* data, size_t size,
+                                           int w, int h, int px_size,
+                                           int world_flags);
     GuestParam parse_param_def(uint64_t addr);
     void write_param_def(uint64_t addr, const GuestParam& p);
     void write_layer_def(uint64_t addr, uint64_t data, int w, int h,

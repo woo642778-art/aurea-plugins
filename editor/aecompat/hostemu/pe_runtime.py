@@ -316,7 +316,7 @@ class PERuntime:
             cur = struct.unpack("<Q", self.mem.read(addr, 8))[0]
             if cur in (0, 0x2B992DDFA232):
                 self.mem.write(addr, struct.pack(
-                    "<Q", 0x9E3779B97F4A7C15 ^ self.load_base))
+                    "<Q", (0x9E3779B97F4A7C15 ^ self.load_base) & 0x0000FFFFFFFFFFFF))
 
     def _tls_callbacks(self, pe):
         rva, _size = pe.directories[pe_loader.DIR_TLS]
@@ -570,20 +570,49 @@ class PERuntime:
         return True
 
     # ------------------------------------------------------------- misc
+    def _read_until(self, addr, limit, terminator):
+        """Read up to limit bytes stopping at terminator, without
+        crossing into unmapped pages past a short allocation."""
+        out = bytearray()
+        while len(out) < limit:
+            chunk = min(256, limit - len(out))
+            try:
+                data = self.mem.read(addr + len(out), chunk)
+            except GuestMemoryError:
+                # shrink to the mapped prefix of this chunk
+                data = b""
+                for n in range(chunk - 1, 0, -1):
+                    try:
+                        data = self.mem.read(addr + len(out), n)
+                        break
+                    except GuestMemoryError:
+                        continue
+                out += data
+                break
+            out += data
+            if terminator in bytes(out):
+                break
+        return bytes(out)
+
     def cstr(self, addr, limit=8192):
         if not addr:
             return ""
-        return self.mem.read(addr, limit).split(b"\0")[0].decode(
+        return self._read_until(addr, limit, b"\0").split(b"\0")[0].decode(
             "utf-8", "replace")
 
     def wcstr(self, addr, limit=4096):
         if not addr:
             return ""
-        raw = self.mem.read(addr, limit * 2)
-        end = raw.find(b"\0\0")
+        raw = self._read_until(addr, limit * 2, b"\0\0")
+        # find NUL wchar at an even offset
+        end = -1
+        for i in range(0, len(raw) - 1, 2):
+            if raw[i] == 0 and raw[i + 1] == 0:
+                end = i
+                break
         if end >= 0:
-            raw = raw[:end + (end % 2)]
-        return raw.decode("utf-16-le", "replace")
+            raw = raw[:end]
+        return raw[:len(raw) // 2 * 2].decode("utf-16-le", "replace")
 
     def format_guest(self, fmt, cpu, first=1):
         out = []
@@ -666,7 +695,7 @@ class PERuntime:
     _DATA_IMPORTS = {
         "_tls_index": 0,
         "_Init_thread_epoch": 0xFFFFFFFF,
-        "__security_cookie": 0x9E3779B97F4A7C15,
+        "__security_cookie": 0x000079B97F4A7C15,
         "_fltused": 0x9875,
         "__guard_fids_table": 0,
         "__guard_fids_count": 0,
@@ -1145,7 +1174,8 @@ class PERuntime:
 
         S["FreeLibrary"] = ret_const(1)
         S["GetModuleFileNameA"] = lambda cpu: self._module_filename(cpu)
-        S["GetModuleFileNameW"] = S["GetModuleFileNameA"]
+        S["GetModuleFileNameW"] = lambda cpu: self._module_filename(
+            cpu, wide=True)
         S["GetCurrentProcess"] = ret_const(0xFFFFFFFFFFFFFFFF)
         S["GetCurrentThread"] = ret_const(0xFFFFFFFFFFFFFFFE)
         S["GetCurrentProcessId"] = ret_const(1)
@@ -1293,8 +1323,43 @@ class PERuntime:
         S["SetEvent"] = ret_const(1)
         S["ResetEvent"] = ret_const(1)
         S["WaitForSingleObject"] = ret_const(0)
+        S["WaitForSingleObjectEx"] = ret_const(0)
         S["WaitForMultipleObjects"] = ret_const(0)
+        S["WaitForMultipleObjectsEx"] = ret_const(0)
         S["CloseHandle"] = ret_const(1)
+        S["TryAcquireSRWLockExclusive"] = ret_const(1)
+        S["TryAcquireSRWLockShared"] = ret_const(1)
+        S["InitializeCriticalSectionEx"] = ret_const(1)
+
+        def _exit_code_thread(cpu):
+            if cpu.arg(1):
+                self.mem.write(cpu.arg(1), struct.pack("<I", 0))
+            cpu.set_return(1)
+        S["GetExitCodeThread"] = _exit_code_thread
+
+        def _startup_info(cpu):
+            addr = cpu.arg(0)
+            if addr:
+                self.mem.write(addr, bytes(104))
+                self.mem.write(addr, struct.pack("<I", 104))  # cb
+            cpu.set_return(0)
+        S["GetStartupInfoA"] = _startup_info
+        S["GetStartupInfoW"] = _startup_info
+
+        def _pc_to_file_header(cpu):
+            pc, base_p = cpu.arg(0), cpu.arg(1)
+            size = 0
+            if self.pe is not None:
+                size = max((s.virtual_address + s.virtual_size
+                            for s in self.pe.sections), default=0)
+            inside = self.load_base <= pc < self.load_base + size
+            if base_p:
+                self.mem.write(base_p, struct.pack(
+                    "<Q", self.load_base if inside else 0))
+            cpu.set_return(self.load_base if inside else 0)
+        S["RtlPcToFileHeader"] = _pc_to_file_header
+        S["ExitThread"] = S["_exit"]
+        S["FreeLibraryAndExitThread"] = S["_exit"]
         S["CreateThread"] = ret_const(0x1003)   # recorded, not run
         S["_beginthreadex"] = ret_const(0x1003)
         S["GetThreadPriority"] = ret_const(0)
@@ -1338,8 +1403,92 @@ class PERuntime:
         S["GetFileAttributesW"] = S["GetFileAttributesA"]
         S["DeleteFileA"] = ret_const(0)
         S["FindFirstFileA"] = S["CreateFileA"]
+        S["FindFirstFileW"] = S["CreateFileA"]
+        S["FindFirstFileExA"] = S["CreateFileA"]
+        S["FindFirstFileExW"] = S["CreateFileA"]
         S["FindNextFileA"] = ret_const(0)
+        S["FindNextFileW"] = ret_const(0)
         S["FindClose"] = ret_const(1)
+        S["GetFileType"] = ret_const(1)          # FILE_TYPE_DISK
+        S["SetStdHandle"] = ret_const(1)
+        S["FlushFileBuffers"] = ret_const(1)
+        S["GetConsoleOutputCP"] = ret_const(65001)
+        S["GetConsoleCP"] = ret_const(65001)
+        S["GetACP"] = ret_const(1252)
+        S["GetOEMCP"] = ret_const(437)
+        S["IsValidCodePage"] = lambda cpu: cpu.set_return(
+            1 if cpu.arg(0) in (0, 437, 1252, 1200, 1201, 65001) else 0)
+
+        def _cp_info(cpu):
+            addr = cpu.arg(1)
+            if addr:
+                self.mem.write(addr, bytes(20))
+                self.mem.write(addr, struct.pack("<I", 1))  # MaxCharSize
+                self.mem.write(addr + 4, b"?\0")             # DefaultChar
+            cpu.set_return(1)
+        S["GetCPInfo"] = _cp_info
+        S["GetCPInfoExA"] = _cp_info
+        S["GetCPInfoExW"] = _cp_info
+
+        def _env_strings_w(cpu):
+            raw = "PATH=C:\\ae\0\0".encode("utf-16-le")
+            cpu.set_return(self.alloc_bytes(raw))
+        S["GetEnvironmentStringsW"] = _env_strings_w
+        S["GetEnvironmentStringsA"] = lambda cpu: cpu.set_return(
+            self.alloc_bytes(b"PATH=C:\\ae\0\0"))
+        S["FreeEnvironmentStringsW"] = ret_const(1)
+        S["FreeEnvironmentStringsA"] = ret_const(1)
+
+        def _lc_map_w(cpu):
+            # LCMapStringW(locale, flags, src, src_len, dst, dst_len)
+            flags, src, src_len = cpu.arg(1), cpu.arg(2), _signed(cpu.arg(3))
+            dst, dst_len = cpu.arg(4), _signed(cpu.arg(5))
+            text = self.wcstr(src)
+            if src_len >= 0:
+                text = text[:src_len]
+            if flags & 0x00000200:      # LCMAP_UPPERCASE
+                text = text.upper()
+            elif flags & 0x00000100:    # LCMAP_LOWERCASE
+                text = text.lower()
+            raw = text.encode("utf-16-le") + b"\0\0"
+            need = len(raw) // 2
+            if dst and dst_len >= need:
+                self.mem.write(dst, raw)
+            cpu.set_return(need)
+        S["LCMapStringW"] = _lc_map_w
+        S["LCMapStringEx"] = _lc_map_w
+
+        def _string_type_w(cpu):
+            # GetStringTypeW(info_type, src, len, out WORDs)
+            src, n, out = cpu.arg(1), _signed(cpu.arg(2)), cpu.arg(3)
+            text = self.wcstr(src)
+            if n < 0:
+                n = len(text)
+            for i in range(n):
+                ch = text[i] if i < len(text) else "\0"
+                v = 0
+                if ch.isalpha():
+                    v |= 0x0001          # C1_ALPHA
+                if ch.isupper():
+                    v |= 0x0002          # C1_UPPER
+                if ch.islower():
+                    v |= 0x0004          # C1_LOWER
+                if ch.isdigit():
+                    v |= 0x0008          # C1_DIGIT
+                if ch.isspace():
+                    v |= 0x0020          # C1_SPACE
+                if out:
+                    self.mem.write(out + 2 * i, struct.pack("<H", v))
+            cpu.set_return(1)
+        S["GetStringTypeW"] = _string_type_w
+        S["GetStringTypeA"] = _string_type_w
+
+        def _shell_execute(cpu):
+            self.debug_output.append(
+                f"ShellExecute: {self.cstr(cpu.arg(2))}")
+            cpu.set_return(33)           # >32: success per Win32 docs
+        S["ShellExecuteA"] = _shell_execute
+        S["ShellExecuteW"] = _shell_execute
         S["RegOpenKeyExA"] = ret_const(2)
         S["RegOpenKeyExW"] = ret_const(2)
         S["RegQueryValueExA"] = ret_const(2)
@@ -1633,12 +1782,19 @@ class PERuntime:
         self.mem.write(addr + 32, struct.pack("<I", 1))   # processors
         cpu.set_return(0)
 
-    def _module_filename(self, cpu):
+    def _module_filename(self, cpu, wide=False):
         buf, size = cpu.arg(1), cpu.arg(2)
-        raw = b"C:\\ae\\plugin.aex"
-        if buf and size:
-            self.mem.write(buf, raw[:size - 1] + b"\0")
-        cpu.set_return(min(len(raw), size))
+        text = "C:\\ae\\plugin.aex"
+        if wide:
+            raw = text.encode("utf-16-le")
+            if buf and size:
+                self.mem.write(buf, raw[:2 * (size - 1)] + b"\0\0")
+            cpu.set_return(min(len(text), size))
+        else:
+            raw = text.encode()
+            if buf and size:
+                self.mem.write(buf, raw[:size - 1] + b"\0")
+            cpu.set_return(min(len(raw), size))
 
     def _heap_realloc(self, cpu):
         old, size = cpu.arg(2), cpu.arg(3)
@@ -1669,19 +1825,56 @@ class PERuntime:
         cpu.set_return(cur)
 
     def _mb2wc(self, cpu):
-        src, dst, cap = cpu.arg(2), cpu.arg(4), cpu.arg(5)
-        text = self.cstr(src)
-        if dst and cap:
-            raw = text.encode("utf-16-le")[:2 * (cap - 1)] + b"\0\0"
-            self.mem.write(dst, raw)
-        cpu.set_return(len(text) + 1)
+        # (cp, flags, src, src_len, dst, dst_cap); src_len<0 means
+        # NUL-terminated.  Read exactly src_len bytes (the CRT locale
+        # init converts all 256 byte values, including NUL).  With
+        # MB_ERR_INVALID_CHARS (flags&1) undefined CP1252 bytes fail
+        # the whole conversion, as on Windows (Flinch CRT measured).
+        cp, flags = cpu.arg(0), cpu.arg(1)
+        src, n, dst, cap = cpu.arg(2), _signed(cpu.arg(3)), cpu.arg(4), \
+            _signed(cpu.arg(5))
+        if n >= 0:
+            raw = self.mem.read(src, n)
+        else:
+            raw = self._read_until(src, 8192, b"\0").split(b"\0")[0] + b"\0"
+        codec = "cp1252" if cp in (0, 1252) else "latin-1"
+        try:
+            text = raw.decode(codec)
+        except UnicodeDecodeError:
+            if flags & 1:
+                cpu.set_return(0)
+                return
+            text = raw.decode(codec, "replace")
+        need = len(text)
+        if dst and cap > 0:
+            out = text.encode("utf-16-le")[:2 * cap]
+            self.mem.write(dst, out)
+            cpu.set_return(min(need, cap))
+        else:
+            cpu.set_return(need)
 
     def _wc2mb(self, cpu):
-        src, dst, cap = cpu.arg(2), cpu.arg(4), cpu.arg(5)
-        text = self.wcstr(src)
-        if dst and cap:
-            self.mem.write(dst, text.encode()[:cap - 1] + b"\0")
-        cpu.set_return(len(text) + 1)
+        # Explicit src_len converts exactly that many UTF-16 code
+        # units, embedded NULs included (Windows semantics; the
+        # Flinch CRT converts its environment block this way --
+        # measured divergence from the C++ host, which already did
+        # this).  src_len<0 is NUL-terminated, terminator included.
+        src, n, dst, cap = cpu.arg(2), _signed(cpu.arg(3)), cpu.arg(4), \
+            _signed(cpu.arg(5))
+        if n >= 0:
+            text = self.mem.read(src, 2 * n).decode(
+                "utf-16-le", "replace")
+            raw_all = text.encode("cp1252", "replace")
+            need = len(raw_all)
+        else:
+            text = self.wcstr(src)
+            raw_all = text.encode("cp1252", "replace") + b"\0"
+            need = len(raw_all)
+        if dst and cap > 0:
+            self.mem.write(dst, raw_all[:cap])
+            cpu.set_return(min(need, cap))
+        else:
+            cpu.set_return(need)
 
     # ------------------------------------------------------- exceptions
     def _caller_context(self, cpu):

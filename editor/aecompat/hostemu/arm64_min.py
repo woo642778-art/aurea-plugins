@@ -109,11 +109,32 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     .b, .d from .h), rdsvl, mova tile-slice <-> z (horizontal and
     vertical slices, h/s/d/q element views).  ZA is a 16x16-byte
     array; tiles are views into it.
+  SVE gather/scatter at VL=128: ld1{b,h,w,d}/ld1s{b,h,w} gather
+    and st1{b,h,w,d} scatter, scalar+vector (uxtw/sxtw/lsl and
+    unscaled) and vector+imm forms, .s (4 lanes) and .d (2 lanes)
+    index elements, zeroing loads.  ldff1 gather executes as ld1
+    (this interpreter models no memory faults, so first-fault
+    suppression is unobservable).
+  SME2 subset at SVL=128 (VL/SVL fixed at 128 bits): multi-vector
+    contiguous ld1/st1 {b,h,w,d} x2/x4 governed by a PN
+    predicate-as-counter, whilelt/le/lo/ls/gt/ge/hi/hs pn (vlx2/
+    vlx4) and ptrue pn, multi-vector add (b/h/w/d x2/x4, single
+    vector operand) and fmul (h/s/d x2/x4, single vector operand),
+    ldr/str zt0 (512-bit lookup-table state preserved; LUTI2/4
+    themselves are not implemented).  PN internal representation:
+    p[8..15] hold an extended byte-lane mask over up to four
+    vectors (bit i = byte lane i of the multi-vector stream),
+    NOT the architectural predicate-as-counter bit encoding;
+    guest code that only produces PN via while*/ptrue pn and
+    consumes it in multi-vector ld1/st1 observes correct
+    behaviour, but the memory image of a stored PN register
+    differs from hardware.
 
 NOT implemented (raise UnsupportedInstruction with pc + encoding):
-  the rest of SVE/SME (gather/scatter, SVE2 crypto/bit-permute,
-  SME2 multi-vector, streaming-mode VL changes -- VL/SVL are fixed
-  at 128 bits here), NEON crypto (AES/SHA1/SHA256), exceptions
+  the rest of SVE/SME (SVE2 crypto/bit-permute, SME2 LUTI2/4,
+  multi-vector mova/FMLA/clamp, FP8 dot products, streaming-mode
+  VL changes -- VL/SVL are fixed at 128 bits here), NEON crypto
+  (AES/SHA1/SHA256), exceptions
   (svc/brk/hlt), FPCR/FPSR rounding modes (round-to-nearest-even
   only), denormal flushing control, precise FP exception flags,
   and system registers other than the ones listed above.
@@ -160,6 +181,9 @@ SUPPORTED = (
     "sve vl128 ptrue/while/cnt/inc/rdvl, predicated int+fp arith",
     "sve ld1/st1 contiguous, compares, predicate logic, sel/dup",
     "sme svl128 smstart/smstop/zero/fmopa/bfmopa/smopa/mova",
+    "sve ld1 gather / st1 scatter (scalar+vec, vec+imm, ldff1=ld1)",
+    "sme2 multi-vector ld1/st1 x2/x4 + pn while/ptrue (vl128)",
+    "sme2 multi-vector add/fmul single-operand x2/x4, ldr/str zt0",
 )
 
 COND_NAMES = ("eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc",
@@ -293,6 +317,9 @@ class ARM64CPU:
         self.za = bytearray(256)
         self.streaming_mode = False
         self.za_enabled = False
+        # SME2 ZT0 lookup-table register (512 bits); ldr/str zt0
+        # preserve it, LUTI2/4 execution is not implemented.
+        self.zt = bytearray(64)
 
     # -- register helpers -------------------------------------------------
     def get_x(self, reg, sp_ok=False):
@@ -864,8 +891,8 @@ class ARM64CPU:
         # ---- SVE / SME (fixed VL/SVL = 128 bits) --------------------------
         top_byte = (w >> 24) & 0xFF
         if top_byte in (0x04, 0x05, 0x24, 0x25, 0x64, 0x65,
-                        0x80, 0x81, 0xA0, 0xA1, 0xA4, 0xA5,
-                        0xC0, 0xC1, 0xE4, 0xE5):
+                        0x80, 0x81, 0x84, 0x85, 0xA0, 0xA1, 0xA4, 0xA5,
+                        0xC0, 0xC1, 0xC4, 0xC5, 0xE1, 0xE4, 0xE5):
             if self._sve_sme(pc, w):
                 return
             unsupported("SVE/SME encoding outside implemented subset")
@@ -1210,9 +1237,28 @@ class ARM64CPU:
                    else old[i] for i in range(128 // es)]
             self.z[rd] = self._pack_lanes(out, es, 128)
 
+        # ---------------- SME2 multi-vector / ZT ----------------
+        if top == 0xA0 and ((w >> 21) & 7) in (2, 3):
+            return self._sme2_multi_ldst(pc, w)
+        if top == 0xC1 and ((w >> 13) & 7) in (5, 7):
+            return self._sme2_multi_arith(pc, w)
+        if top == 0xE1:
+            # ldr/str zt0, [xn] (only addressing form)
+            if (w & 0xFFFFFC1F) == 0xE11F8000:
+                addr = self.get_x(rn, sp_ok=True)
+                self.zt = bytearray(self.mem.read(addr, 64))
+                return True
+            if (w & 0xFFFFFC1F) == 0xE13F8000:
+                addr = self.get_x(rn, sp_ok=True)
+                self.mem.write(addr, bytes(self.zt))
+                return True
+            return False
         # ---------------- SME ----------------
         if top in (0x80, 0x81, 0xA0, 0xA1, 0xC0, 0xC1):
             return self._sme(pc, w)
+        # ---------------- SVE gather ----------------
+        if top in (0x84, 0x85, 0xC4, 0xC5):
+            return self._sve_gather_scatter(pc, w)
         # ---------------- SVE load/store contiguous ----------------
         if top in (0xA4, 0xA5, 0xE4, 0xE5):
             return self._sve_ldst(pc, w)
@@ -1434,6 +1480,41 @@ class ARM64CPU:
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 22) & 3
         esize = 8 << size
+        # SME2 predicate-as-counter: ptrue pn (mask 0x25206000,
+        # rd = 16 + (pn-8)) and while* pn, xn, xm, vlx2/vlx4
+        # (bit15 set, bits15-13 = 2/3, kind bits12-10, variant
+        # bit3, rd = 16 + (pn-8) + variant*8).  Stored as an
+        # extended byte-lane mask; see module docstring.
+        if (w & 0xFF3FE000) == 0x25206000 and (rd >> 4) == 1:
+            pg = 8 + (rd & 7)
+            count = 4 * 128 // esize
+            mask = 0
+            for i in range(count):
+                mask |= 1 << (i * (esize // 8))
+            self.p[pg] = mask
+            return True
+        if ((w >> 21) & 1) and ((w >> 13) & 7) in (2, 3) and \
+                (rd >> 4) == 1:
+            vlx = 4 if ((w >> 13) & 7) == 3 else 2
+            kind = (w >> 10) & 3
+            variant = (rd >> 3) & 1
+            pg = 8 + (rd & 7)
+            a, b = self.get_x(rn), self.get_x(rm)
+            sa, sb = _sext(a, 64), _sext(b, 64)
+            if kind == 1:                     # lt/le (signed)
+                count = sb - sa + variant
+            elif kind == 3:                   # lo/ls (unsigned)
+                count = b - a + variant
+            elif kind == 0:                   # gt/ge (signed)
+                count = sa - sb - 1 + variant
+            else:                             # hi/hs (unsigned)
+                count = a - b - 1 + variant
+            count = max(0, min(count, vlx * 128 // esize))
+            mask = 0
+            for i in range(count):
+                mask |= 1 << (i * (esize // 8))
+            self.p[pg] = mask
+            return True
         # ptrue / pfalse
         if (w & 0xFF3FE000) == 0x2518E000:
             if (w >> 10) & 1:                 # pfalse
@@ -1834,9 +1915,187 @@ class ARM64CPU:
             return True
         return False
 
+    def _sve_gather_scatter(self, pc, w):
+        """SVE gather load / scatter store at VL=128.
+
+        Encodings clang-verified.  Fields: msize bits24-23 (memory
+        element 8<<msize), Zm/imm5 bits20-16, Pg bits12-10,
+        Rn/Zn bits9-5, Zt bits4-0, cls bits15-13.
+        Gather (top 0x84/0x85 .s index, 0xC4/0xC5 .d index):
+        cls bit15 = vector+imm form (with bit22=0) or .d index,
+        bit14 = unsigned (vs sign-extending ld1s*), bit13 = ldff1
+        (executed as ld1; no fault model).  Scalar+vector form:
+        bit22 = sxtw (.s) / set (.d), bit21 = scaled by msize.
+        Scatter (top 0xE4/0xE5): cls 5 = .d vector (bit22=0) or
+        vector+imm (bit22=1, bit21 = .s index), cls 4/6 = .s
+        vector uxtw/sxtw, bit21 = scaled."""
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        pg = (w >> 10) & 7
+        cls = (w >> 13) & 7
+        msize = (w >> 23) & 3
+        mem_esize = 8 << msize
+        mem_bytes = mem_esize // 8
+        top = (w >> 24) & 0xFF
+        scaled = (w >> 21) & 1
+        scale = msize if scaled else 0
+
+        def addresses(dest_esize, imm_form, sxtw):
+            lanes = self._lanes(self.z[rn if imm_form else rm],
+                                dest_esize, 128)
+            out = []
+            if imm_form:
+                offset = rm * mem_bytes
+                for lane in lanes:
+                    out.append((lane + offset) & MASK64)
+            else:
+                base = self.get_x(rn, sp_ok=True)
+                for lane in lanes:
+                    if dest_esize == 32:
+                        idx = _sext(lane, 32) if sxtw else lane
+                        out.append((base + (idx << scale)) & MASK64)
+                    else:
+                        out.append((base + (lane << scale)) & MASK64)
+            return out
+
+        if top in (0xE4, 0xE5):               # scatter store
+            if cls == 5 and ((w >> 22) & 1):
+                dest_esize = 32 if scaled else 64
+                addrs = addresses(dest_esize, True, False)
+            elif cls == 5:
+                dest_esize = 64
+                addrs = addresses(dest_esize, False, False)
+            elif cls in (4, 6):
+                dest_esize = 32
+                addrs = addresses(dest_esize, False, cls == 6)
+            else:
+                return False
+            if mem_esize > dest_esize:
+                return False
+            vals = self._lanes(self.z[rd], dest_esize, 128)
+            for i, addr in enumerate(addrs):
+                if self._pred_active(pg, dest_esize, i):
+                    self.mem.write_int(addr, vals[i], mem_bytes)
+            return True
+        # gather load
+        dest_esize = 64 if (w >> 30) & 1 else 32
+        if mem_esize > dest_esize:
+            return False
+        unsigned = (w >> 14) & 1
+        imm_form = ((w >> 22) & 1) == 0 and ((w >> 15) & 1) == 1
+        if imm_form:
+            addrs = addresses(dest_esize, True, False)
+        else:
+            sxtw = dest_esize == 32 and ((w >> 22) & 1)
+            addrs = addresses(dest_esize, False, sxtw)
+        out = []
+        for i, addr in enumerate(addrs):
+            if self._pred_active(pg, dest_esize, i):
+                v = self.mem.read_int(addr, mem_bytes)
+                if not unsigned:
+                    v = _sext(v, mem_esize) & ((1 << dest_esize) - 1)
+                out.append(v)
+            else:
+                out.append(0)                 # /z zeroing
+        self.z[rd] = self._pack_lanes(out, dest_esize, 128)
+        return True
+
+    def _sme2_multi_ldst(self, pc, w):
+        """SME2 multi-vector contiguous ld1/st1 x2/x4 at SVL=128.
+        top 0xA0, bits23-21 = 010 load / 011 store, imm4 bits19-16
+        (offset = imm4 * count * VL bytes), cls bits15-13 =
+        msize | (x4 ? 4 : 0), PN bits12-10 (pn8+field), Rn, Zt
+        group base.  PN mask representation: see module docstring."""
+        rd, rn = w & 31, (w >> 5) & 31
+        if (w >> 20) & 1:
+            return False
+        store = (w >> 21) & 1
+        cls = (w >> 13) & 7
+        esize = 8 << (cls & 3)
+        count = 4 if cls & 4 else 2
+        if rd + count > 32:
+            return False
+        pg = 8 + ((w >> 10) & 7)
+        imm4 = _sext((w >> 16) & 0xF, 4)
+        base = (self.get_x(rn, sp_ok=True)
+                + imm4 * count * 16) & MASK64
+        per = 128 // esize
+        elem_bytes = esize // 8
+        mask = self.p[pg]
+
+        def active(stream_index):
+            return (mask >> (stream_index * elem_bytes)) & 1
+
+        if store:
+            for vec in range(count):
+                vals = self._lanes(self.z[rd + vec], esize, 128)
+                for i, v in enumerate(vals):
+                    j = vec * per + i
+                    if active(j):
+                        self.mem.write_int(base + j * elem_bytes, v,
+                                           elem_bytes)
+            return True
+        for vec in range(count):
+            out = []
+            for i in range(per):
+                j = vec * per + i
+                out.append(self.mem.read_int(base + j * elem_bytes,
+                                             elem_bytes)
+                           if active(j) else 0)
+            self.z[rd + vec] = self._pack_lanes(out, esize, 128)
+        return True
+
+    def _sme2_multi_arith(self, pc, w):
+        """SME2 multi-vector add / fmul with a single-vector
+        operand, x2/x4, at SVL=128.  top 0xC1; size bits23-22;
+        add: cls 5, Zm bits20-16, x4 bit11, bits9-5 = 24
+        (destructive: destination group is the first source);
+        fmul: cls 7, bits20-16 = Zm*2 + (x4 ? 1 : 0), Zn group
+        base bits9-5, Zd group base bits4-0."""
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        size = (w >> 22) & 3
+        esize = 8 << size
+        cls = (w >> 13) & 7
+        if cls == 5:                          # add
+            if rn != 24:
+                return False
+            count = 4 if (w >> 11) & 1 else 2
+            if (w >> 10) & 1 or (w >> 12) & 1:
+                return False
+            zm = rm
+            if rd + count > 32:
+                return False
+            b = self._lanes(self.z[zm], esize, 128)
+            for vec in range(count):
+                a = self._lanes(self.z[rd + vec], esize, 128)
+                out = [(x + y) & ((1 << esize) - 1)
+                       for x, y in zip(a, b)]
+                self.z[rd + vec] = self._pack_lanes(out, esize, 128)
+            return True
+        if cls == 7:                          # fmul h/s/d
+            if size == 0:
+                return False
+            count = 4 if rm & 1 else 2
+            zm = rm >> 1
+            if rd + count > 32 or rn + count > 32:
+                return False
+            b = [_bits_to_fp(v, esize)
+                 for v in self._lanes(self.z[zm], esize, 128)]
+            for vec in range(count):
+                a = [_bits_to_fp(v, esize)
+                     for v in self._lanes(self.z[rn + vec], esize, 128)]
+                out = [_fp_to_bits(x * y, esize)
+                       for x, y in zip(a, b)]
+                self.z[rd + vec] = self._pack_lanes(out, esize, 128)
+            return True
+        return False
+
     def _sve_ldst(self, pc, w):
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         pg = (w >> 10) & 7
+        # scatter shares the 0xE4/0xE5 top byte with contiguous
+        # stores; cls 4/5/6 is scatter, cls 3/7 contiguous store.
+        if ((w >> 30) & 1) and ((w >> 13) & 7) in (4, 5, 6):
+            return self._sve_gather_scatter(pc, w)
         dtype = ((w >> 21) & 0xF) | (((w >> 24) & 1) << 3)
         # dtype table (verified): (mem_esize, dest_esize, signed)
         load_table = {

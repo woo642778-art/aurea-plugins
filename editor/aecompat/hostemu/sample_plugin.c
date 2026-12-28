@@ -18,7 +18,7 @@
  *       Category { "Sample" },
  *       CodeWin64X86 { "EffectMain" },
  *       AE_Effect_Global_OutFlags { 0x00003000 },
- *       AE_Effect_Global_OutFlags_2 { 0x00000020 },
+ *       AE_Effect_Global_OutFlags_2 { 0x00001000 },  (FLOAT_COLOR_AWARE)
  *       AE_Effect_Match_Name { "Sample GainInvert" },
  *       AE_Effect_Version { 524289 }
  *   } };

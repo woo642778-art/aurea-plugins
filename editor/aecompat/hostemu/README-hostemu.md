@@ -206,10 +206,23 @@ FRAME_SETDOWN을 구동한다.
 - `ae_host.py` / `sample_plugin.py` — Python 프로토콜 모델(기존).
 - `sample_plugin.c` + `ae_minimal.h` — 자체 샘플 이펙트(Gain+Invert).
   네이티브 빌드와 PE 빌드 양쪽에서 같은 소스.
-- 테스트: 전체 hostemu 스위트 111개 통과 (2026-12-28 실측,
+- 테스트: 전체 hostemu 스위트 161개 통과 (2026-12-29 실측,
   `python3 -m unittest discover -p 'test_*.py'`).
 
 ## 실제 서드파티 .aex까지의 거리 (미측정 포함)
+
+- 실측 1건 (2026-12-28/29): MIT Flinch v0.4.0 실제 .aex를
+  Python/C++ 양쪽 호스트로 로드→ABOUT→GLOBAL_SETUP→
+  PARAMS_SETUP 76개→SMART_PRE_RENDER→SMART_RENDER까지 구동.
+  64×64 기본값 항등, 전체 연산자(t=30) 비항등, 8bpc까지
+  양쪽 출력 비트 동일, missing_suites 0 (상세는
+  `native/README-native.md`). 다른 서드파티 바이너리 커버리지는
+  여전히 미측정이다.
+- `max_result_rect` 이상값 규명: 게스트가 PreRender 출력 +16에
+  `movups xmm6`로 double 1.0 비트를 쓴다(xmm6에 스케일 상수가
+  남아 있는 게스트 쪽 문제). solid(+32)/pre_render_data(+40)/
+  delete_func(+48) 오프셋은 호스트 레이아웃과 정확히 일치하므로
+  호스트 오프셋 오류가 아니다. 호스트는 `result_rect`만 쓴다.
 
 - 자체 샘플 기준으로는 CRT 스타트업/정적 초기화/SEH/C++ 예외/TLS
   까지 종단 검증됐지만, 실제 .aex는 더 많은 WinAPI/CRT 임포트와
@@ -236,3 +249,42 @@ FRAME_SETDOWN을 구동한다.
 검증됐다. 실제 서드파티 .aex/.plugin 구동은 미측정이며, 거리
 지표는 missing_imports / missing_suites / UnsupportedOpcode
 발생 지점으로 측정하게 돼 있다.
+
+## GPU 렌더 CPU 폴백 계약 (2026-12-29)
+
+공개 SDK 가이드 기준 GPU 핸드셰이크는 3단계다: (1) GLOBAL_SETUP/
+PiPL에 `PF_OutFlag2_SUPPORTS_GPU_RENDER_F32`(1<<25), (2)
+`PF_Cmd_GPU_DEVICE_SETUP`(32)에서 게스트가 프레임워크
+(CUDA=3/OpenCL=1/Metal=2/DirectX=4)를 수락하며 같은 플래그를 다시
+세움, (3) 매 `SMART_PRE_RENDER`에서
+`PF_RenderOutputFlag_GPU_RENDER_POSSIBLE`(2). 그때 프레임은
+`PF_Cmd_SMART_RENDER_GPU`(31)로 오고, 입출력 월드는 GPU 상주
+(`PF_EffectWorld.data == NULL`, 버퍼는 `PF GPU Device Suite` v1의
+GetGPUWorldData, 디바이스/컨텍스트/큐는 GetDeviceInfo)로 게스트가
+자기 커널(CUDA 정적 링크, Metal/OpenCL 런타임 컴파일 등)을
+디스패치한다. 셀렉터/플래그 수치는 공개 after-effects-sys 바인딩
+(docs.rs)으로 검증했다 — 종전 모델의 26/27/28, FLOAT 1<<5 등은
+틀렸고 Flinch 실측 flags2=0xa001408(비트 10/12/25/27)와도
+어긋났다.
+
+이 호스트는 인터프리터 안의 게스트에게 줄 실제 GPU
+디바이스/컨텍스트/큐가 없으므로, 문서화된 옵트아웃 결과("게스트가
+GPU 디바이스를 거부하면 CPU 렌더로 호출된다")를 계약으로 명시한다:
+`what_gpu=NONE`, `gpu_data=NULL`, GPU 셀렉터는 절대 보내지 않음
+(`send()`가 거부), GPU Device Suite는 서빙하지 않고
+`missing_suites`/`gpu_suite_requests`에 기록, PreRender의
+GPU_RENDER_POSSIBLE 주장은 `gpu_render_possible_claims`에 세고
+CPU로 렌더. `gpu_fallback_report()`가 선언/제안/주장/경로를
+노출한다. CPU 포인터를 GPU 메모리인 척 넘기는 겉구현은 하지
+않는다 — 실제 커널 실행은 게스트가 디스패치할 디바이스가 생기기
+전까지 닿지 않는다.
+
+검증: `gpu_sample_plugin.c`(GPU 선언+수락/클레임 로직+CPU
+SmartRender 인버트, SMART_RENDER_GPU는 에러 999)를 실제 PE로 빌드해
+`test_gpu_fallback.py` 6개 통과 — CPU 인버트 수치, 강제 클레임
+기록+CPU 유지, GPU suite 프로브 실패 기록, 셀렉터 거부.
+C++ 네이티브 호스트(`native/pe_pf.cpp`)도 같은 수치로 정정됐다
+(2026-12-29: 셀렉터 31/32/33, flag2 비트, framework enum,
+`gpu_fallback_report()` + GPU suite 요청 기록 + what_gpu=NONE
+테일, `send()`의 GPU 셀렉터 거부 — Python과 동일 계약).
+**not-run**: 실제 GPU 커널 실행.
