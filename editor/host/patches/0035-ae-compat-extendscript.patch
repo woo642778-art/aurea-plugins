@@ -1,0 +1,2338 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/aecompat/AeCompatTest.kt b/android/src/test/kotlin/app/absentmotion/aecompat/AeCompatTest.kt
+new file mode 100644
+index 0000000..3b2a248
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/aecompat/AeCompatTest.kt
+@@ -0,0 +1,14 @@
++package app.absentmotion.aecompat
++
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class AeCompatTest {
++    @Test
++    fun scriptSourceWrapsUserScriptAndDumpsLog() {
++        val source = AeCompat.scriptSource("// dom", "// ui", "app.project.addItem();")
++        assertTrue(source.contains("function __aeUserScript()"))
++        assertTrue(source.contains("app.project.addItem();"))
++        assertTrue(source.contains("app.__changeLog"))
++    }
++}
+diff --git a/shared/assets/aecompat/ae_dom.js b/shared/assets/aecompat/ae_dom.js
+new file mode 100644
+index 0000000..6ef7634
+--- /dev/null
++++ b/shared/assets/aecompat/ae_dom.js
+@@ -0,0 +1,1156 @@
++/*
++ * ae_dom.js — After Effects ExtendScript DOM compatibility layer (slice B).
++ *
++ * Pure JavaScript: runs unchanged in QuickJS (editor host) and Node (tests).
++ * No Node APIs, no DOM, no rendering. This file models the AE scripting DOM
++ * (app / project / items / layers / properties / effects / masks / text)
++ * closely enough that ordinary .jsx automation scripts run against it.
++ *
++ * Host bridge
++ * -----------
++ * If the host injects a global function
++ *
++ *     __aeHostCall(name, jsonString) -> any (synchronous)
++ *
++ * every model mutation is delegated to it (name is a dotted event such as
++ * "project.addItem", "layer.add", "property.setValueAtTime", "effect.add",
++ * "undo.begin"; jsonString is JSON.stringify(detail)). The in-memory model
++ * is still maintained as a synchronous shadow so script reads (property
++ * values, keyframes, numItems, ...) work exactly like AE's synchronous DOM;
++ * the host remains authoritative for rendering/persistence. If the host
++ * returns an object/stringified object with an `error` field, or throws,
++ * the error is recorded in the change log and re-thrown to the script.
++ *
++ * Without __aeHostCall the layer is a pure in-memory model and every
++ * mutation is appended to `app.changeLog` (alias `app.__changeLog`):
++ * entries are {seq, type, undoGroup, ...detail}.
++ *
++ * Effects
++ * -------
++ * effects.addProperty(matchName) records the original AE matchName for
++ * identification/reporting only (식별·리포트 전용, 대체 적용 없음): it is
++ * kept on the effect and in the change-log / host-call detail, and no
++ * substitute effect is applied in its place. Parameters are accepted
++ * permissively by name/matchName (see PropertyGroup.prototype.property).
++ *
++ * Deliberate stubs / policy
++ * -------------------------
++ * - $.evalFile(file): STUB. Throws; the host must load/evaluate files.
++ * - system.callSystem(cmd): REJECTED by policy. Recorded in the change log
++ *   (type "system.callSystem.rejected") and system.__rejectedCalls, then
++ *   throws. Scripts must never shell out through this layer.
++ * - File/Folder: minimal in-memory filesystem only (see below). Nothing
++ *   touches the real disk; the host decides if/when to persist.
++ * - alert/confirm/writeLn: non-blocking; recorded in app.__alerts /
++ *   app.__output. confirm() returns globalThis.__aeConfirmResponse if the
++ *   host/test set it, otherwise true.
++ *
++ * Indexing follows AE: items, layers, properties and keyframes are
++ * 1-based in item(i) / layer(i) / property(i) / keyTime(i) / keyValue(i).
++ * New layers are inserted at the top of the stack (index 1), like AE.
++ */
++(function (global) {
++  'use strict';
++
++  /* ---------------------------------------------------------------- state */
++
++  var state = null;
++
++  function freshState() {
++    return {
++      seq: 0,
++      idSeq: 0,
++      changeLog: [],
++      alerts: [],
++      output: [],
++      rejectedCalls: [],
++      undoStack: [],
++      fs: Object.create(null), // normalized path -> {type:'file'|'folder', content}
++    };
++  }
++  state = freshState();
++  state.fs['/'] = { type: 'folder', content: '' };
++  state.fs['/tmp'] = { type: 'folder', content: '' };
++
++  function nextId(prefix) {
++    state.idSeq += 1;
++    return prefix + '-' + state.idSeq;
++  }
++
++  function cloneValue(v) {
++    if (Array.isArray(v)) return v.slice();
++    return v;
++  }
++
++  function serializeValue(v) {
++    if (v instanceof TextDocument) {
++      return {
++        __type: 'TextDocument', text: v.text, fontSize: v.fontSize,
++        font: v.font, fillColor: cloneValue(v.fillColor),
++        justification: v.justification,
++      };
++    }
++    if (Array.isArray(v)) return v.slice();
++    if (v && typeof v === 'object') {
++      try { return JSON.parse(JSON.stringify(v)); } catch (e) { return String(v); }
++    }
++    return v;
++  }
++
++  /* ------------------------------------------------------- log + host bridge */
++
++  function currentUndoGroup() {
++    return state.undoStack.length ? state.undoStack[state.undoStack.length - 1] : null;
++  }
++
++  // Record a change; optionally delegate it to the host bridge.
++  function emit(type, detail, delegate) {
++    state.seq += 1;
++    var entry = { seq: state.seq, type: type, undoGroup: currentUndoGroup() };
++    if (detail) {
++      for (var k in detail) {
++        if (Object.prototype.hasOwnProperty.call(detail, k)) entry[k] = detail[k];
++      }
++    }
++    state.changeLog.push(entry);
++
++    if (delegate && typeof global.__aeHostCall === 'function') {
++      var payload = {};
++      for (var k2 in entry) {
++        if (Object.prototype.hasOwnProperty.call(entry, k2)) payload[k2] = entry[k2];
++      }
++      var result;
++      try {
++        result = global.__aeHostCall(type, JSON.stringify(payload));
++      } catch (err) {
++        state.seq += 1;
++        state.changeLog.push({
++          seq: state.seq, type: 'host.error', undoGroup: currentUndoGroup(),
++          forType: type, message: String(err && err.message ? err.message : err),
++        });
++        throw err;
++      }
++      var parsed = result;
++      if (typeof result === 'string') {
++        try { parsed = JSON.parse(result); } catch (e) { parsed = null; }
++      }
++      if (parsed && typeof parsed === 'object' && parsed.error) {
++        throw new Error('__aeHostCall(' + type + ') failed: ' + parsed.error);
++      }
++      entry.hostResult = (parsed === undefined ? null : parsed);
++    }
++    return entry;
++  }
++
++  function logOnly(type, detail) { return emit(type, detail, false); }
++
++  /* ------------------------------------------------------------ TextDocument */
++
++  function TextDocument(text) {
++    this.text = (text === undefined || text === null) ? '' : String(text);
++    this.fontSize = 36;
++    this.font = 'ArialMT';
++    this.fillColor = [1, 1, 1];
++    this.strokeColor = [0, 0, 0];
++    this.applyFill = true;
++    this.applyStroke = false;
++    this.justification = 'left'; // ParagraphJustification stand-in (string)
++    this.tracking = 0;
++    this.leading = 0;
++  }
++  TextDocument.prototype.toString = function () { return this.text; };
++
++  /* ---------------------------------------------------------------- Property */
++
++  function Property(name, matchName, defaultValue, parentProperty, opts) {
++    opts = opts || {};
++    this.__id = nextId('prop');
++    this.name = name;
++    this.matchName = matchName || name;
++    this.parentProperty = parentProperty || null;
++    this.propertyType = 'Property'; // AE PropertyType.PROPERTY stand-in
++    this.canSetExpression = opts.canSetExpression !== false;
++    this.isText = !!opts.isText;
++    this._value = this._coerce(defaultValue);
++    this._keys = []; // [{time, value}] sorted by time
++    this._expression = '';
++    this.expressionEnabled = false;
++  }
++
++  Property.prototype._coerce = function (v) {
++    if (this.isText) {
++      if (v instanceof TextDocument) return v;
++      if (v && typeof v === 'object' && typeof v.text === 'string') {
++        var doc = new TextDocument(v.text);
++        if (v.fontSize !== undefined) doc.fontSize = v.fontSize;
++        if (v.font !== undefined) doc.font = v.font;
++        if (v.fillColor !== undefined) doc.fillColor = cloneValue(v.fillColor);
++        return doc;
++      }
++      return new TextDocument(v === undefined ? '' : v);
++    }
++    return cloneValue(v);
++  };
++
++  Object.defineProperty(Property.prototype, 'value', {
++    get: function () { return cloneValue(this._value); },
++    set: function (v) { this.setValue(v); },
++  });
++
++  Object.defineProperty(Property.prototype, 'numKeys', {
++    get: function () { return this._keys.length; },
++  });
++
++  Object.defineProperty(Property.prototype, 'expression', {
++    get: function () { return this._expression; },
++    set: function (expr) {
++      var next = (expr === undefined || expr === null) ? '' : String(expr);
++      if (next === this._expression) return;
++      this._expression = next;
++      this.expressionEnabled = next.length > 0;
++      emit('property.expression.set', {
++        propertyId: this.__id, property: this.name, matchName: this.matchName,
++        expression: next,
++      }, true);
++    },
++  });
++
++  Property.prototype.setValue = function (v) {
++    this._value = this._coerce(v);
++    emit('property.setValue', {
++      propertyId: this.__id, property: this.name, matchName: this.matchName,
++      value: serializeValue(this._value),
++    }, true);
++  };
++
++  Property.prototype.setValueAtTime = function (time, v) {
++    var t = Number(time);
++    var value = this._coerce(v);
++    var found = -1;
++    for (var i = 0; i < this._keys.length; i++) {
++      if (Math.abs(this._keys[i].time - t) < 1e-9) { found = i; break; }
++    }
++    if (found >= 0) this._keys[found].value = value;
++    else {
++      this._keys.push({ time: t, value: value });
++      this._keys.sort(function (a, b) { return a.time - b.time; });
++    }
++    // AE: keyframed property's .value reflects the value at comp time;
++    // the shadow keeps the most recently set key value as a simple proxy.
++    this._value = cloneValue(value);
++    emit('property.setValueAtTime', {
++      propertyId: this.__id, property: this.name, matchName: this.matchName,
++      time: t, value: serializeValue(value),
++    }, true);
++  };
++
++  Property.prototype.setValuesAtTimes = function (times, values) {
++    if (!Array.isArray(times) || !Array.isArray(values) || times.length !== values.length) {
++      throw new Error('setValuesAtTimes: times and values must be equal-length arrays');
++    }
++    for (var i = 0; i < times.length; i++) this.setValueAtTime(times[i], values[i]);
++  };
++
++  Property.prototype.setValueAtKey = function (keyIndex, v) {
++    this.setValueAtTime(this.keyTime(keyIndex), v);
++  };
++
++  function checkKeyIndex(prop, i) {
++    if (typeof i !== 'number' || i < 1 || i > prop._keys.length) {
++      throw new Error(prop.name + ': key index ' + i + ' out of range (numKeys=' +
++        prop._keys.length + ', keyframes are 1-based)');
++    }
++    return prop._keys[i - 1];
++  }
++
++  Property.prototype.keyTime = function (i) { return checkKeyIndex(this, i).time; };
++  Property.prototype.keyValue = function (i) {
++    return cloneValue(checkKeyIndex(this, i).value);
++  };
++  Property.prototype.keyIndex = function (time) {
++    var best = 0, bestDist = Infinity;
++    for (var i = 0; i < this._keys.length; i++) {
++      var d = Math.abs(this._keys[i].time - Number(time));
++      if (d < bestDist) { bestDist = d; best = i + 1; }
++    }
++    return best;
++  };
++  Property.prototype.removeKey = function (i) {
++    checkKeyIndex(this, i);
++    var removed = this._keys.splice(i - 1, 1)[0];
++    emit('property.removeKey', {
++      propertyId: this.__id, property: this.name, matchName: this.matchName,
++      time: removed.time,
++    }, true);
++  };
++
++  // Linear interpolation between keyframes (numeric / numeric-array values).
++  Property.prototype.valueAtTime = function (time, preExpression) {
++    void preExpression; // expressions are stored, not evaluated, by this layer
++    var t = Number(time);
++    if (!this._keys.length) return cloneValue(this._value);
++    if (t <= this._keys[0].time) return cloneValue(this._keys[0].value);
++    var last = this._keys[this._keys.length - 1];
++    if (t >= last.time) return cloneValue(last.value);
++    for (var i = 0; i < this._keys.length - 1; i++) {
++      var a = this._keys[i], b = this._keys[i + 1];
++      if (t >= a.time && t <= b.time) {
++        var f = (b.time === a.time) ? 0 : (t - a.time) / (b.time - a.time);
++        if (typeof a.value === 'number' && typeof b.value === 'number') {
++          return a.value + (b.value - a.value) * f;
++        }
++        if (Array.isArray(a.value) && Array.isArray(b.value)) {
++          return a.value.map(function (av, j) {
++            var bv = (typeof b.value[j] === 'number') ? b.value[j] : av;
++            return av + (bv - av) * f;
++          });
++        }
++        return cloneValue(a.value); // hold for non-numeric values
++      }
++    }
++    return cloneValue(this._value);
++  };
++
++  Property.prototype.property = function () { return null; }; // leaf
++  Property.prototype.remove = function () {
++    if (this.parentProperty && this.parentProperty._children) {
++      var idx = this.parentProperty._children.indexOf(this);
++      if (idx >= 0) this.parentProperty._children.splice(idx, 1);
++    }
++    emit('property.remove', {
++      propertyId: this.__id, property: this.name, matchName: this.matchName,
++    }, true);
++  };
++
++  /* ----------------------------------------------------------- PropertyGroup */
++
++  // kind: group | transform | effects | effect | masks | mask | text | contents
++  function PropertyGroup(name, matchName, parentProperty, kind) {
++    this.__id = nextId('group');
++    this.name = name;
++    this.matchName = matchName || name;
++    this.parentProperty = parentProperty || null;
++    this.propertyType = 'PropertyGroup';
++    this._kind = kind || 'group';
++    this._children = [];
++    this.canAddProperty = (this._kind === 'effects' || this._kind === 'masks' ||
++      this._kind === 'contents' || this._kind === 'group' || this._kind === 'effect');
++  }
++
++  Object.defineProperty(PropertyGroup.prototype, 'numProperties', {
++    get: function () { return this._children.length; },
++  });
++
++  PropertyGroup.prototype._addChild = function (child) {
++    child.parentProperty = this;
++    this._children.push(child);
++    return child;
++  };
++
++  PropertyGroup.prototype._findChild = function (nameOrIndex) {
++    if (typeof nameOrIndex === 'number') {
++      return this._children[nameOrIndex - 1] || null; // 1-based, like AE
++    }
++    var needle = String(nameOrIndex).toLowerCase();
++    for (var i = 0; i < this._children.length; i++) {
++      var c = this._children[i];
++      if (c.name.toLowerCase() === needle || c.matchName.toLowerCase() === needle) return c;
++    }
++    return null;
++  };
++
++  PropertyGroup.prototype.property = function (nameOrIndex) {
++    var found = this._findChild(nameOrIndex);
++    if (found) return found;
++    if (this._kind === 'effect' && typeof nameOrIndex === 'string') {
++      // The memory model is permissive: an unknown parameter name
++      // materializes as a generic numeric Property so scripts that set
++      // parameters by name/matchName keep running.
++      return this._addChild(new Property(nameOrIndex, nameOrIndex, 0, this));
++    }
++    return null;
++  };
++
++  PropertyGroup.prototype.addProperty = function (matchName) {
++    if (this._kind === 'effects') return addEffect(this, matchName);
++    if (this._kind === 'masks') return addMask(this, matchName);
++    if (this._kind === 'contents') return addShapeGroup(this, matchName);
++    if (this._kind === 'effect') {
++      var param = this._addChild(new Property(matchName, matchName, 0, this));
++      emit('effect.addProperty', {
++        effect: this.name, effectMatchName: this.matchName, property: matchName,
++      }, true);
++      return param;
++    }
++    var group = this._addChild(new PropertyGroup(matchName, matchName, this, 'group'));
++    emit('propertyGroup.addProperty', {
++      group: this.name, groupMatchName: this.matchName, property: matchName,
++    }, true);
++    return group;
++  };
++
++  PropertyGroup.prototype.remove = function () {
++    if (this.parentProperty && this.parentProperty._children) {
++      var idx = this.parentProperty._children.indexOf(this);
++      if (idx >= 0) this.parentProperty._children.splice(idx, 1);
++    }
++    emit('propertyGroup.remove', {
++      groupId: this.__id, group: this.name, matchName: this.matchName,
++    }, true);
++  };
++
++  function addEffect(effectsGroup, matchName) {
++    // matchName is recorded for identification/reporting only; no
++    // substitute effect is applied.
++    var effect = new PropertyGroup(matchName, matchName, effectsGroup, 'effect');
++    effect.enabled = true;
++    effectsGroup._addChild(effect);
++    emit('effect.add', {
++      matchName: matchName, // original AE matchName, always recorded
++      name: matchName,
++      layer: effectsGroup.parentProperty ? effectsGroup.parentProperty.name : null,
++    }, true);
++    return effect;
++  }
++
++  function addMask(masksGroup, matchName) {
++    var mask = new PropertyGroup(
++      'Mask ' + (masksGroup._children.length + 1), matchName, masksGroup, 'mask');
++    mask.maskMode = 'add'; // MaskMode stand-in (string)
++    mask.inverted = false;
++    mask._addChild(new Property('Mask Path', 'ADBE Mask Shape', null, mask));
++    mask._addChild(new Property('Mask Feather', 'ADBE Mask Feather', [0, 0], mask));
++    mask._addChild(new Property('Mask Opacity', 'ADBE Mask Opacity', 100, mask));
++    mask._addChild(new Property('Mask Expansion', 'ADBE Mask Offset', 0, mask));
++    // Convenience shortcuts mirroring AE's MaskPropertyGroup accessors.
++    mask.maskPath = mask._children[0];
++    mask.maskFeather = mask._children[1];
++    mask.maskOpacity = mask._children[2];
++    mask.maskExpansion = mask._children[3];
++    masksGroup._addChild(mask);
++    emit('mask.add', {
++      matchName: matchName, name: mask.name,
++      layer: masksGroup.parentProperty ? masksGroup.parentProperty.name : null,
++    }, true);
++    return mask;
++  }
++
++  function addShapeGroup(contentsGroup, matchName) {
++    var group = new PropertyGroup(matchName, matchName, contentsGroup, 'contents');
++    contentsGroup._addChild(group);
++    emit('shape.addProperty', { matchName: matchName }, true);
++    return group;
++  }
++
++  /* ------------------------------------------------------------------- Layer */
++
++  function Layer(comp, name, kind) {
++    this.__id = nextId('layer');
++    this._name = name;
++    this.kind = kind; // solid|text|null|shape|camera|light|footage|comp
++    this.containingComp = comp;
++    this.enabled = true;
++    this.solo = false;
++    this.shy = false;
++    this.locked = false;
++    this.startTime = 0;
++    this.inPoint = 0;
++    this.outPoint = comp ? comp.duration : 0;
++    this.parent = null;
++    this.source = null;
++    this.width = comp ? comp.width : 0;
++    this.height = comp ? comp.height : 0;
++
++    var cx = comp ? comp.width / 2 : 0;
++    var cy = comp ? comp.height / 2 : 0;
++    var transform = new PropertyGroup('Transform', 'ADBE Transform Group', this, 'transform');
++    transform._addChild(new Property('Anchor Point', 'ADBE Anchor Point', [0, 0], transform));
++    transform._addChild(new Property('Position', 'ADBE Position', [cx, cy], transform));
++    transform._addChild(new Property('Scale', 'ADBE Scale', [100, 100], transform));
++    transform._addChild(new Property('Rotation', 'ADBE Rotate Z', 0, transform));
++    transform._addChild(new Property('Opacity', 'ADBE Opacity', 100, transform));
++    transform.anchorPoint = transform._children[0];
++    transform.position = transform._children[1];
++    transform.scale = transform._children[2];
++    transform.rotation = transform._children[3];
++    transform.opacity = transform._children[4];
++    this.transform = transform;
++
++    this.effects = new PropertyGroup('Effects', 'ADBE Effect Parade', this, 'effects');
++    this.masks = new PropertyGroup('Masks', 'ADBE Mask Parade', this, 'masks');
++    this._topGroups = [transform, this.effects, this.masks];
++
++    if (kind === 'text') {
++      var textGroup = new PropertyGroup('Text', 'ADBE Text Properties', this, 'text');
++      var sourceText = new Property(
++        'Source Text', 'ADBE Text Document', new TextDocument(name), textGroup,
++        { isText: true });
++      textGroup._addChild(sourceText);
++      textGroup.sourceText = sourceText;
++      this.text = textGroup;
++      this._topGroups.push(textGroup);
++    }
++    if (kind === 'shape') {
++      this.contents = new PropertyGroup('Contents', 'ADBE Root Vectors Group', this, 'contents');
++      this._topGroups.push(this.contents);
++    }
++    if (kind === 'camera') {
++      var cam = new PropertyGroup('Camera Options', 'ADBE Camera Options Group', this, 'group');
++      cam._addChild(new Property('Zoom', 'ADBE Camera Zoom', 1000, cam));
++      cam.zoom = cam._children[0];
++      this.cameraOption = cam;
++      this._topGroups.push(cam);
++    }
++  }
++
++  Object.defineProperty(Layer.prototype, 'name', {
++    get: function () { return this._name; },
++    set: function (v) {
++      var next = String(v);
++      if (next === this._name) return;
++      var prev = this._name;
++      this._name = next;
++      emit('layer.rename', { layerId: this.__id, from: prev, to: next }, true);
++    },
++  });
++
++  Object.defineProperty(Layer.prototype, 'index', {
++    get: function () {
++      if (!this.containingComp) return 0;
++      var idx = this.containingComp.layers._items.indexOf(this);
++      return idx < 0 ? 0 : idx + 1; // 1-based, top layer is 1
++    },
++  });
++
++  // AE shortcut accessors: layer.position / .scale / .rotation / .opacity
++  ['anchorPoint', 'position', 'scale', 'rotation', 'opacity'].forEach(function (key) {
++    Object.defineProperty(Layer.prototype, key, {
++      get: function () { return this.transform[key]; },
++    });
++  });
++  Object.defineProperty(Layer.prototype, 'sourceText', {
++    get: function () { return this.text ? this.text.sourceText : null; },
++  });
++
++  // layer.property("Transform" | "Effects" | "Position" | "ADBE Position" | 1)
++  Layer.prototype.property = function (nameOrIndex) {
++    if (typeof nameOrIndex === 'number') {
++      return this._topGroups[nameOrIndex - 1] || null;
++    }
++    var needle = String(nameOrIndex).toLowerCase();
++    var i, g;
++    for (i = 0; i < this._topGroups.length; i++) {
++      g = this._topGroups[i];
++      if (g.name.toLowerCase() === needle || g.matchName.toLowerCase() === needle) return g;
++    }
++    // Fall through to transform children and text sourceText, as scripts
++    // commonly write layer.property("Position") / ("Source Text").
++    var fromTransform = this.transform._findChild(nameOrIndex);
++    if (fromTransform) return fromTransform;
++    if (this.text) {
++      var fromText = this.text._findChild(nameOrIndex);
++      if (fromText) return fromText;
++    }
++    return null;
++  };
++
++  Layer.prototype.effect = function (nameOrIndex) {
++    return this.effects._findChild(nameOrIndex);
++  };
++  Layer.prototype.mask = function (nameOrIndex) {
++    return this.masks._findChild(nameOrIndex);
++  };
++  Layer.prototype.remove = function () {
++    if (!this.containingComp) return;
++    var items = this.containingComp.layers._items;
++    var idx = items.indexOf(this);
++    if (idx >= 0) items.splice(idx, 1);
++    emit('layer.remove', { layerId: this.__id, name: this._name, kind: this.kind }, true);
++  };
++
++  /* -------------------------------------------------------- Layers collection */
++
++  function LayerCollection(comp) {
++    this._comp = comp;
++    this._items = []; // index 0 == top layer (AE layer index 1)
++  }
++  Object.defineProperty(LayerCollection.prototype, 'numLayers', {
++    get: function () { return this._items.length; },
++  });
++  LayerCollection.prototype.layer = function (nameOrIndex) {
++    if (typeof nameOrIndex === 'number') return this._items[nameOrIndex - 1] || null;
++    var needle = String(nameOrIndex).toLowerCase();
++    for (var i = 0; i < this._items.length; i++) {
++      if (this._items[i].name.toLowerCase() === needle) return this._items[i];
++    }
++    return null;
++  };
++  LayerCollection.prototype._insert = function (layer, detail) {
++    this._items.unshift(layer); // AE inserts new layers at the top
++    var entry = { layerId: layer.__id, name: layer.name, kind: layer.kind,
++      comp: this._comp.name };
++    if (detail) {
++      for (var k in detail) {
++        if (Object.prototype.hasOwnProperty.call(detail, k)) entry[k] = detail[k];
++      }
++    }
++    emit('layer.add', entry, true);
++    return layer;
++  };
++  LayerCollection.prototype.addSolid = function (color, name, width, height, pixelAspect, duration) {
++    var layer = new Layer(this._comp, name || 'Solid', 'solid');
++    layer.width = (width === undefined ? this._comp.width : width);
++    layer.height = (height === undefined ? this._comp.height : height);
++    layer.solidColor = cloneValue(color || [0, 0, 0]);
++    if (duration !== undefined) layer.outPoint = duration;
++    return this._insert(layer, {
++      color: cloneValue(layer.solidColor), width: layer.width, height: layer.height,
++      pixelAspect: pixelAspect || 1,
++    });
++  };
++  LayerCollection.prototype.addText = function (sourceText) {
++    var text = '';
++    if (typeof sourceText === 'string') text = sourceText;
++    else if (sourceText instanceof TextDocument) text = sourceText.text;
++    var layer = new Layer(this._comp, text || 'Text', 'text');
++    if (sourceText instanceof TextDocument) {
++      layer.text.sourceText._value = sourceText;
++    } else if (text) {
++      layer.text.sourceText._value = new TextDocument(text);
++    }
++    return this._insert(layer, { text: layer.text.sourceText.value.text });
++  };
++  LayerCollection.prototype.addNull = function (duration) {
++    var n = this._items.filter(function (l) { return l.kind === 'null'; }).length + 1;
++    var layer = new Layer(this._comp, 'Null ' + n, 'null');
++    if (duration !== undefined) layer.outPoint = duration;
++    return this._insert(layer, {});
++  };
++  LayerCollection.prototype.addShape = function () {
++    var n = this._items.filter(function (l) { return l.kind === 'shape'; }).length + 1;
++    return this._insert(new Layer(this._comp, 'Shape Layer ' + n, 'shape'), {});
++  };
++  LayerCollection.prototype.addCamera = function (name, centerPoint) {
++    var layer = new Layer(this._comp, name || 'Camera 1', 'camera');
++    if (Array.isArray(centerPoint)) layer.transform.position._value = centerPoint.slice();
++    return this._insert(layer, { centerPoint: cloneValue(centerPoint || null) });
++  };
++  LayerCollection.prototype.addLight = function (name, centerPoint) {
++    var layer = new Layer(this._comp, name || 'Light 1', 'light');
++    if (Array.isArray(centerPoint)) layer.transform.position._value = centerPoint.slice();
++    return this._insert(layer, { centerPoint: cloneValue(centerPoint || null) });
++  };
++  LayerCollection.prototype.add = function (item, duration) {
++    var kind = (item && item.typeName === 'Composition') ? 'comp' : 'footage';
++    var layer = new Layer(this._comp, item ? item.name : 'Layer', kind);
++    layer.source = item || null;
++    if (item) { layer.width = item.width || layer.width; layer.height = item.height || layer.height; }
++    if (duration !== undefined) layer.outPoint = duration;
++    return this._insert(layer, { source: item ? item.name : null });
++  };
++
++  /* ------------------------------------------------------------------- Items */
++
++  function Item(name, typeName) {
++    this.__id = nextId('item');
++    this._name = name;
++    this.typeName = typeName;
++    this.parentFolder = null;
++    this.comment = '';
++    this.selected = false;
++  }
++  Object.defineProperty(Item.prototype, 'name', {
++    get: function () { return this._name; },
++    set: function (v) {
++      var next = String(v);
++      if (next === this._name) return;
++      var prev = this._name;
++      this._name = next;
++      emit('item.rename', { itemId: this.__id, from: prev, to: next }, true);
++    },
++  });
++
++  function CompItem(name, width, height, pixelAspect, duration, frameRate) {
++    Item.call(this, name || 'Comp', 'Composition');
++    this.width = (width === undefined ? 1920 : width);
++    this.height = (height === undefined ? 1080 : height);
++    this.pixelAspect = (pixelAspect === undefined ? 1 : pixelAspect);
++    this.duration = (duration === undefined ? 10 : duration);
++    this.frameRate = (frameRate === undefined ? 30 : frameRate);
++    this.bgColor = [0, 0, 0];
++    this.time = 0;
++    this.workAreaStart = 0;
++    this.workAreaDuration = this.duration;
++    this.layers = new LayerCollection(this);
++  }
++  CompItem.prototype = Object.create(Item.prototype);
++  CompItem.prototype.constructor = CompItem;
++  Object.defineProperty(CompItem.prototype, 'numLayers', {
++    get: function () { return this.layers.numLayers; },
++  });
++  CompItem.prototype.layer = function (nameOrIndex) {
++    return this.layers.layer(nameOrIndex);
++  };
++  CompItem.prototype.openInViewer = function () {
++    if (app && app.project) app.project._setActiveItem(this, 'openInViewer');
++    return this;
++  };
++
++  function FolderItem(name) {
++    Item.call(this, name || 'Folder', 'Folder');
++  }
++  FolderItem.prototype = Object.create(Item.prototype);
++  FolderItem.prototype.constructor = FolderItem;
++  Object.defineProperty(FolderItem.prototype, 'numItems', {
++    get: function () {
++      if (!app || !app.project) return 0;
++      var self = this;
++      return app.project._items.filter(function (i) {
++        return i.parentFolder === self;
++      }).length;
++    },
++  });
++  FolderItem.prototype.item = function (index) {
++    if (!app || !app.project) return null;
++    var self = this;
++    var children = app.project._items.filter(function (i) {
++      return i.parentFolder === self;
++    });
++    return children[index - 1] || null;
++  };
++
++  function FootageItem(name, spec) {
++    spec = spec || {};
++    Item.call(this, name || 'Footage', 'Footage');
++    this.width = spec.width || 0;
++    this.height = spec.height || 0;
++    this.duration = spec.duration || 0;
++    this.frameRate = spec.frameRate || 0;
++    this.hasVideo = spec.hasVideo !== false;
++    this.hasAudio = !!spec.hasAudio;
++    this.mainSource = { file: spec.file || null };
++  }
++  FootageItem.prototype = Object.create(Item.prototype);
++  FootageItem.prototype.constructor = FootageItem;
++
++  /* ----------------------------------------------------------------- Project */
++
++  function Project() {
++    this._items = [];
++    this.activeItem = null;
++    this.file = null;
++    var project = this;
++    this.items = {
++      get numItems() { return project._items.length; },
++      item: function (i) { return project.item(i); },
++      addComp: function (name, width, height, pixelAspect, duration, frameRate) {
++        return project.addItem(new CompItem(name, width, height, pixelAspect, duration, frameRate));
++      },
++      addFolder: function (name) {
++        return project.addItem(new FolderItem(name));
++      },
++    };
++  }
++  Object.defineProperty(Project.prototype, 'numItems', {
++    get: function () { return this._items.length; },
++  });
++  Project.prototype.item = function (nameOrIndex) {
++    if (typeof nameOrIndex === 'number') return this._items[nameOrIndex - 1] || null;
++    var needle = String(nameOrIndex).toLowerCase();
++    for (var i = 0; i < this._items.length; i++) {
++      if (this._items[i].name.toLowerCase() === needle) return this._items[i];
++    }
++    return null;
++  };
++  // Accepts an Item instance or a spec object
++  // {type:'comp'|'folder'|'footage', name, width, height, duration, frameRate, ...}.
++  Project.prototype.addItem = function (itemOrSpec) {
++    var item = itemOrSpec;
++    if (!(item instanceof Item)) {
++      var spec = itemOrSpec || {};
++      if (spec.type === 'folder') item = new FolderItem(spec.name);
++      else if (spec.type === 'footage') item = new FootageItem(spec.name, spec);
++      else {
++        item = new CompItem(spec.name, spec.width, spec.height,
++          spec.pixelAspect, spec.duration, spec.frameRate);
++      }
++      if (spec.parentFolder) item.parentFolder = spec.parentFolder;
++    }
++    this._items.push(item);
++    emit('project.addItem', {
++      itemId: item.__id, name: item.name, typeName: item.typeName,
++      width: item.width || null, height: item.height || null,
++      duration: (item.duration === undefined ? null : item.duration),
++      frameRate: (item.frameRate === undefined ? null : item.frameRate),
++    }, true);
++    if (item instanceof CompItem && !this.activeItem) {
++      this._setActiveItem(item, 'firstComp');
++    }
++    return item;
++  };
++  Project.prototype._setActiveItem = function (item, via) {
++    this.activeItem = item;
++    emit('project.activeItem.set', {
++      name: item ? item.name : null, via: via || 'script',
++    }, true);
++  };
++  Project.prototype.importFile = function (options) {
++    var file = options && options.file ? options.file : null;
++    var name = file ? file.name : 'Imported Footage';
++    var item = new FootageItem(name, { file: file });
++    this._items.push(item);
++    emit('project.importFile', {
++      itemId: item.__id, name: name, path: file ? file.fsName : null,
++    }, true);
++    return item;
++  };
++  Object.defineProperty(Project.prototype, 'selection', {
++    get: function () { return this.activeItem ? [this.activeItem] : []; },
++  });
++  Project.prototype.save = function (file) {
++    // Memory model only: serialize a summary into the in-memory FS.
++    var summary = {
++      items: this._items.map(function (i) {
++        return { name: i.name, typeName: i.typeName };
++      }),
++    };
++    if (file) {
++      file.open('w');
++      file.write(JSON.stringify(summary));
++      file.close();
++      this.file = file;
++    }
++    emit('project.save', { path: file ? file.fsName : null }, true);
++  };
++
++  function ImportOptions(file) { this.file = file || null; }
++
++  /* ------------------------------------------------------- File / Folder (FS) */
++  // Minimal in-memory filesystem. Paths are normalized POSIX-style strings.
++  // Nothing here reads or writes the real disk.
++
++  function normalizePath(p) {
++    var s = String(p === undefined || p === null ? '' : p).replace(/\\/g, '/');
++    var absolute = s.charAt(0) === '/';
++    var parts = s.split('/');
++    var out = [];
++    for (var i = 0; i < parts.length; i++) {
++      var part = parts[i];
++      if (!part || part === '.') continue;
++      if (part === '..') { out.pop(); continue; }
++      out.push(part);
++    }
++    var joined = out.join('/');
++    if (absolute) return '/' + joined;
++    return joined || '.';
++  }
++  function baseName(p) {
++    var n = normalizePath(p);
++    if (n === '/') return '/';
++    var idx = n.lastIndexOf('/');
++    return idx >= 0 ? n.slice(idx + 1) : n;
++  }
++  function parentPath(p) {
++    var n = normalizePath(p);
++    var idx = n.lastIndexOf('/');
++    if (idx < 0) return '.';
++    if (idx === 0) return '/';
++    return n.slice(0, idx);
++  }
++  function ensureFolders(path) {
++    var n = normalizePath(path);
++    var parts = n.split('/').filter(Boolean);
++    var cur = n.charAt(0) === '/' ? '' : '.';
++    for (var i = 0; i < parts.length; i++) {
++      cur = (cur === '' ? '/' : cur + '/') + parts[i];
++      if (!state.fs[cur]) state.fs[cur] = { type: 'folder', content: '' };
++    }
++  }
++
++  function File(path) {
++    this.fsName = normalizePath(path);
++    this.name = baseName(path);
++    this.encoding = 'UTF-8';
++    this._open = false;
++    this._mode = null;
++    this._pos = 0;
++  }
++  Object.defineProperty(File.prototype, 'exists', {
++    get: function () {
++      var e = state.fs[this.fsName];
++      return !!e && e.type === 'file';
++    },
++  });
++  Object.defineProperty(File.prototype, 'length', {
++    get: function () {
++      var e = state.fs[this.fsName];
++      return (e && e.type === 'file') ? e.content.length : 0;
++    },
++  });
++  Object.defineProperty(File.prototype, 'parent', {
++    get: function () { return new Folder(parentPath(this.fsName)); },
++  });
++  Object.defineProperty(File.prototype, 'eof', {
++    get: function () { return this._pos >= this.length; },
++  });
++  File.prototype.open = function (mode) {
++    mode = mode || 'r';
++    if (mode === 'w') {
++      ensureFolders(parentPath(this.fsName));
++      state.fs[this.fsName] = { type: 'file', content: '' };
++      this._pos = 0;
++    } else if (mode === 'a' || mode === 'e') {
++      ensureFolders(parentPath(this.fsName));
++      if (!this.exists) state.fs[this.fsName] = { type: 'file', content: '' };
++      this._pos = this.length;
++    } else if (mode === 'r') {
++      if (!this.exists) return false;
++      this._pos = 0;
++    } else {
++      throw new Error('File.open: unsupported mode "' + mode + '" (use r/w/a/e)');
++    }
++    this._open = true;
++    this._mode = mode;
++    return true;
++  };
++  File.prototype.read = function (chars) {
++    if (!this.exists) return '';
++    var content = state.fs[this.fsName].content;
++    var slice = (chars === undefined)
++      ? content.slice(this._pos)
++      : content.slice(this._pos, this._pos + chars);
++    this._pos += slice.length;
++    return slice;
++  };
++  File.prototype.readln = function () {
++    if (!this.exists) return '';
++    var content = state.fs[this.fsName].content;
++    var nl = content.indexOf('\n', this._pos);
++    var line = (nl < 0) ? content.slice(this._pos) : content.slice(this._pos, nl);
++    this._pos = (nl < 0) ? content.length : nl + 1;
++    return line;
++  };
++  File.prototype.write = function (text) {
++    if (!this._open) this.open('a');
++    ensureFolders(parentPath(this.fsName));
++    if (!state.fs[this.fsName]) state.fs[this.fsName] = { type: 'file', content: '' };
++    var s = String(text);
++    var entry = state.fs[this.fsName];
++    entry.content = entry.content.slice(0, this._pos) + s +
++      entry.content.slice(this._pos + s.length);
++    this._pos += s.length;
++    logOnly('file.write', { path: this.fsName, length: s.length });
++    return true;
++  };
++  File.prototype.writeln = function (text) {
++    return this.write(String(text === undefined ? '' : text) + '\n');
++  };
++  File.prototype.close = function () { this._open = false; return true; };
++  File.prototype.remove = function () {
++    if (!this.exists) return false;
++    delete state.fs[this.fsName];
++    logOnly('file.remove', { path: this.fsName });
++    return true;
++  };
++  File.prototype.toString = function () { return this.fsName; };
++  // Dialogs are host UI: stubbed to null, explicitly recorded.
++  File.openDialog = function (prompt) {
++    logOnly('file.openDialog.stub', { prompt: prompt || null });
++    return null;
++  };
++  File.saveDialog = function (prompt) {
++    logOnly('file.saveDialog.stub', { prompt: prompt || null });
++    return null;
++  };
++  File.encode = function (s) { return encodeURIComponent(String(s)); };
++  File.decode = function (s) { return decodeURIComponent(String(s)); };
++
++  function Folder(path) {
++    this.fsName = normalizePath(path);
++    this.name = baseName(path);
++  }
++  Object.defineProperty(Folder.prototype, 'exists', {
++    get: function () {
++      var e = state.fs[this.fsName];
++      return !!e && e.type === 'folder';
++    },
++  });
++  Object.defineProperty(Folder.prototype, 'parent', {
++    get: function () { return new Folder(parentPath(this.fsName)); },
++  });
++  Folder.prototype.create = function () {
++    if (this.exists) return true;
++    ensureFolders(this.fsName);
++    logOnly('folder.create', { path: this.fsName });
++    return true;
++  };
++  Folder.prototype.getFiles = function (mask) {
++    var prefix = this.fsName === '/' ? '/' : this.fsName + '/';
++    var results = [];
++    for (var path in state.fs) {
++      if (!Object.prototype.hasOwnProperty.call(state.fs, path)) continue;
++      if (path === this.fsName || path.indexOf(prefix) !== 0) continue;
++      var rest = path.slice(prefix.length);
++      if (!rest || rest.indexOf('/') >= 0) continue; // direct children only
++      if (mask && typeof mask === 'string' && mask !== '*') {
++        var pattern = new RegExp('^' + mask.replace(/[.+^${}()|[\]\\]/g, '\\$&')
++          .replace(/\*/g, '.*') + '$');
++        if (!pattern.test(rest)) continue;
++      }
++      results.push(state.fs[path].type === 'folder' ? new Folder(path) : new File(path));
++    }
++    results.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
++    return results;
++  };
++  Folder.prototype.remove = function () {
++    if (!this.exists) return false;
++    delete state.fs[this.fsName];
++    logOnly('folder.remove', { path: this.fsName });
++    return true;
++  };
++  Folder.prototype.toString = function () { return this.fsName; };
++  Folder.temp = new Folder('/tmp');
++  Folder.myDocuments = new Folder('/documents');
++  Folder.desktop = new Folder('/desktop');
++  Folder.current = new Folder('/');
++
++  /* ------------------------------------------------------- app / $ / system */
++
++  var app = {
++    version: '24.0.0 (aecompat)',
++    buildName: 'aecompat-extendscript',
++    language: 'en_US',
++    project: new Project(),
++    effects: [], // no effect list is provided by this layer
++  };
++  Object.defineProperty(app, 'changeLog', {
++    get: function () { return state.changeLog; },
++  });
++  Object.defineProperty(app, '__changeLog', {
++    get: function () { return state.changeLog; },
++  });
++  Object.defineProperty(app, '__alerts', {
++    get: function () { return state.alerts; },
++  });
++  Object.defineProperty(app, '__output', {
++    get: function () { return state.output; },
++  });
++  app.__log = function (type, detail) { return logOnly(type, detail); };
++  app.beginUndoGroup = function (name) {
++    state.undoStack.push(String(name || 'Script'));
++    emit('undo.begin', { name: currentUndoGroup() }, true);
++  };
++  app.endUndoGroup = function () {
++    if (!state.undoStack.length) {
++      logOnly('undo.end.unmatched', {});
++      return; // AE tolerates a stray endUndoGroup; we record and continue
++    }
++    var name = state.undoStack.pop();
++    emit('undo.end', { name: name }, true);
++  };
++  // Test/host helper (not an AE API): reset model, log and in-memory FS.
++  app.__reset = function () {
++    state = freshState();
++    state.fs['/'] = { type: 'folder', content: '' };
++    state.fs['/tmp'] = { type: 'folder', content: '' };
++    app.project = new Project();
++  };
++
++  function detectOS() {
++    if (typeof process !== 'undefined' && process.platform) {
++      return process.platform; // Node (tests)
++    }
++    return 'aecompat-host'; // QuickJS host may overwrite $.os
++  }
++
++  function alertFn(message, title) {
++    var text = String(message === undefined ? '' : message);
++    state.alerts.push(text);
++    logOnly('alert', { message: text, title: title || null });
++  }
++  function confirmFn(message, title) {
++    var text = String(message === undefined ? '' : message);
++    var answer = (global.__aeConfirmResponse === undefined)
++      ? true : !!global.__aeConfirmResponse;
++    logOnly('confirm', { message: text, title: title || null, answer: answer });
++    return answer;
++  }
++  function writeLnFn() {
++    var parts = [];
++    for (var i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
++    var line = parts.join(' ');
++    state.output.push(line);
++    logOnly('writeLn', { message: line });
++  }
++
++  var dollar = {
++    os: detectOS(),
++    fileName: '', // host sets this to the running script's path
++    version: 'aecompat-1.0',
++    build: 'aecompat',
++    locale: 'en_US',
++    engineName: 'aecompat',
++    global: global,
++    writeln: writeLnFn,
++    write: writeLnFn,
++    sleep: function (ms) {
++      // Non-blocking in the memory model; recorded so hosts can audit it.
++      logOnly('$.sleep.stub', { ms: Number(ms) || 0 });
++    },
++    // STUB: evaluating arbitrary files is the host's job (it owns the real
++    // filesystem and the security policy). Scripts must not rely on this.
++    evalFile: function (file) {
++      var path = file && file.fsName ? file.fsName : String(file);
++      logOnly('$.evalFile.stub', { path: path });
++      throw new Error('$.evalFile is a stub in aecompat: the host must load "' +
++        path + '" itself');
++    },
++  };
++  dollar.evalFile.__isStub = true;
++
++  var system = {
++    osName: detectOS(),
++    userName: '',
++    machineName: '',
++    get currentTime() { return Date.now(); },
++    // REJECTED by policy: never shell out from a script through this layer.
++    callSystem: function (command) {
++      var cmd = String(command === undefined ? '' : command);
++      state.rejectedCalls.push({ command: cmd, at: Date.now() });
++      logOnly('system.callSystem.rejected', { command: cmd });
++      throw new Error('system.callSystem is rejected by aecompat policy: ' + cmd);
++    },
++  };
++  Object.defineProperty(system, '__rejectedCalls', {
++    get: function () { return state.rejectedCalls; },
++  });
++
++  /* ----------------------------------------------------------------- exports */
++
++  global.app = app;
++  global.$ = dollar;
++  global.system = system;
++  global.File = File;
++  global.Folder = Folder;
++  global.ImportOptions = ImportOptions;
++  global.TextDocument = TextDocument;
++  global.Property = Property;
++  global.PropertyGroup = PropertyGroup;
++  global.CompItem = CompItem;
++  global.FolderItem = FolderItem;
++  global.FootageItem = FootageItem;
++  global.Layer = Layer;
++  global.alert = alertFn;
++  global.confirm = confirmFn;
++  global.writeLn = writeLnFn;
++
++  if (typeof module !== 'undefined' && module.exports) {
++    module.exports = {
++      app: app, $: dollar, system: system, File: File, Folder: Folder,
++      ImportOptions: ImportOptions, TextDocument: TextDocument,
++      Property: Property, PropertyGroup: PropertyGroup, CompItem: CompItem,
++      FolderItem: FolderItem, FootageItem: FootageItem, Layer: Layer,
++      alert: alertFn, confirm: confirmFn, writeLn: writeLnFn,
++    };
++  }
++})(typeof globalThis !== 'undefined' ? globalThis : this);
+diff --git a/shared/assets/aecompat/csinterface.js b/shared/assets/aecompat/csinterface.js
+new file mode 100644
+index 0000000..504056c
+--- /dev/null
++++ b/shared/assets/aecompat/csinterface.js
+@@ -0,0 +1,661 @@
++/*
++ * csinterface.js -- CSInterface-compatible bridge for CEP panels running
++ * inside the AbsentMotion-based editor (AE-compat slice D).
++ *
++ * A real CEP panel loads Adobe's CSInterface.js and talks to the host
++ * through window.__adobe_cep__.  This file implements the same surface so
++ * an unmodified panel script can run here:
++ *
++ *   evalScript(script, callback)   host bridge -> real CEP -> mini evaluator
++ *   getHostEnvironment()           { appName, appVersion, skinInfo, ... }
++ *   getSystemPath(pathType)        SystemPath.* constants
++ *   addEventListener / removeEventListener / dispatchEvent (CSEvent)
++ *   requestOpenExtension / closeExtension / getExtensions
++ *   theme synchronisation hook (ThemeColorChanged + CSS variables)
++ *
++ * evalScript resolution order:
++ *   1. globalThis.__cepHostEval(script, callback) -- injected by our host.
++ *   2. window.__adobe_cep__.evalScript            -- a genuine CEP host.
++ *   3. Built-in mini ExtendScript evaluator.  It first tries to load
++ *      slice B's ae_dom.js by relative path (../ae_dom.js, ./ae_dom.js,
++ *      ../extendscript/ae_dom.js) or from globalThis.AEDom / __aeDom and
++ *      uses that DOM as `app` when found; otherwise it falls back to the
++ *      small built-in DOM below (app.project, items.addComp, layers...).
++ *      With { requireAeDom: true } a failed ae_dom.js load is an explicit
++ *      "EvalScript error." instead of the fallback.  Either way the load
++ *      outcome is recorded on csInterface.aeDomStatus and the detailed
++ *      failure on csInterface.lastEvalError; the callback itself follows
++ *      Adobe's convention and receives the string "EvalScript error.".
++ *
++ * Limits: the mini evaluator runs ExtendScript as JavaScript (ExtendScript
++ * is an ES3 dialect, so ordinary panel scripts work), but it is NOT a full
++ * AE DOM -- only the objects implemented below exist, there is no file I/O,
++ * no rendering and no $ .global persistence beyond this module instance.
++ * Panels that need more must go through the host bridge (__cepHostEval).
++ *
++ * Works as a browser <script> (globals CSInterface, CSEvent, SystemPath)
++ * and under Node (CommonJS export; importable from .mjs via interop).
++ */
++(function (global) {
++  'use strict';
++
++  var EVAL_ERROR = 'EvalScript error.';
++  var THEME_EVENT = 'com.adobe.csxs.events.ThemeColorChanged';
++
++  // ---------------------------------------------------------------------
++  // CSEvent / SystemPath (Adobe-shaped constants)
++  // ---------------------------------------------------------------------
++  function CSEvent(type, scope, appId, extensionId) {
++    this.type = type;
++    this.scope = scope || 'GLOBAL'; // GLOBAL | APPLICATION
++    this.appId = appId || '';
++    this.extensionId = extensionId || '';
++    this.data = '';
++  }
++
++  var SystemPath = {
++    USER_DATA: 'userData',
++    COMMON_FILES: 'commonFiles',
++    MY_DOCUMENTS: 'myDocuments',
++    APPLICATION: 'application',
++    EXTENSION: 'extension',
++    HOST_APPLICATION: 'hostApplication',
++  };
++
++  // ---------------------------------------------------------------------
++  // Mini ExtendScript DOM (fallback when ae_dom.js is unavailable)
++  // ---------------------------------------------------------------------
++  function CompItem(name, width, height, pixelAspect, duration, frameRate) {
++    this.typeName = 'Composition';
++    this.name = name;
++    this.width = width;
++    this.height = height;
++    this.pixelAspect = pixelAspect == null ? 1 : pixelAspect;
++    this.duration = duration;
++    this.frameRate = frameRate;
++    this.workAreaStart = 0;
++    this.workAreaDuration = duration;
++    this.bgColor = [0, 0, 0];
++    this._layers = [];
++    var self = this;
++    this.layers = {
++      addSolid: function (color, layerName, w, h, pa, dur) {
++        return self._addLayer({ typeName: 'Layer', name: layerName,
++          width: w, height: h, solidColor: color, duration: dur });
++      },
++      addText: function (text) {
++        return self._addLayer({ typeName: 'TextLayer',
++          name: text || 'Text', text: text || '' });
++      },
++      addNull: function (dur) {
++        return self._addLayer({ typeName: 'Layer', name: 'Null Object',
++          nullLayer: true, duration: dur });
++      },
++      addCamera: function (layerName, center) {
++        return self._addLayer({ typeName: 'CameraLayer', name: layerName,
++          centerPoint: center });
++      },
++      addLight: function (layerName, center) {
++        return self._addLayer({ typeName: 'LightLayer', name: layerName,
++          centerPoint: center });
++      },
++      addShape: function () {
++        return self._addLayer({ typeName: 'ShapeLayer', name: 'Shape Layer' });
++      },
++    };
++    Object.defineProperty(this.layers, 'length', {
++      get: function () { return self._layers.length; },
++    });
++  }
++  CompItem.prototype._addLayer = function (layer) {
++    layer.index = 1; // AE inserts new layers at the top (index 1)
++    layer.containingComp = this;
++    layer.enabled = true;
++    layer.inPoint = 0;
++    layer.outPoint = this.duration;
++    layer.startTime = 0;
++    this._layers.unshift(layer);
++    this._layers.forEach(function (l, i) { l.index = i + 1; });
++    return layer;
++  };
++  Object.defineProperty(CompItem.prototype, 'numLayers', {
++    get: function () { return this._layers.length; },
++  });
++  CompItem.prototype.layer = function (indexOrName) {
++    if (typeof indexOrName === 'number') return this._layers[indexOrName - 1] || null;
++    for (var i = 0; i < this._layers.length; i++) {
++      if (this._layers[i].name === indexOrName) return this._layers[i];
++    }
++    return null;
++  };
++  CompItem.prototype.openInViewer = function () { return true; };
++
++  function FolderItem(name) {
++    this.typeName = 'Folder';
++    this.name = name;
++    this._items = [];
++  }
++  Object.defineProperty(FolderItem.prototype, 'numItems', {
++    get: function () { return this._items.length; },
++  });
++
++  function createMiniApp(options) {
++    options = options || {};
++    var project = {
++      typeName: 'Project',
++      file: null, // { name, fsName } once the host saves/opens a project
++      activeItem: null,
++      _items: [],
++      _name: options.projectName || 'Untitled Project',
++    };
++    // AE exposes the name only via project.file.name; panels in the wild
++    // also read project.name, so provide both.
++    Object.defineProperty(project, 'name', {
++      get: function () {
++        return project.file && project.file.name ? project.file.name : project._name;
++      },
++      set: function (v) { project._name = v; },
++      enumerable: true,
++    });
++    Object.defineProperty(project, 'numItems', {
++      get: function () { return project._items.length; },
++      enumerable: true,
++    });
++    project.item = function (index) { // 1-based, as in AE
++      return project._items[index - 1] || null;
++    };
++    project.items = {
++      addComp: function (name, width, height, pixelAspect, duration, frameRate) {
++        var comp = new CompItem(name, width, height, pixelAspect, duration, frameRate);
++        comp.parentFolder = project.rootFolder;
++        project._items.push(comp);
++        project.rootFolder._items.push(comp);
++        project.activeItem = comp;
++        return comp;
++      },
++      addFolder: function (name) {
++        var folder = new FolderItem(name);
++        folder.parentFolder = project.rootFolder;
++        project._items.push(folder);
++        project.rootFolder._items.push(folder);
++        return folder;
++      },
++    };
++    Object.defineProperty(project.items, 'length', {
++      get: function () { return project._items.length; },
++    });
++    project.rootFolder = new FolderItem('Root');
++    project.close = function () { return true; };
++    project.save = function () { return true; };
++
++    return {
++      version: options.appVersion || '24.0.0',
++      buildName: 'AbsentMotion AE-compat',
++      buildNumber: 0,
++      isoLanguage: 'en_US',
++      project: project,
++      activeViewer: null,
++      beginUndoGroup: function () {},
++      endUndoGroup: function () {},
++      newProject: function () {
++        var fresh = createMiniApp(options);
++        this.project = fresh.project;
++        return this.project;
++      },
++      open: function () { return project; },
++      quit: function () {},
++      // ExtendScript globals panels commonly touch:
++      CompItem: CompItem,
++      FolderItem: FolderItem,
++    };
++  }
++
++  // Try to obtain slice B's ae_dom.js.  Returns { app, path, error }.
++  function loadAeDom(explicitPath) {
++    var candidates = explicitPath
++      ? [explicitPath]
++      : ['../ae_dom.js', './ae_dom.js', '../extendscript/ae_dom.js'];
++    var errors = [];
++    if (typeof require === 'function') {
++      for (var i = 0; i < candidates.length; i++) {
++        try {
++          var mod = require(candidates[i]);
++          var app = appFromModule(mod);
++          if (app) return { app: app, path: candidates[i], error: null, module: mod };
++          errors.push(candidates[i] + ': loaded but exposed no app/createApp');
++        } catch (e) {
++          errors.push(candidates[i] + ': ' + (e && e.message ? e.message : e));
++        }
++      }
++    }
++    var fromGlobal = appFromModule(global.AEDom || global.__aeDom || null);
++    if (fromGlobal) return { app: fromGlobal, path: '(global AEDom)', error: null };
++    if (typeof require !== 'function') {
++      errors.push('no require() and no global AEDom (load ae_dom.js before csinterface.js)');
++    }
++    return { app: null, path: null, error: errors.join('; ') };
++  }
++
++  function appFromModule(mod) {
++    if (!mod) return null;
++    if (mod.project) return mod;                       // the app itself
++    if (mod.app && mod.app.project) return mod.app;    // { app }
++    var factory = mod.createApp || mod.createAE || mod.createDom ||
++                  (mod.default && (mod.default.createApp || mod.default));
++    if (typeof factory === 'function') {
++      var made = factory();
++      if (made && made.project) return made;
++      if (made && made.app && made.app.project) return made.app;
++    }
++    if (mod.default && mod.default.project) return mod.default;
++    return null;
++  }
++
++  function serializeResult(value) {
++    if (value === undefined) return 'undefined';
++    if (value === null) return 'null';
++    var t = typeof value;
++    if (t === 'string') return value;
++    if (t === 'number' || t === 'boolean') return String(value);
++    // DOM objects often expose name/typeName via non-enumerable getters
++    // (ae_dom.js does); surface them so panels get a useful payload.
++    if (typeof value.name === 'string' || typeof value.typeName === 'string') {
++      var shallow = {};
++      if (value.name !== undefined) shallow.name = value.name;
++      if (value.typeName !== undefined) shallow.typeName = value.typeName;
++      Object.keys(value).forEach(function (k) { shallow[k] = value[k]; });
++      value = shallow;
++    }
++    try {
++      var seen = [];
++      return JSON.stringify(value, function (key, v) {
++        if (key.charAt(0) === '_') return undefined; // internal bookkeeping
++        if (typeof v === 'function') return undefined;
++        if (v && typeof v === 'object') {
++          if (seen.indexOf(v) !== -1) return undefined; // circular (parentFolder…)
++          seen.push(v);
++        }
++        return v;
++      });
++    } catch (e) {
++      return String(value);
++    }
++  }
++
++  function defaultSkinInfo() {
++    function rgb(r, g, b) {
++      return { type: 1, antialiasLevel: 0,
++               color: { red: r, green: g, blue: b, alpha: 255 } };
++    }
++    return {
++      baseFontFamily: 'Adobe Clean',
++      baseFontSize: 12,
++      appBarBackgroundColor: rgb(35, 35, 35),
++      panelBackgroundColor: rgb(35, 35, 35),
++      appBarBackgroundColorSRGB: rgb(35, 35, 35),
++      panelBackgroundColorSRGB: rgb(35, 35, 35),
++      systemHighlightColor: rgb(46, 140, 255),
++    };
++  }
++
++  // ---------------------------------------------------------------------
++  // CSInterface
++  // ---------------------------------------------------------------------
++  function CSInterface(options) {
++    options = options || {};
++    this._extensionId = options.extensionId || 'com.aurea.cep.panel';
++    this._appName = options.appName || 'AEFT';
++    this._appVersion = options.appVersion || '24.0.0';
++    this._appLocale = options.appLocale || 'en_US';
++    this._requireAeDom = !!options.requireAeDom;
++    this._listeners = {};        // type -> [fn]
++    this._themeListeners = [];
++    this._closed = false;
++    this._skinInfo = options.skinInfo || defaultSkinInfo();
++    this._systemPaths = options.systemPaths || {};
++    this._extensions = (options.extensions || []).slice();
++    if (!this._extensions.some(function (e) { return e.id === this._extensionId; }, this)) {
++      this._extensions.push({
++        id: this._extensionId,
++        name: options.extensionName || 'AUREA CEP Panel',
++        mainPath: '',
++        basePath: this.getSystemPath(SystemPath.EXTENSION),
++        windowType: 'Panel',
++        width: 320, height: 480, minWidth: 200, minHeight: 200,
++        maxWidth: 0, maxHeight: 0,
++        defaultExtensionDataXml: '',
++        specialExtensionDataXml: '',
++        requiredRuntimeList: [{ name: 'CSXS', version: '11.0' }],
++        isAutoVisible: true,
++        isPluginExtension: false,
++      });
++    }
++    this.lastEvalError = null;
++
++    // Mini evaluator state (lazy: only built if a script actually runs).
++    this._aeDomPath = options.aeDomPath || null;
++    this._app = options.app || null; // host may inject its DOM directly
++    this.aeDomStatus = this._app
++      ? { loaded: true, path: '(injected app)', error: null }
++      : { loaded: false, path: null, error: 'not attempted yet' };
++    this._projectName = options.projectName;
++
++    // Host theme hook: the editor calls __cepSetTheme(skinInfo) on change;
++    // it broadcasts to every live CSInterface instance.
++    CSInterface._instances.push(this);
++    global.__cepSetTheme = function (skinInfo) {
++      CSInterface._instances.forEach(function (inst) { inst._applyTheme(skinInfo); });
++    };
++  }
++
++  CSInterface._instances = [];
++  CSInterface.THEME_COLOR_CHANGED_EVENT = THEME_EVENT;
++  CSInterface.EVAL_ERROR = EVAL_ERROR;
++
++  CSInterface.prototype._hostCep = function () {
++    return (global.window && global.window.__adobe_cep__) ||
++           global.__adobe_cep__ || null;
++  };
++
++  CSInterface.prototype._ensureApp = function () {
++    if (this._app) return this._app;
++    var loaded = loadAeDom(this._aeDomPath);
++    this.aeDomStatus = { loaded: !!loaded.app, path: loaded.path, error: loaded.error };
++    if (loaded.app) {
++      this._app = loaded.app;
++      // Extra ExtendScript globals ae_dom.js exports (File, Folder, $…).
++      this._domGlobals = {};
++      var mod = loaded.module || {};
++      ['$', 'File', 'Folder', 'ImportOptions', 'TextDocument', 'alert',
++       'confirm', 'writeLn', 'system'].forEach(function (k) {
++        if (mod[k] !== undefined) this._domGlobals[k] = mod[k];
++      }, this);
++      if (mod.CompItem) this._domGlobals.CompItem = mod.CompItem;
++      if (mod.FolderItem) this._domGlobals.FolderItem = mod.FolderItem;
++      // ae_dom's Project has no .name (AE only has project.file.name);
++      // panels read project.name anyway, so shim it when absent.
++      var project = this._app.project;
++      if (project && project.name === undefined) {
++        var fallbackName = this._projectName || 'Untitled Project';
++        try {
++          Object.defineProperty(project, 'name', {
++            get: function () {
++              return project.file && project.file.name
++                ? project.file.name : fallbackName;
++            },
++            enumerable: true,
++          });
++        } catch (e) { /* frozen DOM: leave as-is */ }
++      }
++    } else if (this._requireAeDom) {
++      throw new Error('ae_dom.js could not be loaded (' + loaded.error + ')');
++    } else {
++      this._app = createMiniApp({ appVersion: this._appVersion,
++                                  projectName: this._projectName });
++    }
++    return this._app;
++  };
++
++  // The DOM the mini evaluator runs against (exposed for host/tests).
++  Object.defineProperty(CSInterface.prototype, 'app', {
++    get: function () { return this._ensureApp(); },
++  });
++
++  CSInterface.prototype.evalScript = function (script, callback) {
++    var self = this;
++    var done = typeof callback === 'function' ? callback : function () {};
++    var deliver = function (result) {
++      // CEP callbacks are always asynchronous.
++      if (typeof queueMicrotask === 'function') queueMicrotask(function () { done(result); });
++      else setTimeout(function () { done(result); }, 0);
++    };
++
++    // 1. Our host bridge.
++    if (typeof global.__cepHostEval === 'function') {
++      try {
++        var returned = global.__cepHostEval(script, function (result) {
++          deliver(result == null ? 'undefined' : String(result));
++        });
++        if (returned && typeof returned.then === 'function') {
++          returned.then(function (v) { deliver(serializeResult(v)); },
++                        function (e) { self.lastEvalError = String(e && e.message || e);
++                                       deliver(EVAL_ERROR); });
++        } else if (returned !== undefined) {
++          deliver(serializeResult(returned));
++        }
++      } catch (e) {
++        this.lastEvalError = String(e && e.message || e);
++        deliver(EVAL_ERROR);
++      }
++      return;
++    }
++
++    // 2. A genuine CEP host.
++    var cep = this._hostCep();
++    if (cep && typeof cep.evalScript === 'function') {
++      cep.evalScript(script, function (result) { deliver(String(result)); });
++      return;
++    }
++
++    // 3. Built-in mini ExtendScript evaluator.
++    try {
++      var app = this._ensureApp();
++      var scope = { app: app, CompItem: CompItem, FolderItem: FolderItem,
++                    $: { global: global, os: 'AbsentMotion',
++                         version: app.version } };
++      var extra = this._domGlobals || {};
++      Object.keys(extra).forEach(function (k) { scope[k] = extra[k]; });
++      var names = Object.keys(scope);
++      var values = names.map(function (k) { return scope[k]; });
++      var expr = String(script).replace(/[\s;]+$/, '');
++      var value;
++      try {
++        var fn = new Function(names.join(','),
++          '"use strict";\nreturn (\n' + expr + '\n);');
++        value = fn.apply(null, values);
++      } catch (exprError) {
++        // A runtime error in a valid expression is final -- re-running it
++        // as a body would repeat side effects (e.g. addComp twice).
++        if (!(exprError instanceof SyntaxError)) throw exprError;
++        // Not a single expression (statements, var decls…): run as a body.
++        // A trailing expression statement's value is lost, matching how
++        // ExtendScript returns the last evaluated value only loosely;
++        // panels that need a value wrap it or use a final expression.
++        var body = new Function(names.join(','), '"use strict";\n' + script);
++        try {
++          value = body.apply(null, values);
++        } catch (bodyError) {
++          // Report whichever error is more informative: if the script
++          // looks like statements, the body error is the real one.
++          throw /;|\bvar\b|\bfunction\b/.test(script) ? bodyError : exprError;
++        }
++      }
++      this.lastEvalError = null;
++      deliver(serializeResult(value));
++    } catch (e) {
++      this.lastEvalError = String(e && e.message || e);
++      deliver(EVAL_ERROR);
++    }
++  };
++
++  CSInterface.prototype.getHostEnvironment = function () {
++    var cep = this._hostCep();
++    if (cep && typeof cep.getHostEnvironment === 'function') {
++      try { return JSON.parse(cep.getHostEnvironment()); } catch (e) { /* fall through */ }
++    }
++    if (global.__cepHostEnvironment) {
++      return typeof global.__cepHostEnvironment === 'function'
++        ? global.__cepHostEnvironment() : global.__cepHostEnvironment;
++    }
++    return {
++      appName: this._appName,
++      appVersion: this._appVersion,
++      appLocale: this._appLocale,
++      appUILocale: this._appLocale,
++      appId: this._appName,
++      isAppOnline: true,
++      skinInfo: this._skinInfo,
++    };
++  };
++
++  CSInterface.prototype.getSystemPath = function (pathType) {
++    var cep = this._hostCep();
++    if (cep && typeof cep.getSystemPath === 'function') {
++      try { return cep.getSystemPath(pathType); } catch (e) { /* fall through */ }
++    }
++    if (this._systemPaths[pathType]) return this._systemPaths[pathType];
++    var home = '';
++    var extDir = '';
++    if (typeof process !== 'undefined' && process.env) {
++      home = process.env.HOME || process.env.USERPROFILE || '';
++    }
++    if (typeof __dirname !== 'undefined') extDir = __dirname;
++    switch (pathType) {
++      case SystemPath.USER_DATA: return home ? home + '/.aurea/cep/userData' : '';
++      case SystemPath.COMMON_FILES: return home ? home + '/.aurea/cep/commonFiles' : '';
++      case SystemPath.MY_DOCUMENTS: return home ? home + '/Documents' : '';
++      case SystemPath.APPLICATION: return extDir;
++      case SystemPath.EXTENSION: return extDir;
++      case SystemPath.HOST_APPLICATION: return extDir;
++      default: return '';
++    }
++  };
++
++  CSInterface.prototype.addEventListener = function (type, listener) {
++    if (typeof listener !== 'function') return;
++    (this._listeners[type] = this._listeners[type] || []).push(listener);
++    var cep = this._hostCep();
++    if (cep && typeof cep.addEventListener === 'function') {
++      cep.addEventListener(type, listener);
++    }
++  };
++
++  CSInterface.prototype.removeEventListener = function (type, listener) {
++    var list = this._listeners[type] || [];
++    this._listeners[type] = list.filter(function (fn) { return fn !== listener; });
++    var cep = this._hostCep();
++    if (cep && typeof cep.removeEventListener === 'function') {
++      cep.removeEventListener(type, listener);
++    }
++  };
++
++  CSInterface.prototype.dispatchEvent = function (event) {
++    if (!event || !event.type) return false;
++    if (!event.appId) event.appId = this._appName;
++    if (!event.extensionId) event.extensionId = this._extensionId;
++    var cep = this._hostCep();
++    if (cep && typeof cep.dispatchEvent === 'function') {
++      cep.dispatchEvent(JSON.stringify(event));
++    }
++    if (typeof global.__cepHostDispatchEvent === 'function') {
++      global.__cepHostDispatchEvent(event);
++    }
++    var list = (this._listeners[event.type] || []).slice();
++    for (var i = 0; i < list.length; i++) list[i](event);
++    if (event.type === THEME_EVENT) this._notifyThemeListeners(event);
++    return list.length > 0;
++  };
++
++  // --- theme synchronisation -------------------------------------------
++  // Panels call onThemeChanged(cb) (or listen for THEME_EVENT); the host
++  // pushes changes via globalThis.__cepSetTheme(skinInfo), which updates
++  // getHostEnvironment().skinInfo, fires the event and mirrors the panel
++  // background into CSS variables when a document is present.
++  CSInterface.prototype.onThemeChanged = function (listener) {
++    this._themeListeners.push(listener);
++    return listener;
++  };
++  CSInterface.prototype._notifyThemeListeners = function (event) {
++    var skin = this._skinInfo;
++    this._themeListeners.slice().forEach(function (fn) { fn(skin, event); });
++  };
++  CSInterface.prototype._applyTheme = function (skinInfo) {
++    if (skinInfo) this._skinInfo = skinInfo;
++    var c = this._skinInfo.panelBackgroundColor &&
++            this._skinInfo.panelBackgroundColor.color;
++    if (c && typeof document !== 'undefined' && document.documentElement) {
++      var style = document.documentElement.style;
++      style.setProperty('--cep-panel-background',
++        'rgb(' + c.red + ',' + c.green + ',' + c.blue + ')');
++      var lum = 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue;
++      style.setProperty('--cep-panel-foreground', lum > 128 ? '#222' : '#e8e8e8');
++      if (document.body) document.body.style.backgroundColor =
++        'rgb(' + c.red + ',' + c.green + ',' + c.blue + ')';
++    }
++    var event = new CSEvent(THEME_EVENT, 'APPLICATION', this._appName, this._extensionId);
++    event.data = JSON.stringify(this._skinInfo);
++    var list = (this._listeners[THEME_EVENT] || []).slice();
++    for (var i = 0; i < list.length; i++) list[i](event);
++    this._notifyThemeListeners(event);
++  };
++
++  // --- extension lifecycle ----------------------------------------------
++  CSInterface.prototype.requestOpenExtension = function (extensionId, params) {
++    if (typeof global.__cepHostOpenExtension === 'function') {
++      return !!global.__cepHostOpenExtension(extensionId, params || '');
++    }
++    var cep = this._hostCep();
++    if (cep && typeof cep.requestOpenExtension === 'function') {
++      cep.requestOpenExtension(extensionId, params || '');
++      return true;
++    }
++    var known = this._extensions.some(function (e) { return e.id === extensionId; });
++    if (known && extensionId === this._extensionId) this._closed = false;
++    return known;
++  };
++
++  CSInterface.prototype.closeExtension = function () {
++    if (typeof global.__cepHostCloseExtension === 'function') {
++      global.__cepHostCloseExtension(this._extensionId);
++    } else {
++      var cep = this._hostCep();
++      if (cep && typeof cep.closeExtension === 'function') cep.closeExtension();
++    }
++    this._closed = true;
++  };
++
++  CSInterface.prototype.getExtensions = function (extensionIds) {
++    var cep = this._hostCep();
++    if (cep && typeof cep.getExtensions === 'function') {
++      try {
++        return JSON.parse(cep.getExtensions(JSON.stringify(extensionIds || [])));
++      } catch (e) { /* fall through */ }
++    }
++    if (!extensionIds || !extensionIds.length) return this._extensions.slice();
++    return this._extensions.filter(function (e) {
++      return extensionIds.indexOf(e.id) !== -1;
++    });
++  };
++
++  // --- misc surface panels commonly probe --------------------------------
++  CSInterface.prototype.getExtensionID = function () { return this._extensionId; };
++  CSInterface.prototype.getCurrentApiVersion = function () {
++    return { major: 11, minor: 0, micro: 0 };
++  };
++  CSInterface.prototype.getOSInformation = function () {
++    if (typeof process !== 'undefined' && process.platform) {
++      return process.platform + ' ' + process.arch;
++    }
++    return (global.navigator && global.navigator.userAgent) || 'unknown';
++  };
++  CSInterface.prototype.openURLInDefaultBrowser = function (url) {
++    if (typeof global.__cepHostOpenURL === 'function') {
++      return !!global.__cepHostOpenURL(url);
++    }
++    return false; // no browser to open from inside the editor
++  };
++  CSInterface.prototype.initResourceBundle = function () { return {}; };
++  CSInterface.prototype.getNetworkPreferences = function () {
++    return { isAdminOnline: true, isAppOnline: true };
++  };
++
++  // ---------------------------------------------------------------------
++  global.CSInterface = CSInterface;
++  global.CSEvent = CSEvent;
++  global.SystemPath = SystemPath;
++  if (typeof module !== 'undefined' && module.exports) {
++    module.exports = { CSInterface: CSInterface, CSEvent: CSEvent,
++                       SystemPath: SystemPath, createMiniApp: createMiniApp,
++                       EVAL_ERROR: EVAL_ERROR, THEME_EVENT: THEME_EVENT };
++  }
++})(typeof globalThis !== 'undefined' ? globalThis : this);
+diff --git a/shared/assets/aecompat/scriptui.js b/shared/assets/aecompat/scriptui.js
+new file mode 100644
+index 0000000..58307b1
+--- /dev/null
++++ b/shared/assets/aecompat/scriptui.js
+@@ -0,0 +1,347 @@
++/*
++ * scriptui.js — ScriptUI compatibility layer (slice B).
++ *
++ * Declarative only: Window/Panel and their controls are collected into a
++ * plain control tree (children / parent / text / value / selection / ...)
++ * that the editor host renders natively. This file performs NO rendering,
++ * NO layout and NO event loop — actual rendering is entirely the host's
++ * responsibility. show()/close()/center() only record state.
++ *
++ * What scripts get (AE ScriptUI surface, subset):
++ *   var win = new Window("palette", "Title");
++ *   var grp = win.add("group");
++ *   grp.orientation = "column";
++ *   var btn = grp.add("button", undefined, "Create");
++ *   btn.onClick = function () { ... };
++ *   var dd  = grp.add("dropdownlist", undefined, ["A", "B"]);
++ *   dd.selection = 0;
++ *   win.show();
++ *
++ * Supported control types: group, panel, button, statictext, edittext,
++ * checkbox, radiobutton, dropdownlist, slider, progressbar, listbox.
++ *
++ * Test/host hooks (not AE APIs):
++ *   control.__click()        invoke onClick (checkbox/radio toggle first)
++ *   control.__change()       invoke onChange
++ *   control.__setValue(v)    set value (clamped for slider/progressbar),
++ *                            then invoke onChange
++ *   root.__find(nameOrText)  depth-first search by name, then text
++ *   root.__walk(fn)          visit every control in the tree
++ *   root.__toJSON()          serializable declarative tree (handlers noted
++ *                            as hasOnClick/hasOnChange booleans)
++ *   __aeScriptUI.windows / .panels / .all   registry of created roots
++ *
++ * If ae_dom.js is loaded first, creation/show/click events are also noted
++ * in app.changeLog (types "scriptui.*"); standalone use works too.
++ * Pure JavaScript: QuickJS and Node, no host APIs.
++ */
++(function (global) {
++  'use strict';
++
++  var registry = { windows: [], panels: [], all: [] };
++  registry.__reset = function () {
++    registry.windows.length = 0;
++    registry.panels.length = 0;
++    registry.all.length = 0;
++  };
++  registry.__isDeclarativeOnly = true;
++
++  function note(type, detail) {
++    if (global.app && typeof global.app.__log === 'function') {
++      global.app.__log(type, detail || {});
++    }
++  }
++
++  var CONTAINER_TYPES = { group: true, panel: true, window: true };
++  var KNOWN_TYPES = {
++    group: true, panel: true, button: true, statictext: true,
++    edittext: true, checkbox: true, radiobutton: true,
++    dropdownlist: true, slider: true, progressbar: true, listbox: true,
++  };
++
++  function Control(type, bounds, text, props) {
++    props = props || {};
++    this.type = type;
++    this.bounds = bounds || null;
++    this.parent = null;
++    this.children = [];
++    this.name = props.name || null;
++    this.enabled = props.enabled !== false;
++    this.visible = props.visible !== false;
++    this.alignment = props.alignment || null;
++    this.alignChildren = props.alignChildren || null;
++    this.orientation = props.orientation ||
++      (type === 'group' || type === 'panel' || type === 'window' ? 'column' : null);
++    this.spacing = (props.spacing === undefined ? null : props.spacing);
++    this.margins = (props.margins === undefined ? null : props.margins);
++    this.helpTip = props.helpTip || '';
++    this.onClick = null;
++    this.onChange = null;
++    this.onChanging = null;
++    this.__isDeclarativeOnly = true;
++
++    // Type-specific state.
++    this.text = '';
++    this.value = null;
++    this.items = null;       // dropdownlist / listbox
++    this._selection = null;  // index into items, or null
++    this.minvalue = 0;
++    this.maxvalue = 100;
++
++    if (type === 'dropdownlist' || type === 'listbox') {
++      this.items = [];
++      var initial = Array.isArray(text) ? text : [];
++      for (var i = 0; i < initial.length; i++) this._addItem(initial[i]);
++      if (typeof text === 'string' && text) this._addItem(text);
++    } else if (type === 'checkbox' || type === 'radiobutton') {
++      this.text = (text === undefined || text === null) ? '' : String(text);
++      this.value = !!props.value;
++    } else if (type === 'slider' || type === 'progressbar') {
++      if (props.minvalue !== undefined) this.minvalue = props.minvalue;
++      if (props.maxvalue !== undefined) this.maxvalue = props.maxvalue;
++      var v = (props.value === undefined ? this.minvalue : props.value);
++      this.value = this._clamp(v);
++    } else if (type === 'edittext' || type === 'statictext' ||
++               type === 'button' || type === 'panel') {
++      this.text = (text === undefined || text === null) ? '' : String(text);
++      if (type === 'edittext') this.value = this.text;
++    }
++    if (!this.name && this.text) this.name = this.text;
++  }
++
++  Control.prototype._clamp = function (v) {
++    var n = Number(v);
++    if (isNaN(n)) n = this.minvalue;
++    if (n < this.minvalue) n = this.minvalue;
++    if (n > this.maxvalue) n = this.maxvalue;
++    return n;
++  };
++
++  Control.prototype._addItem = function (text) {
++    var item = {
++      text: String(text), index: this.items.length, selected: false,
++      parent: this, type: 'item',
++    };
++    this.items.push(item);
++    return item;
++  };
++
++  Object.defineProperty(Control.prototype, 'selection', {
++    get: function () {
++      if (!this.items || this._selection === null) return null;
++      return this.items[this._selection] || null;
++    },
++    set: function (sel) {
++      if (!this.items) return;
++      var index = null;
++      if (typeof sel === 'number') index = sel;
++      else if (sel && typeof sel.index === 'number') index = sel.index;
++      else if (typeof sel === 'string') {
++        for (var i = 0; i < this.items.length; i++) {
++          if (this.items[i].text === sel) { index = i; break; }
++        }
++      }
++      if (index === null || index < 0 || index >= this.items.length) {
++        this._selection = null;
++      } else {
++        this._selection = index;
++      }
++      for (var j = 0; j < this.items.length; j++) {
++        this.items[j].selected = (j === this._selection);
++      }
++    },
++  });
++
++  // AE signature: add(type, bounds, text, creationProperties).
++  // bounds/text may be omitted; dropdownlist/listbox also accept
++  // add("item", text) to append an item, exactly like ScriptUI.
++  Control.prototype.add = function (type, bounds, text, props) {
++    var kind = String(type).toLowerCase();
++    if ((this.type === 'dropdownlist' || this.type === 'listbox') && kind === 'item') {
++      var itemText = (typeof bounds === 'string') ? bounds : text;
++      return this._addItem(itemText === undefined ? '' : itemText);
++    }
++    if (!CONTAINER_TYPES[this.type]) {
++      throw new Error('ScriptUI: "' + this.type + '" cannot contain controls');
++    }
++    if (!KNOWN_TYPES[kind]) {
++      throw new Error('ScriptUI: unsupported control type "' + type +
++        '" (supported: ' + Object.keys(KNOWN_TYPES).join(', ') + ')');
++    }
++    // Tolerate shifted arguments: add("button", "OK") / add("group", {name:"g"})
++    if (typeof bounds === 'string' && text === undefined) {
++      text = bounds; bounds = null;
++    } else if (bounds && !Array.isArray(bounds) && typeof bounds === 'object' &&
++               text === undefined && props === undefined &&
++               (bounds.name !== undefined || bounds.orientation !== undefined)) {
++      props = bounds; bounds = null;
++    }
++    var child = new Control(kind, bounds, text, props);
++    child.parent = this;
++    this.children.push(child);
++    note('scriptui.add', { parentType: this.type, controlType: kind, name: child.name });
++    return child;
++  };
++
++  Control.prototype.remove = function (child) {
++    var idx = this.children.indexOf(child);
++    if (idx >= 0) {
++      this.children.splice(idx, 1);
++      child.parent = null;
++      return true;
++    }
++    return false;
++  };
++
++  /* ------------------------------------------------------- test/host hooks */
++
++  Control.prototype.__click = function () {
++    if (this.type === 'checkbox') this.value = !this.value;
++    if (this.type === 'radiobutton') this.value = true;
++    note('scriptui.click', { controlType: this.type, name: this.name });
++    if (typeof this.onClick === 'function') {
++      return this.onClick({ type: 'click', target: this });
++    }
++    return undefined;
++  };
++  Control.prototype.click = Control.prototype.__click;
++
++  Control.prototype.__change = function () {
++    note('scriptui.change', { controlType: this.type, name: this.name });
++    if (typeof this.onChange === 'function') {
++      return this.onChange({ type: 'change', target: this });
++    }
++    return undefined;
++  };
++
++  Control.prototype.__setValue = function (v) {
++    if (this.type === 'slider' || this.type === 'progressbar') {
++      this.value = this._clamp(v);
++    } else if (this.type === 'checkbox' || this.type === 'radiobutton') {
++      this.value = !!v;
++    } else if (this.type === 'edittext') {
++      this.text = String(v);
++      this.value = this.text;
++    } else if (this.type === 'dropdownlist' || this.type === 'listbox') {
++      this.selection = v;
++    } else {
++      this.value = v;
++    }
++    return this.__change();
++  };
++
++  Control.prototype.__walk = function (fn) {
++    fn(this);
++    for (var i = 0; i < this.children.length; i++) this.children[i].__walk(fn);
++  };
++
++  Control.prototype.__find = function (nameOrText) {
++    var needle = String(nameOrText);
++    var found = null;
++    this.__walk(function (c) {
++      if (!found && (c.name === needle || c.text === needle)) found = c;
++    });
++    return found;
++  };
++
++  Control.prototype.__toJSON = function () {
++    var node = {
++      type: this.type,
++      name: this.name,
++      text: this.text,
++      value: (this.type === 'dropdownlist' || this.type === 'listbox')
++        ? (this.selection ? this.selection.text : null)
++        : this.value,
++      enabled: this.enabled,
++      visible: this.visible,
++      orientation: this.orientation,
++      hasOnClick: typeof this.onClick === 'function',
++      hasOnChange: typeof this.onChange === 'function',
++      children: this.children.map(function (c) { return c.__toJSON(); }),
++    };
++    if (this.items) {
++      node.items = this.items.map(function (i) { return i.text; });
++      node.selectionIndex = this._selection;
++    }
++    if (this.type === 'slider' || this.type === 'progressbar') {
++      node.minvalue = this.minvalue;
++      node.maxvalue = this.maxvalue;
++    }
++    if (this.windowType) node.windowType = this.windowType;
++    if (this.shown !== undefined) node.shown = this.shown;
++    return node;
++  };
++
++  /* ------------------------------------------------------------ Window/Panel */
++
++  // new Window("dialog"|"palette"|"window", title, bounds, props)
++  function Window(windowType, title, bounds, props) {
++    Control.call(this, 'window', bounds, title, props);
++    this.windowType = String(windowType || 'palette').toLowerCase();
++    if (['dialog', 'palette', 'window'].indexOf(this.windowType) < 0) {
++      throw new Error('ScriptUI Window: type must be "dialog", "palette" or ' +
++        '"window", got "' + windowType + '"');
++    }
++    this.text = (title === undefined || title === null) ? '' : String(title);
++    if (!this.name) this.name = this.text || 'Window';
++    this.shown = false;
++    this.closed = false;
++    registry.windows.push(this);
++    registry.all.push(this);
++    note('scriptui.window.create', { windowType: this.windowType, title: this.text });
++  }
++  Window.prototype = Object.create(Control.prototype);
++  Window.prototype.constructor = Window;
++  Window.prototype.show = function () {
++    // State only — the host renders the declarative tree.
++    this.shown = true;
++    this.closed = false;
++    note('scriptui.window.show', { title: this.text });
++    return this;
++  };
++  Window.prototype.close = function (result) {
++    this.shown = false;
++    this.closed = true;
++    this.closeResult = (result === undefined ? null : result);
++    note('scriptui.window.close', { title: this.text, result: this.closeResult });
++    return true;
++  };
++  Window.prototype.center = function () {
++    note('scriptui.window.center', { title: this.text });
++    return this;
++  };
++  Window.prototype.layout = { resize: function () { /* host layout */ } };
++
++  // In AE a dockable Panel is handed to the script by the host; here it is
++  // constructible so panels can be declared and tested the same way.
++  function Panel(title, bounds, props) {
++    Control.call(this, 'panel', bounds, title, props);
++    this.text = (title === undefined || title === null) ? '' : String(title);
++    if (!this.name) this.name = this.text || 'Panel';
++    this.shown = false;
++    registry.panels.push(this);
++    registry.all.push(this);
++    note('scriptui.panel.create', { title: this.text });
++  }
++  Panel.prototype = Object.create(Control.prototype);
++  Panel.prototype.constructor = Panel;
++  Panel.prototype.show = function () {
++    this.shown = true;
++    note('scriptui.panel.show', { title: this.text });
++    return this;
++  };
++  Panel.prototype.close = function () {
++    this.shown = false;
++    note('scriptui.panel.close', { title: this.text });
++    return true;
++  };
++  Panel.prototype.layout = { resize: function () { /* host layout */ } };
++
++  global.Window = Window;
++  global.Panel = Panel;
++  global.__aeScriptUI = registry;
++
++  if (typeof module !== 'undefined' && module.exports) {
++    module.exports = { Window: Window, Panel: Panel, __aeScriptUI: registry };
++  }
++})(typeof globalThis !== 'undefined' ? globalThis : this);
+diff --git a/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt b/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt
+new file mode 100644
+index 0000000..5e30523
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt
+@@ -0,0 +1,70 @@
++package app.absentmotion.aecompat
++
++// Added 2026-12-28 (aurea-plugins editor, AE compatibility layer).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project.
++//
++// AE compatibility entry points:
++//  - ExtendScript (.jsx) execution on the host QuickJS engine with the
++//    AE DOM shim (assets/aecompat/ae_dom.js + scriptui.js). The script
++//    runs against an in-memory project model; the resulting change log
++//    JSON is returned for the caller to apply/report. Native AE plugin
++//    binaries (.aex/.plugin) are identified by matchName for reporting
++//    only; there is no catalog substitution. Executing the native
++//    binary itself is the hostemu interpreter work (editor/aecompat).
++
++import android.content.Context
++import app.absentmotion.tools.custom.JsLimits
++import app.absentmotion.tools.custom.JsOutcome
++import app.absentmotion.tools.custom.ToolJs
++import app.absentmotion.tools.custom.ToolJsHost
++
++sealed interface AeScriptResult {
++    data class Done(val changeLogJson: String) : AeScriptResult
++    data class Failed(val message: String) : AeScriptResult
++}
++
++object AeCompat {
++    private val assetCache = HashMap<String, String>()
++
++    private fun asset(context: Context, path: String): String =
++        synchronized(assetCache) {
++            assetCache.getOrPut(path) {
++                context.assets.open(path).bufferedReader().use { it.readText() }
++            }
++        }
++
++    /** Full QuickJS source: DOM shim + ScriptUI + user script + log dump. */
++    internal fun scriptSource(dom: String, scriptUi: String, userScript: String): String =
++        buildString {
++            append(dom)
++            append("\n")
++            append(scriptUi)
++            append("\nfunction __aeUserScript(){\n")
++            append(userScript)
++            append("\n}\n")
++            append("function run(){ __aeUserScript(); ")
++            append("return JSON.stringify({log: app.__changeLog || []}); }\n")
++        }
++
++    /**
++     * Run an ExtendScript source string. Blocking: call from a
++     * background dispatcher. Host calls are not wired yet (the DOM
++     * model is in-memory); the returned change log describes every
++     * project mutation the script performed.
++     */
++    fun runExtendScript(context: Context, userScript: String): AeScriptResult {
++        val source = scriptSource(
++            asset(context, "aecompat/ae_dom.js"),
++            asset(context, "aecompat/scriptui.js"),
++            userScript,
++        )
++        val host = ToolJsHost(answer = { _, _ -> "Rnull".toByteArray(Charsets.UTF_8) })
++        return when (val outcome = ToolJs.run(source, "null", emptyList(), host, JsLimits())) {
++            is JsOutcome.Done -> AeScriptResult.Done(outcome.json)
++            is JsOutcome.Failed -> AeScriptResult.Failed(outcome.message)
++            is JsOutcome.Limit -> AeScriptResult.Failed("script exceeded limits: ${outcome.message}")
++            JsOutcome.Stopped -> AeScriptResult.Failed("script stopped")
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/library/Importer.kt b/shared/kotlin/app/absentmotion/library/Importer.kt
+index 4697c74..1432f19 100644
+--- a/shared/kotlin/app/absentmotion/library/Importer.kt
++++ b/shared/kotlin/app/absentmotion/library/Importer.kt
+@@ -111,6 +111,7 @@ class Importer(
+     private val limits: ImportLimits = ImportLimits(),
+     private val fonts: File? = null,
+     private val asElement: Boolean? = null,
++    private val aeScriptRunner: ((String) -> String?)? = null,
+ ) {
+     fun import(open: () -> InputStream?): List<ImportReport> = import({}, open)
+ 
+@@ -124,7 +125,32 @@ class Importer(
+         else {
+             if (isModel(head)) throw ImportFailed(txt(R.string.library_err_is_model))
+             val start = head.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+-            if (start.startsWith("{")) {
++            if (aeScriptRunner != null && ("app.project" in start || "app.beginUndoGroup" in start || start.startsWith("#target"))) {
++                // ExtendScript (.jsx) import (AE compatibility layer):
++                // run on the host QuickJS engine with the AE DOM shim;
++                // the change log becomes the import report. Applying
++                // the log to a full scene is a later step.
++                val text = stream().use { readText(it, MaxXml) }.removePrefix("\uFEFF")
++                onProgress(0.35f)
++                val logJson = aeScriptRunner.invoke(text)
++                    ?: throw ImportFailed(txt(R.string.library_err_unsupported_type))
++                onProgress(0.65f)
++                val log = JSONObject(logJson).optJSONArray("log")
++                val notes = ArrayList<String>()
++                if (log != null) for (i in 0 until log.length()) {
++                    val entry = log.optJSONObject(i) ?: continue
++                    notes += entry.optString("type", "change")
++                }
++                val root = XmlNode(
++                    "scene",
++                    mapOf("title" to "ExtendScript", "width" to "1920", "height" to "1080", "fps" to "30"),
++                    emptyList(),
++                )
++                val sections = listOf(
++                    txt(R.string.library_report_import_notes) to notes.map(::reportText),
++                )
++                listOf(add(store.newId(), root, emptyMap(), sections)).also { onProgress(1f) }
++            } else if (start.startsWith("{")) {
+                 // Lottie/Bodymovin or AE-JSON document (patch 0031):
+                 // parse with the Group C importers and store each
+                 // composition as a Scene through the same add() path
+@@ -556,6 +582,13 @@ class Importer(
+                 migration = EffectMigration.read(context, catalog),
+                 fonts = File(context.filesDir, "fonts/imported"),
+                 asElement = asElement,
++                aeScriptRunner = { source ->
++                    when (val result = app.absentmotion.aecompat.AeCompat.runExtendScript(context, source)) {
++                        is app.absentmotion.aecompat.AeScriptResult.Done -> result.changeLogJson
++                        is app.absentmotion.aecompat.AeScriptResult.Failed ->
++                            throw ImportFailed(reportText(result.message))
++                    }
++                },
+             )
+         }
+     }

@@ -1,0 +1,1037 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/library/CollabCoreTest.kt b/android/src/test/kotlin/app/absentmotion/library/CollabCoreTest.kt
+new file mode 100644
+index 0000000..8b1a2ac
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/library/CollabCoreTest.kt
+@@ -0,0 +1,109 @@
++package app.absentmotion.library
++
++// Patch 0038: 3-way merge + conflict resolution + op log.
++// Golden vectors mirror editor/verify/golden_residual.json
++// (residual/collab.py).  JUnit execution is not-run locally.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class CollabCoreTest {
++    private fun scene(
++        title: String,
++        layers: List<Map<String, Any?>>,
++    ): Map<String, Any?> = mapOf(
++        "attrs" to mapOf("title" to title, "width" to "1920"),
++        "layers" to layers,
++        "others" to emptyList<Any?>(),
++    )
++
++    @Test
++    fun mergeNonConflicting() {
++        val base = scene(
++            "A",
++            listOf(
++                mapOf("id" to 1L, "label" to "one"),
++                mapOf("id" to 2L, "label" to "two"),
++            ),
++        )
++        val ours = scene(
++            "B",
++            listOf(
++                mapOf("id" to 1L, "label" to "one"),
++                mapOf("id" to 2L, "label" to "two"),
++                mapOf("id" to 3L, "label" to "three"),
++            ),
++        )
++        val theirs = scene(
++            "A",
++            listOf(
++                mapOf("id" to 1L, "label" to "uno"),
++                mapOf("id" to 2L, "label" to "two"),
++            ),
++        )
++        val (merged, conflicts) = merge3(base, ours, theirs)
++        assertTrue(conflicts.isEmpty())
++        @Suppress("UNCHECKED_CAST")
++        val attrs = merged["attrs"] as Map<String, Any?>
++        assertEquals("B", attrs["title"])
++        @Suppress("UNCHECKED_CAST")
++        val layers = merged["layers"] as List<Map<String, Any?>>
++        assertEquals(listOf(1L, 2L, 3L), layers.map { it["id"] })
++        assertEquals("uno", layers[0]["label"])
++    }
++
++    @Test
++    fun conflictAndResolve() {
++        val base = scene(
++            "A",
++            listOf(
++                mapOf("id" to 1L, "label" to "one"),
++                mapOf("id" to 2L, "label" to "two"),
++            ),
++        )
++        val ours = scene(
++            "ours",
++            listOf(mapOf("id" to 1L, "label" to "one")),
++        )
++        val theirs = scene(
++            "theirs",
++            listOf(
++                mapOf("id" to 1L, "label" to "one"),
++                mapOf("id" to 2L, "label" to "two edited"),
++            ),
++        )
++        val (merged, conflicts) = merge3(base, ours, theirs)
++        assertEquals(2, conflicts.size)
++        assertTrue(conflicts.any { it.kind == "delete-edit" })
++        val resolved = resolveMerge(
++            merged, conflicts, mapOf(0 to "theirs", 1 to "ours"),
++        )
++        @Suppress("UNCHECKED_CAST")
++        val attrs = resolved["attrs"] as Map<String, Any?>
++        assertEquals("theirs", attrs["title"])
++        @Suppress("UNCHECKED_CAST")
++        val layers = resolved["layers"] as List<Map<String, Any?>>
++        assertEquals(listOf(1L), layers.map { it["id"] })
++    }
++
++    @Test
++    fun opLogConverges() {
++        val a = CollabOpLog("a")
++        val b = CollabOpLog("b")
++        val op1 = a.localOp(listOf("attrs", "title"), "from-a")
++        val op2 = b.localOp(listOf("attrs", "title"), "from-b")
++        a.apply(op2)
++        b.apply(op1)
++        assertEquals(
++            "from-b",
++            a.fields[listOf("attrs", "title")]?.second,
++        )
++        assertEquals(
++            "from-b",
++            b.fields[listOf("attrs", "title")]?.second,
++        )
++        assertFalse(a.apply(op2))
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/library/CollabCore.kt b/shared/kotlin/app/absentmotion/library/CollabCore.kt
+new file mode 100644
+index 0000000..f11516f
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/library/CollabCore.kt
+@@ -0,0 +1,572 @@
++package app.absentmotion.library
++
++// Added 2026-12-28 (aurea-plugins editor, residual slice D patch
++// 0038). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// Collaboration: 3-way merge with explicit conflicts, plus a local
++// realtime relay (LAN host/join, presence, field-op broadcast).
++// Reference implementation: editor/residual/collab.py (golden
++// vectors in editor/verify/golden_residual.json).
++//
++// Realtime limits, stated plainly: room code only (no accounts or
++// auth), no TLS, no NAT traversal, no server persistence, and no
++// OT/CRDT transform -- ops are field assignments converging by
++// (lamport, clientId) last-writer-wins.  Structural races are
++// reconciled with the 3-way merge on reconnect.  A hosted,
++// authenticated service is out of scope for a local implementation.
++
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.BufferedReader
++import java.io.InputStreamReader
++import java.net.ServerSocket
++import java.net.Socket
++import kotlin.concurrent.thread
++
++// ------------------------------------------------------------ scene dict
++
++/** Scene -> mergeable dict: attrs + layers (recursive node dicts). */
++internal fun sceneToDict(scene: Scene): Map<String, Any?> {
++    fun nodeDict(node: XmlNode): Map<String, Any?> = linkedMapOf(
++        "name" to node.name,
++        "attrs" to node.attrs.toMap(),
++        "text" to node.text,
++        "children" to node.children.map { nodeDict(it) },
++    )
++    val layers = scene.node.children
++        .filter { it.name in Scene.LAYER_TAGS }
++        .map { node ->
++            val dict = nodeDict(node).toMutableMap()
++            dict["id"] = node["id"]?.toLongOrNull() ?: 0L
++            dict
++        }
++    val others = scene.node.children
++        .filter { it.name !in Scene.LAYER_TAGS }
++        .map { nodeDict(it) }
++    return linkedMapOf(
++        "attrs" to scene.node.attrs.toMap(),
++        "layers" to layers,
++        "others" to others,
++    )
++}
++
++internal fun dictToScene(dict: Map<String, Any?>): Scene {
++    fun nodeOf(value: Any?): XmlNode {
++        val map = value as? Map<*, *> ?: return XmlNode("shape")
++        @Suppress("UNCHECKED_CAST")
++        val attrs = (map["attrs"] as? Map<String, Any?>)
++            ?.mapValues { it.value?.toString() ?: "" } ?: emptyMap()
++        val children = (map["children"] as? List<*>)
++            ?.map { nodeOf(it) } ?: emptyList()
++        return XmlNode(
++            map["name"]?.toString() ?: "shape",
++            attrs,
++            children,
++            map["text"]?.toString() ?: "",
++        )
++    }
++    @Suppress("UNCHECKED_CAST")
++    val attrs = (dict["attrs"] as? Map<String, Any?>)
++        ?.mapValues { it.value?.toString() ?: "" } ?: emptyMap()
++    val others = (dict["others"] as? List<*>)?.map { nodeOf(it) }
++        ?: emptyList()
++    val layers = (dict["layers"] as? List<*>)?.map { nodeOf(it) }
++        ?: emptyList()
++    return Scene(XmlNode("scene", attrs, others + layers))
++}
++
++// ------------------------------------------------------------ 3-way merge
++
++internal class MergeConflict(
++    val path: List<Any>,
++    val kind: String,  // value | add-add | delete-edit
++    val base: Any?,
++    val ours: Any?,
++    val theirs: Any?,
++) {
++    fun describe(): String =
++        "${path.joinToString("/")} ($kind): base=$base ours=$ours " +
++            "theirs=$theirs"
++}
++
++private val MISSING = Any()
++
++private fun deepCopy(value: Any?): Any? = when (value) {
++    is Map<*, *> -> value.entries.associate { it.key to deepCopy(it.value) }
++    is List<*> -> value.map { deepCopy(it) }
++    else -> value
++}
++
++private fun mergeValue(
++    path: List<Any>,
++    base: Any?,
++    ours: Any?,
++    theirs: Any?,
++    conflicts: MutableList<MergeConflict>,
++): Any? {
++    if (ours == theirs) return deepCopy(ours)
++    if (base == ours) return deepCopy(theirs)
++    if (base == theirs) return deepCopy(ours)
++    if (base is Map<*, *> && ours is Map<*, *> && theirs is Map<*, *>) {
++        val out = linkedMapOf<Any?, Any?>()
++        val keys = (base.keys + ours.keys + theirs.keys)
++            .sortedBy { it.toString() }
++        for (key in keys) {
++            val merged = mergeValue(
++                path + (key ?: ""),
++                if (key in base) base[key] else MISSING,
++                if (key in ours) ours[key] else MISSING,
++                if (key in theirs) theirs[key] else MISSING,
++                conflicts,
++            )
++            if (merged !== MISSING) out[key] = merged
++        }
++        return out
++    }
++    conflicts.add(
++        MergeConflict(
++            path, "value",
++            if (base === MISSING) null else deepCopy(base),
++            if (ours === MISSING) null else deepCopy(ours),
++            if (theirs === MISSING) null else deepCopy(theirs),
++        ),
++    )
++    return deepCopy(ours)
++}
++
++/** 3-way merge of scene dicts; mirrors collab.py merge3. */
++internal fun merge3(
++    base: Map<String, Any?>,
++    ours: Map<String, Any?>,
++    theirs: Map<String, Any?>,
++): Pair<Map<String, Any?>, List<MergeConflict>> {
++    val conflicts = mutableListOf<MergeConflict>()
++    @Suppress("UNCHECKED_CAST")
++    val merged = linkedMapOf<String, Any?>(
++        "attrs" to mergeValue(
++            listOf("attrs"),
++            base["attrs"] ?: emptyMap<String, Any?>(),
++            ours["attrs"] ?: emptyMap<String, Any?>(),
++            theirs["attrs"] ?: emptyMap<String, Any?>(),
++            conflicts,
++        ),
++        "others" to mergeValue(
++            listOf("others"),
++            base["others"] ?: emptyList<Any?>(),
++            ours["others"] ?: emptyList<Any?>(),
++            theirs["others"] ?: emptyList<Any?>(),
++            conflicts,
++        ),
++    )
++    fun layersOf(scene: Map<String, Any?>): Map<Any, Map<*, *>> =
++        ((scene["layers"] as? List<*>) ?: emptyList<Any?>())
++            .filterIsInstance<Map<*, *>>()
++            .associateBy { it["id"] ?: 0L }
++    val b = layersOf(base)
++    val o = layersOf(ours)
++    val t = layersOf(theirs)
++    val result = mutableMapOf<Any, Any?>()
++    for (lid in (b.keys + o.keys + t.keys).sortedBy { it.toString() }) {
++        val bl = b[lid]
++        val ol = o[lid]
++        val tl = t[lid]
++        when {
++            ol == tl -> if (ol != null) result[lid] = deepCopy(ol)
++            bl == ol -> if (tl != null) result[lid] = deepCopy(tl)
++            bl == tl -> if (ol != null) result[lid] = deepCopy(ol)
++            bl == null -> {
++                conflicts.add(
++                    MergeConflict(
++                        listOf("layers", lid), "add-add",
++                        null, deepCopy(ol), deepCopy(tl),
++                    ),
++                )
++                result[lid] = deepCopy(ol)
++            }
++            ol == null || tl == null -> {
++                conflicts.add(
++                    MergeConflict(
++                        listOf("layers", lid), "delete-edit",
++                        deepCopy(bl), deepCopy(ol), deepCopy(tl),
++                    ),
++                )
++                // Keep the edited copy; the UI asks about it.
++                result[lid] = deepCopy(ol ?: tl)
++            }
++            else -> result[lid] = mergeValue(
++                listOf("layers", lid), bl, ol, tl, conflicts,
++            )
++        }
++    }
++    fun orderOf(scene: Map<String, Any?>): List<Any> =
++        ((scene["layers"] as? List<*>) ?: emptyList<Any?>())
++            .filterIsInstance<Map<*, *>>()
++            .map { it["id"] ?: 0L }
++            .filter { it in result }
++    val orderB = orderOf(base)
++    val orderO = orderOf(ours)
++    val orderT = orderOf(theirs)
++    val order = when {
++        orderO == orderT -> orderO
++        orderB == orderO -> orderT
++        orderB == orderT -> orderO
++        else -> {
++            conflicts.add(
++                MergeConflict(
++                    listOf("layerOrder"), "value",
++                    orderB, orderO, orderT,
++                ),
++            )
++            orderO
++        }
++    }.toMutableList()
++    for (lid in result.keys) if (lid !in order) order.add(lid)
++    merged["layers"] = order.map { result[it] }
++    return merged to conflicts
++}
++
++/** Apply per-conflict choices ('ours'|'theirs'|'base'). */
++internal fun resolveMerge(
++    merged: Map<String, Any?>,
++    conflicts: List<MergeConflict>,
++    choices: Map<Int, String>,
++): Map<String, Any?> {
++    @Suppress("UNCHECKED_CAST")
++    val out = deepCopy(merged) as MutableMap<String, Any?>
++    for ((index, conflict) in conflicts.withIndex()) {
++        val choice = choices[index] ?: continue
++        val value = when (choice) {
++            "ours" -> conflict.ours
++            "theirs" -> conflict.theirs
++            "base" -> conflict.base
++            else -> continue
++        }
++        val path = conflict.path
++        when {
++            path == listOf("layerOrder") -> {
++                val layers = (out["layers"] as? List<*>)
++                    ?.filterIsInstance<Map<*, *>>() ?: emptyList()
++                val byId = layers.associateBy { it["id"] ?: 0L }
++                val wanted = (value as? List<*>)
++                    ?.filter { it in byId } ?: emptyList()
++                val rest = byId.keys.filter { it !in wanted }
++                out["layers"] = (wanted + rest).map { byId[it] }
++            }
++            path.size >= 2 && path[0] == "layers" -> {
++                val lid = path[1]
++                val layers = ((out["layers"] as? List<*>)
++                    ?.filterIsInstance<MutableMap<Any?, Any?>>()
++                    ?: emptyList()).toMutableList()
++                if (path.size == 2) {
++                    layers.removeAll { it["id"] == lid }
++                    if (value != null) {
++                        @Suppress("UNCHECKED_CAST")
++                        layers.add(deepCopy(value) as MutableMap<Any?, Any?>)
++                    }
++                } else {
++                    val layer = layers.firstOrNull { it["id"] == lid }
++                    if (layer != null) {
++                        var node: MutableMap<Any?, Any?> = layer
++                        for (key in path.subList(2, path.size - 1)) {
++                            @Suppress("UNCHECKED_CAST")
++                            node = node.getOrPut(key) {
++                                mutableMapOf<Any?, Any?>()
++                            } as MutableMap<Any?, Any?>
++                        }
++                        if (value == null) {
++                            node.remove(path.last())
++                        } else {
++                            node[path.last()] = deepCopy(value)
++                        }
++                    }
++                }
++                out["layers"] = layers
++            }
++            path.isNotEmpty() && path[0] == "attrs" && path.size > 1 -> {
++                @Suppress("UNCHECKED_CAST")
++                var node = out.getOrPut("attrs") {
++                    mutableMapOf<Any?, Any?>()
++                } as MutableMap<Any?, Any?>
++                for (key in path.subList(1, path.size - 1)) {
++                    @Suppress("UNCHECKED_CAST")
++                    node = node.getOrPut(key) {
++                        mutableMapOf<Any?, Any?>()
++                    } as MutableMap<Any?, Any?>
++                }
++                if (value == null) {
++                    node.remove(path.last())
++                } else {
++                    node[path.last()] = deepCopy(value)
++                }
++            }
++        }
++    }
++    return out
++}
++
++// ------------------------------------------------------------ realtime
++
++/** Field-assignment op log with (lamport, client) LWW convergence. */
++internal class CollabOpLog(val clientId: String) {
++    var lamport = 0
++        private set
++    private var seq = 0
++    val vector = mutableMapOf<String, Int>()
++    val fields = mutableMapOf<List<Any>, Pair<Pair<Int, String>, Any?>>()
++
++    fun localOp(path: List<Any>, value: Any?): JSONObject {
++        lamport += 1
++        seq += 1
++        val op = JSONObject()
++            .put("client", clientId)
++            .put("seq", seq)
++            .put("lamport", lamport)
++            .put("path", JSONArray(path.map { it.toString() }))
++            .put("value", value ?: JSONObject.NULL)
++        apply(op)
++        return op
++    }
++
++    /** Apply a (possibly remote) op; true if it changed state. */
++    fun apply(op: JSONObject): Boolean {
++        lamport = maxOf(lamport, op.optInt("lamport", 0))
++        val client = op.optString("client")
++        if (client.isNotEmpty()) {
++            if (op.optInt("seq", 0) <= (vector[client] ?: 0)) return false
++            vector[client] = op.optInt("seq", 0)
++        }
++        val pathArray = op.optJSONArray("path") ?: return false
++        val path = (0 until pathArray.length()).map {
++            pathArray.optString(it) as Any
++        }
++        val stamp = op.optInt("lamport", 0) to client
++        val current = fields[path]
++        if (current != null &&
++            (current.first.first > stamp.first ||
++                (current.first.first == stamp.first &&
++                    current.first.second >= stamp.second))
++        ) {
++            return false
++        }
++        val value = op.opt("value")
++        fields[path] = stamp to if (value == JSONObject.NULL) null else value
++        return true
++    }
++}
++
++/** Threaded TCP relay: rooms by code, presence, op broadcast.
++ *  Wire format is one JSON object per line (see collab.py). */
++internal class CollabRelayServer(port: Int = 0) {
++    private val server = ServerSocket(port)
++    val port: Int get() = server.localPort
++    private val rooms = mutableMapOf<String, MutableMap<String, Socket>>()
++    private val lock = Any()
++    @Volatile private var running = true
++
++    fun start(): CollabRelayServer {
++        thread(isDaemon = true, name = "collab-relay") {
++            while (running) {
++                val socket = try {
++                    server.accept()
++                } catch (e: Exception) {
++                    break
++                }
++                thread(isDaemon = true) { serve(socket) }
++            }
++        }
++        return this
++    }
++
++    fun stop() {
++        running = false
++        runCatching { server.close() }
++        synchronized(lock) {
++            rooms.values.forEach { peers ->
++                peers.values.forEach { runCatching { it.close() } }
++            }
++            rooms.clear()
++        }
++    }
++
++    private fun send(socket: Socket, obj: JSONObject) {
++        runCatching {
++            synchronized(socket) {
++                socket.getOutputStream()
++                    .write((obj.toString() + "\n").toByteArray())
++                socket.getOutputStream().flush()
++            }
++        }
++    }
++
++    private fun broadcast(room: String, obj: JSONObject, skip: String?) {
++        val targets = synchronized(lock) {
++            rooms[room]?.entries
++                ?.filter { it.key != skip }?.map { it.value }
++                ?: emptyList()
++        }
++        targets.forEach { send(it, obj) }
++    }
++
++    private fun serve(socket: Socket) {
++        var room: String? = null
++        var client: String? = null
++        try {
++            val reader = BufferedReader(
++                InputStreamReader(socket.getInputStream()),
++            )
++            while (running) {
++                val line = reader.readLine() ?: break
++                if (line.isBlank()) continue
++                val msg = runCatching { JSONObject(line) }.getOrNull()
++                    ?: continue
++                when (msg.optString("type")) {
++                    "join" -> {
++                        room = msg.optString("room").ifEmpty { "default" }
++                        client = msg.optString("client").ifEmpty { "anon" }
++                        val peers = synchronized(lock) {
++                            val map = rooms.getOrPut(room!!) { mutableMapOf() }
++                            map[client!!] = socket
++                            map.keys.sorted()
++                        }
++                        send(
++                            socket,
++                            JSONObject().put("type", "joined")
++                                .put("peers", JSONArray(peers)),
++                        )
++                        broadcast(
++                            room!!,
++                            JSONObject().put("type", "presence")
++                                .put("peers", JSONArray(peers)),
++                            skip = client,
++                        )
++                    }
++                    "op", "snapshot-request", "snapshot" -> {
++                        val r = room ?: continue
++                        val out = JSONObject()
++                            .put("type", msg.optString("type"))
++                        if (msg.has("op")) out.put("op", msg.opt("op"))
++                        if (msg.has("snapshot")) {
++                            out.put("snapshot", msg.opt("snapshot"))
++                        }
++                        out.put("from", client)
++                        broadcast(r, out, skip = client)
++                    }
++                }
++            }
++        } catch (e: Exception) {
++            // Peer went away; presence update below.
++        } finally {
++            val r = room
++            val c = client
++            if (r != null && c != null) {
++                val remaining = synchronized(lock) {
++                    rooms[r]?.remove(c)
++                    rooms[r]?.keys?.sorted() ?: emptyList()
++                }
++                broadcast(
++                    r,
++                    JSONObject().put("type", "presence")
++                        .put("peers", JSONArray(remaining)),
++                    skip = null,
++                )
++            }
++            runCatching { socket.close() }
++        }
++    }
++}
++
++/** Relay client: join a room, publish/apply field ops. */
++internal class CollabRelayClient(
++    host: String,
++    port: Int,
++    room: String,
++    val clientId: String,
++    private val onOp: (JSONObject) -> Unit = {},
++    private val onPresence: (List<String>) -> Unit = {},
++) {
++    val log = CollabOpLog(clientId)
++    @Volatile var peers: List<String> = emptyList()
++        private set
++    private val socket = Socket(host, port)
++    @Volatile private var running = true
++
++    init {
++        send(
++            JSONObject().put("type", "join").put("room", room)
++                .put("client", clientId),
++        )
++        thread(isDaemon = true, name = "collab-client") { readLoop() }
++    }
++
++    private fun send(obj: JSONObject) {
++        synchronized(socket) {
++            socket.getOutputStream()
++                .write((obj.toString() + "\n").toByteArray())
++            socket.getOutputStream().flush()
++        }
++    }
++
++    fun publish(path: List<Any>, value: Any?): JSONObject {
++        val op = log.localOp(path, value)
++        send(JSONObject().put("type", "op").put("op", op))
++        return op
++    }
++
++    fun requestSnapshot() =
++        send(JSONObject().put("type", "snapshot-request"))
++
++    private fun readLoop() {
++        try {
++            val reader = BufferedReader(
++                InputStreamReader(socket.getInputStream()),
++            )
++            while (running) {
++                val line = reader.readLine() ?: return
++                if (line.isBlank()) continue
++                val msg = runCatching { JSONObject(line) }.getOrNull()
++                    ?: continue
++                when (msg.optString("type")) {
++                    "joined", "presence" -> {
++                        val array = msg.optJSONArray("peers")
++                        peers = if (array == null) {
++                            emptyList()
++                        } else {
++                            (0 until array.length()).map {
++                                array.optString(it)
++                            }
++                        }
++                        onPresence(peers)
++                    }
++                    "op" -> msg.optJSONObject("op")?.let { op ->
++                        if (log.apply(op)) onOp(op)
++                    }
++                    "snapshot-request" -> send(
++                        JSONObject().put("type", "snapshot")
++                            .put(
++                                "snapshot",
++                                JSONObject().put(
++                                    "fields",
++                                    JSONObject(
++                                        log.fields.entries.associate {
++                                            it.key.joinToString("/") to
++                                                it.value.second
++                                        },
++                                    ),
++                                ),
++                            ),
++                    )
++                }
++            }
++        } catch (e: Exception) {
++            // Connection closed.
++        }
++    }
++
++    fun close() {
++        running = false
++        runCatching { socket.close() }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/CollabSheet.kt b/shared/kotlin/app/absentmotion/ui/home/CollabSheet.kt
+new file mode 100644
+index 0000000..1125d27
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/home/CollabSheet.kt
+@@ -0,0 +1,302 @@
++// Collaboration UI (patch 0038): 3-way merge of three project XML
++// files with per-conflict choices, and a local realtime relay
++// (host/join by room code, presence, field-op broadcast applied to
++// the most recent project title as the live demo field; ops use
++// the same field paths the merge uses).
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.ui.home
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateMapOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.library.CollabRelayClient
++import app.absentmotion.library.CollabRelayServer
++import app.absentmotion.library.MergeConflict
++import app.absentmotion.library.ProjectStore
++import app.absentmotion.library.dictToScene
++import app.absentmotion.library.merge3
++import app.absentmotion.library.resolveMerge
++import app.absentmotion.library.sceneToDict
++import app.absentmotion.model.Scene
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.platform.rememberDocumentPicker
++import app.absentmotion.ui.theme.Am
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++
++@Composable
++internal fun CollabSettingsRow() {
++    var open by remember { mutableStateOf(false) }
++    ActionRow(stringResource(R.string.collab_open)) { open = true }
++    if (open) CollabSheet { open = false }
++}
++
++@Composable
++private fun CollabSheet(onClose: () -> Unit) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var status by remember { mutableStateOf<String?>(null) }
++    var conflicts by remember { mutableStateOf<List<MergeConflict>>(emptyList()) }
++    var merged by remember { mutableStateOf<Map<String, Any?>?>(null) }
++    val choices = remember { mutableStateMapOf<Int, String>() }
++    val picked = remember { mutableStateMapOf<String, Map<String, Any?>>() }
++    var pickTarget by remember { mutableStateOf("base") }
++
++    val picker = rememberDocumentPicker { uri ->
++        if (uri != null) {
++            val target = pickTarget
++            scope.launch {
++                val dict = withContext(Dispatchers.IO) {
++                    runCatching {
++                        val text = context.contentResolver
++                            .openInputStream(uri)?.use {
++                                it.readBytes().toString(Charsets.UTF_8)
++                            } ?: return@runCatching null
++                        sceneToDict(Scene.parse(text))
++                    }.getOrNull()
++                }
++                if (dict != null) {
++                    picked[target] = dict
++                    status = "$target: " +
++                        ((dict["layers"] as? List<*>)?.size ?: 0) +
++                        " layers"
++                } else {
++                    status = "could not read $target project"
++                }
++            }
++        }
++    }
++
++    // Realtime relay state.
++    var server by remember { mutableStateOf<CollabRelayServer?>(null) }
++    var client by remember { mutableStateOf<CollabRelayClient?>(null) }
++    var room by remember { mutableStateOf("room1") }
++    var host by remember { mutableStateOf("127.0.0.1") }
++    var portText by remember { mutableStateOf("") }
++    var peers by remember { mutableStateOf<List<String>>(emptyList()) }
++    var titleField by remember { mutableStateOf("") }
++    DisposableEffect(Unit) {
++        onDispose {
++            client?.close()
++            server?.stop()
++        }
++    }
++
++    Dialog(onDismissRequest = onClose) {
++        Column(
++            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
++                .background(Am.Panel).padding(16.dp)
++                .verticalScroll(rememberScrollState()),
++        ) {
++            Text(
++                stringResource(R.string.collab_title),
++                color = Am.OnDark, fontSize = 17.sp,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Spacer(Modifier.height(8.dp))
++            Text(
++                stringResource(R.string.collab_merge_hint),
++                color = Am.OnDarkDim, fontSize = 13.sp,
++            )
++            Spacer(Modifier.height(8.dp))
++            Row {
++                for (target in listOf("base", "ours", "theirs")) {
++                    CollabChip(
++                        target + if (target in picked) " ✓" else "",
++                        pickTarget == target,
++                    ) {
++                        pickTarget = target
++                        picker.launch()
++                    }
++                    Spacer(Modifier.padding(horizontal = 4.dp))
++                }
++            }
++            Spacer(Modifier.height(8.dp))
++            Row {
++                CollabChip(stringResource(R.string.collab_merge_run), false) {
++                    val base = picked["base"]
++                    val ours = picked["ours"]
++                    val theirs = picked["theirs"]
++                    if (base != null && ours != null && theirs != null) {
++                        val (result, found) = merge3(base, ours, theirs)
++                        merged = result
++                        conflicts = found
++                        choices.clear()
++                        status = "merged: ${found.size} conflict(s)"
++                    } else {
++                        status = "pick base, ours and theirs first"
++                    }
++                }
++                Spacer(Modifier.padding(horizontal = 4.dp))
++                CollabChip(stringResource(R.string.collab_merge_save), false) {
++                    val result = merged
++                    if (result != null) {
++                        val resolved = resolveMerge(
++                            result, conflicts, choices.toMap(),
++                        )
++                        scope.launch(Dispatchers.IO) {
++                            ProjectStore(context)
++                                .create(dictToScene(resolved))
++                        }
++                        status = "saved merged project"
++                    }
++                }
++            }
++            conflicts.forEachIndexed { index, conflict ->
++                Spacer(Modifier.height(10.dp))
++                Text(
++                    conflict.describe(),
++                    color = Am.OnDark, fontSize = 13.sp,
++                )
++                Row {
++                    for (choice in listOf("ours", "theirs", "base")) {
++                        CollabChip(choice, choices[index] == choice) {
++                            choices[index] = choice
++                        }
++                        Spacer(Modifier.padding(horizontal = 4.dp))
++                    }
++                }
++            }
++            Spacer(Modifier.height(16.dp))
++            Text(
++                stringResource(R.string.collab_realtime),
++                color = Am.OnDark, fontSize = 15.sp,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Text(
++                stringResource(R.string.collab_realtime_limits),
++                color = Am.OnDarkDim, fontSize = 12.sp,
++            )
++            Spacer(Modifier.height(8.dp))
++            OutlinedTextField(
++                value = room, onValueChange = { room = it },
++                label = { Text(stringResource(R.string.collab_room)) },
++                modifier = Modifier.fillMaxWidth(),
++            )
++            Row {
++                CollabChip(stringResource(R.string.collab_host), server != null) {
++                    if (server == null) {
++                        val started = CollabRelayServer().start()
++                        server = started
++                        portText = started.port.toString()
++                        status = "hosting room $room on port " +
++                            started.port
++                    }
++                }
++                Spacer(Modifier.padding(horizontal = 4.dp))
++                CollabChip(stringResource(R.string.collab_join), client != null) {
++                    val port = portText.toIntOrNull()
++                    if (port != null && client == null) {
++                        scope.launch(Dispatchers.IO) {
++                            val joined = runCatching {
++                                CollabRelayClient(
++                                    host, port, room,
++                                    "device-" +
++                                        (System.currentTimeMillis() % 10000),
++                                    onOp = { op ->
++                                        val path = op.optJSONArray("path")
++                                        if (path?.optString(0) == "attrs" &&
++                                            path.optString(1) == "title"
++                                        ) {
++                                            titleField =
++                                                op.optString("value")
++                                        }
++                                    },
++                                    onPresence = { peers = it },
++                                )
++                            }.getOrNull()
++                            withContext(Dispatchers.Main) {
++                                client = joined
++                                status = if (joined != null) {
++                                    "joined room $room"
++                                } else {
++                                    "join failed"
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++            OutlinedTextField(
++                value = host, onValueChange = { host = it },
++                label = { Text(stringResource(R.string.collab_host_addr)) },
++                modifier = Modifier.fillMaxWidth(),
++            )
++            OutlinedTextField(
++                value = portText, onValueChange = { portText = it },
++                label = { Text(stringResource(R.string.collab_port)) },
++                modifier = Modifier.fillMaxWidth(),
++            )
++            if (peers.isNotEmpty()) {
++                Text(
++                    stringResource(
++                        R.string.collab_peers, peers.joinToString(", "),
++                    ),
++                    color = Am.OnDarkDim, fontSize = 13.sp,
++                )
++            }
++            OutlinedTextField(
++                value = titleField,
++                onValueChange = { value ->
++                    titleField = value
++                    client?.publish(listOf("attrs", "title"), value)
++                },
++                label = { Text(stringResource(R.string.collab_title_field)) },
++                modifier = Modifier.fillMaxWidth(),
++            )
++            status?.let {
++                Spacer(Modifier.height(8.dp))
++                Text(it, color = Am.OnDarkDim, fontSize = 13.sp)
++            }
++            Spacer(Modifier.height(12.dp))
++            Text(
++                stringResource(R.string.sequencer_close),
++                color = Am.OnDark, fontSize = 14.sp,
++                modifier = Modifier.clickable { onClose() }
++                    .padding(8.dp),
++            )
++        }
++    }
++}
++
++@Composable
++private fun CollabChip(label: String, active: Boolean, onClick: () -> Unit) {
++    Text(
++        label,
++        color = if (active) Am.OnDark else Am.OnDarkDim,
++        fontSize = 13.sp,
++        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
++        modifier = Modifier
++            .clip(RoundedCornerShape(8.dp))
++            .background(if (active) Am.Accent else Am.PanelInset)
++            .clickable { onClick() }
++            .padding(horizontal = 10.dp, vertical = 6.dp),
++    )
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+index 44a7c1c..fd8e8d4 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+@@ -376,7 +376,7 @@ private fun Page(
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationAppearanceRows(settings) } } }
+                     Appear(2) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationBehaviorRows(settings) } } }
+                     // Residual slice D (patch 0037): CEP panel hosting.
+-                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow() } } }
++                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow(); CollabSettingsRow() } } }
+                 }
+                 SettingsSection.Editor -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { EditorBehaviorRows(settings) } } }
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 905f3b1..ed67773 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3718,4 +3718,18 @@
+     <string name="cep_panel_open">Open CEP panel (.zxp)</string>
+     <string name="cep_panel_bad_package">Not a CEP package</string>
+     <string name="cep_panel_report">evalScript: %1$s</string>
++    <string name="collab_open">Collaboration (merge / realtime)</string>
++    <string name="collab_title">Collaboration</string>
++    <string name="collab_merge_hint">Pick base, ours and theirs project XML files, merge, resolve conflicts, then save as a new project.</string>
++    <string name="collab_merge_run">Merge</string>
++    <string name="collab_merge_save">Save merged</string>
++    <string name="collab_realtime">Realtime (local relay)</string>
++    <string name="collab_realtime_limits">Room code only, no account, no encryption, same network only. Field edits converge last-writer-wins.</string>
++    <string name="collab_room">Room code</string>
++    <string name="collab_host">Host</string>
++    <string name="collab_join">Join</string>
++    <string name="collab_host_addr">Host address</string>
++    <string name="collab_port">Port</string>
++    <string name="collab_peers">Peers: %1$s</string>
++    <string name="collab_title_field">Shared title (live)</string>
+ </resources>

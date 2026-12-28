@@ -1,0 +1,714 @@
+diff --git a/ios/native/CMakeLists.txt b/ios/native/CMakeLists.txt
+index 77142e8..fbd6022 100644
+--- a/ios/native/CMakeLists.txt
++++ b/ios/native/CMakeLists.txt
+@@ -16,7 +16,7 @@ set(SKIA_LIBS "" CACHE PATH "Skia libraries for this target")
+ set(ENGINE audio_dsp camera depth drawing easing effects ml_backend_bridge ml_jni_backend ml_ncnn_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
+ list(TRANSFORM ENGINE PREPEND "${SRC}/")
+ list(TRANSFORM ENGINE APPEND ".cpp")
+-add_library(AmEngine SHARED ${ENGINE} "${AM_ROOT}/pc/native/desktop_jni.cpp" "${AM_ROOT}/pc/native/priority.cpp" "${AM_ROOT}/macos/native/gpu_metal.mm" "${AM_ROOT}/pc/native/video_ffamp.cpp" "${AM_ROOT}/macos/native/video_ffamp.mm" "${AM_ROOT}/pc/native/media_ffamp.cpp" ffamp_ios.cpp jni_shim.cpp "${SRC}/audio_fx_jni.cpp" am_desktopnative.h am_ffampnative.h am_nativefxjni.h)
++add_library(AmEngine SHARED ${ENGINE} "${AM_ROOT}/pc/native/desktop_jni.cpp" "${AM_ROOT}/pc/native/priority.cpp" "${AM_ROOT}/macos/native/gpu_metal.mm" "${AM_ROOT}/macos/native/metal_particles.mm" "${AM_ROOT}/pc/native/video_ffamp.cpp" "${AM_ROOT}/macos/native/video_ffamp.mm" "${AM_ROOT}/pc/native/media_ffamp.cpp" ffamp_ios.cpp jni_shim.cpp "${SRC}/audio_fx_jni.cpp" am_desktopnative.h am_ffampnative.h am_nativefxjni.h)
+ target_compile_definitions(AmEngine PRIVATE AM_DESKTOP AM_IOS NDEBUG SK_DISABLE_TRACING XML_STATIC U_DISABLE_RENAMING=1 U_STATIC_IMPLEMENTATION U_USING_ICU_NAMESPACE=0 AM_FREETYPE_FILES=1 SK_METAL)
+ target_include_directories(AmEngine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/jni" "${CMAKE_CURRENT_SOURCE_DIR}" "${AM_ROOT}/pc/native" "${SRC}" "${SKIA}" "${SKIA}/third_party/externals/expat/expat/lib" "${SKIA}/third_party/externals/icu/source/common")
+ target_compile_options(AmEngine PRIVATE -O2 -fno-rtti -fno-exceptions -fvisibility=hidden -w)
+diff --git a/macos/native/metal_particles.mm b/macos/native/metal_particles.mm
+new file mode 100644
+index 0000000..a7da875
+--- /dev/null
++++ b/macos/native/metal_particles.mm
+@@ -0,0 +1,227 @@
++// Slice D (patch 0039): Metal compute particle step.
++// Transcribes simulation.h StepBodies integration (gravity, damping,
++// stagger alpha, ground/wall bounce, spin/squash) into an MSL kernel
++// over the same bodies/spin/aux/force float4 buffers, plus a snapshot
++// collision kernel (each body resolves against the pre-collision
++// snapshot and writes only its own slot, so no atomics; the CPU path
++// resolves pairs sequentially, so results differ in dense piles --
++// documented approximation, same impulse/positional-split maths).
++// Registered as EffectRuntime SimBackend; any failure returns false
++// and effects.cpp falls back to CPU StepBodies for that step.
++// Metal compile/device execution is not-run in the authoring
++// environment (no Apple toolchain); CI/device must verify.
++#import <Metal/Metal.h>
++#import <Foundation/Foundation.h>
++#include "effects.h"
++#include "metal_particles.h"
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++
++namespace am {
++namespace {
++
++const char* kKernelSource = R"MSL(
++#include <metal_stdlib>
++using namespace metal;
++struct Params {
++    float dt, time, ax, ay, damp, angDamp, ground, rest, fric, stagger;
++    uint count;
++};
++kernel void integrate(device float4* bodies [[buffer(0)]],
++                      device float4* spin [[buffer(1)]],
++                      device const float4* aux [[buffer(2)]],
++                      device float4* force [[buffer(3)]],
++                      constant Params& p [[buffer(4)]],
++                      uint i [[thread_position_in_grid]]) {
++    if (i >= p.count) return;
++    float4 b = bodies[i];
++    float4 s = spin[i];
++    float rad = aux[i].x;
++    float delay = float(i) * p.stagger;
++    float alpha = clamp((p.time - delay) / 0.12f, 0.0f, 1.0f);
++    alpha = alpha * alpha * (3.0f - 2.0f * alpha);
++    s.w = alpha;
++    force[i].z = alpha;
++    if (p.time > delay) {
++        b.z = (b.z + p.ax * p.dt) * p.damp;
++        b.w = (b.w + p.ay * p.dt) * p.damp;
++        b.x += b.z * p.dt;
++        b.y += b.w * p.dt;
++        s.y *= p.angDamp;
++        s.x += s.y * p.dt;
++        s.z *= exp(-9.0f * p.dt);
++        if (b.y > p.ground - rad) {
++            float impact = b.w;
++            b.y = p.ground - rad;
++            if (impact > 0.055f && p.rest > 0.03f) {
++                b.w = -impact * p.rest;
++                b.z *= 1.0f - p.fric * 0.35f;
++                s.z = clamp(impact * 1.2f, 0.0f, 1.0f) * 0.5f;
++            } else {
++                b.w = 0.0f;
++                b.z *= exp(-p.fric * 7.0f * p.dt);
++                float roll = b.z / max(rad, 0.004f);
++                s.y += (roll - s.y) * clamp(p.fric * 9.0f * p.dt, 0.0f, 1.0f);
++                if (fabs(b.z) < 0.004f) b.z = 0.0f;
++            }
++        }
++        if (b.x < rad) { b.x = rad; if (b.z < 0.0f) b.z = -b.z * p.rest; }
++        if (b.x > 1.7778f - rad) { b.x = 1.7778f - rad; if (b.z > 0.0f) b.z = -b.z * p.rest; }
++        if (!isfinite(b.x)) b.x = 0.8889f;
++        if (!isfinite(b.y)) b.y = 0.5f;
++        if (!isfinite(b.z)) b.z = 0.0f;
++        if (!isfinite(b.w)) b.w = 0.0f;
++    }
++    bodies[i] = b;
++    spin[i] = s;
++}
++kernel void collide(device float4* bodies [[buffer(0)]],
++                    device const float4* snapshot [[buffer(1)]],
++                    device float4* spin [[buffer(2)]],
++                    device const float4* aux [[buffer(3)]],
++                    device const float4* force [[buffer(4)]],
++                    constant Params& p [[buffer(5)]],
++                    uint i [[thread_position_in_grid]]) {
++    if (i >= p.count || spin[i].w < 0.35f) return;
++    float4 b = snapshot[i];
++    float ri = aux[i].x;
++    float invI = force[i].w;
++    for (uint j = 0; j < p.count; j++) {
++        if (j == i || spin[j].w < 0.35f) continue;
++        float minDist = (ri + aux[j].x) * 0.94f;
++        float2 d = b.xy - snapshot[j].xy;
++        float dist2 = dot(d, d);
++        if (dist2 >= minDist * minDist || dist2 < 1e-10f) continue;
++        float dist = sqrt(dist2);
++        float2 n = d / dist;
++        float invJ = force[j].w;
++        float invSum = invI + invJ;
++        if (invSum < 0.0001f) continue;
++        float push = (minDist - dist) * 0.82f;
++        b.xy += n * push * (invI / invSum);
++        float2 rel = b.zw - snapshot[j].zw;
++        float vn = dot(rel, n);
++        if (vn < 0.0f) {
++            float rest = vn < -0.09f ? min(p.rest, 0.95f) : 0.0f;
++            float impulse = -(1.0f + rest) * vn / invSum;
++            b.zw += n * impulse * invI;
++            float2 tangent = float2(-n.y, n.x);
++            float vt = dot(rel, tangent);
++            float jt = clamp(-vt / invSum * p.fric, -fabs(impulse) * 0.6f, fabs(impulse) * 0.6f);
++            b.zw += tangent * jt * invI;
++            float4 s = spin[i];
++            s.y += jt * invI / max(ri, 0.004f) * 0.45f;
++            spin[i] = s;
++        }
++    }
++    bodies[i] = b;
++}
++)MSL";
++
++struct MetalSim {
++    id<MTLDevice> device = nil;
++    id<MTLCommandQueue> queue = nil;
++    id<MTLComputePipelineState> integrate = nil;
++    id<MTLComputePipelineState> collide = nil;
++    bool ready = false;
++    bool init() {
++        if (ready) return true;
++        device = MTLCreateSystemDefaultDevice();
++        if (!device) return false;
++        queue = [device newCommandQueue];
++        NSError* error = nil;
++        id<MTLLibrary> library = [device newLibraryWithSource:@(kKernelSource) options:nil error:&error];
++        if (!library || !queue) return false;
++        integrate = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"integrate"] error:&error];
++        collide = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"collide"] error:&error];
++        ready = integrate && collide;
++        return ready;
++    }
++};
++
++struct KernelParams {
++    float dt, time, ax, ay, damp, angDamp, ground, rest, fric, stagger;
++    uint32_t count;
++};
++
++bool MetalStep(MetalSim& sim, const simulation::BodyParams& p, simulation::State& state, float dtIn, float time) {
++    auto bodiesIt = state.buffers.find("bodies");
++    auto spinIt = state.buffers.find("spin");
++    auto auxIt = state.buffers.find("aux");
++    auto forceIt = state.buffers.find("force");
++    if (bodiesIt == state.buffers.end() || spinIt == state.buffers.end() ||
++        auxIt == state.buffers.end() || forceIt == state.buffers.end()) return false;
++    const int count = std::clamp(p.count, 0, (int)(bodiesIt->second.size() / 4));
++    if (count <= 0 || !sim.init()) return false;
++    const float dt = std::clamp(simulation::Finite(dtIn, 1.0f / 30.0f), 0.0001f, 0.05f) /
++                     std::max(simulation::Finite(p.timeDivider, 1.0f), 0.1f);
++    KernelParams params;
++    params.dt = dt; params.time = time;
++    params.ax = std::sin(p.gravityAngle) * p.gravity * p.gravityScale / 1080.0f;
++    params.ay = -std::cos(p.gravityAngle) * p.gravity * p.gravityScale / 1080.0f;
++    params.damp = std::exp(-p.linearDamping * 0.016f * dt);
++    params.angDamp = std::exp(-p.angularDamping * 0.022f * dt);
++    params.ground = p.ground;
++    params.rest = std::clamp(p.restitution, 0.0f, 0.98f);
++    params.fric = std::clamp(p.friction, 0.0f, 1.0f);
++    params.stagger = p.spawnStagger;
++    params.count = (uint32_t)count;
++    const NSUInteger bytes = (NSUInteger)count * 16;
++    auto upload = [&](const std::vector<float>& v) {
++        return [sim.device newBufferWithBytes:v.data() length:bytes options:MTLResourceStorageModeShared];
++    };
++    id<MTLBuffer> bodies = upload(bodiesIt->second);
++    id<MTLBuffer> spin = upload(spinIt->second);
++    id<MTLBuffer> aux = upload(auxIt->second);
++    id<MTLBuffer> force = upload(forceIt->second);
++    if (!bodies || !spin || !aux || !force) return false;
++    id<MTLCommandBuffer> command = [sim.queue commandBuffer];
++    id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
++    [encoder setComputePipelineState:sim.integrate];
++    [encoder setBuffer:bodies offset:0 atIndex:0];
++    [encoder setBuffer:spin offset:0 atIndex:1];
++    [encoder setBuffer:aux offset:0 atIndex:2];
++    [encoder setBuffer:force offset:0 atIndex:3];
++    [encoder setBytes:&params length:sizeof(params) atIndex:4];
++    const NSUInteger threads = std::min<NSUInteger>(256, sim.integrate.maxTotalThreadsPerThreadgroup);
++    [encoder dispatchThreads:MTLSizeMake(count, 1, 1) threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
++    [encoder endEncoding];
++    // Snapshot for collision: copy integrated bodies, resolve into bodies.
++    id<MTLBuffer> snapshot = [sim.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
++    id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
++    [blit copyFromBuffer:bodies sourceOffset:0 toBuffer:snapshot destinationOffset:0 size:bytes];
++    [blit endEncoding];
++    encoder = [command computeCommandEncoder];
++    [encoder setComputePipelineState:sim.collide];
++    [encoder setBuffer:bodies offset:0 atIndex:0];
++    [encoder setBuffer:snapshot offset:0 atIndex:1];
++    [encoder setBuffer:spin offset:0 atIndex:2];
++    [encoder setBuffer:aux offset:0 atIndex:3];
++    [encoder setBuffer:force offset:0 atIndex:4];
++    [encoder setBytes:&params length:sizeof(params) atIndex:5];
++    [encoder dispatchThreads:MTLSizeMake(count, 1, 1) threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
++    [encoder endEncoding];
++    [command commit];
++    [command waitUntilCompleted];
++    if (command.status != MTLCommandBufferStatusCompleted) return false;
++    std::memcpy(bodiesIt->second.data(), bodies.contents, bytes);
++    std::memcpy(spinIt->second.data(), spin.contents, bytes);
++    std::memcpy(forceIt->second.data(), force.contents, bytes);
++    return true;
++}
++
++}  // namespace
++
++bool RegisterMetalSimBackend(EffectRuntime* runtime) {
++    if (!runtime) return false;
++    auto sim = std::make_shared<MetalSim>();
++    if (!sim->init()) return false;
++    runtime->setSimBackend([sim](const simulation::Decl&, const simulation::BodyParams& params,
++                                 simulation::State& state, float dt, float time) {
++        return MetalStep(*sim, params, state, dt, time);
++    });
++    return true;
++}
++
++}  // namespace am
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index b9de40f..f3d474f 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -7,6 +7,7 @@
+ #include "particles.h"
+ #include "pieces3d.h"
+ #include "scene_binding.h"
++#include "scene_pass.h"
+ #include "text.h"
+ #include "textanim.h"
+ #include "warp.h"
+@@ -1113,6 +1114,7 @@ SkM44 SpinOf(float degrees) {
+ // for one compat effect instance. Slot order is the definition's
+ // layer-kind parameters in layerInputs order, matching the converter's
+ // x-compat.sceneBindings metadata. See scene_binding.h.
++bool SceneHasModel(const Scene& scene);
+ scene_binding::Binding BuildSceneBinding(const Scene& scene, const Layer& layer, const LayerEffect& e,
+                                          const std::vector<std::string>& layerInputs,
+                                          const std::map<std::string, std::string>& paramKinds,
+@@ -1205,9 +1207,11 @@ scene_binding::Binding BuildSceneBinding(const Scene& scene, const Layer& layer,
+         }
+         to.color[3] = std::clamp(target->opacity.get(0, lt, 1), 0.0f, 1.0f);
+     }
+-    if (sceneDepth && !depthInput.empty()) {
+-        const Property* picked = e.prop(depthInput.c_str());
+-        binding.depthValid = picked && !picked->text.empty();
++    if (sceneDepth) {
++        const Property* picked = depthInput.empty() ? nullptr : e.prop(depthInput.c_str());
++        // Patch 0039: without a picked depth layer the Element scene
++        // pass produces depth from the scene's model layers.
++        binding.depthValid = (picked && !picked->text.empty()) || SceneHasModel(scene);
+     }
+     return binding;
+ }
+@@ -1782,6 +1786,70 @@ sk_sp<SkImageFilter> SpectrumFilter() {
+                                  SkSamplingOptions(SkFilterMode::kLinear));
+ }
+ 
++// Slice D (patch 0039): linear F16 surface entry/exit + scene depth.
++// Converted shaders assume linear premultiplied input (COLOR_SPACE.md
++// contract); the host surface is sRGB premultiplied. A compat effect
++// declaring colorSpace "linear" gets its chain input decoded
++// sRGB->linear and its output tonemap-shouldered + encoded back, and
++// draw() evaluates the layer on an F16 saveLayer so intermediate
++// values above 1 survive instead of clipping at 8 bits.
++sk_sp<SkImageFilter> LinearConvertFilter(bool decode, sk_sp<SkImageFilter> input) {
++    static const sk_sp<SkRuntimeEffect> decodeEffect = SkRuntimeEffect::MakeForShader(SkString(
++        "uniform shader src;"
++        "half4 main(float2 p) { half4 c = src.eval(p);"
++        "  float a = max(float(c.a), 1e-6);"
++        "  float3 s = clamp(float3(c.rgb) / a, 0.0, 1.0);"
++        "  float3 l = mix(s / 12.92, pow((s + 0.055) / 1.055, float3(2.4)), step(0.04045, s));"
++        "  return half4(half3(l * a), c.a); }")).effect;
++    static const sk_sp<SkRuntimeEffect> encodeEffect = SkRuntimeEffect::MakeForShader(SkString(
++        "uniform shader src;"
++        "half4 main(float2 p) { half4 c = src.eval(p);"
++        "  float a = max(float(c.a), 1e-6);"
++        "  float3 l = max(float3(c.rgb) / a, 0.0);"
++        "  float3 over = 1.0 + (1.0 - exp(-max(l - 1.0, 0.0) / 1.5)) * 0.5;"
++        "  l = mix(l, over, step(1.0, l));"
++        "  float3 s = mix(l * 12.92, 1.055 * pow(clamp(l, 0.0, 1.0), float3(1.0 / 2.4)) - 0.055,"
++        "                 step(0.0031308, l));"
++        "  return half4(half3(clamp(s, 0.0, 1.0) * a), c.a); }")).effect;
++    const sk_sp<SkRuntimeEffect>& effect = decode ? decodeEffect : encodeEffect;
++    if (!effect) return input;
++    SkRuntimeShaderBuilder builder(effect);
++    if (input) builder.child("src") = input;
++    return SkImageFilters::RuntimeShader(builder, 0, std::move(input));
++}
++// Scene-pass depth encoded for the aurea_depth_map child: normalised
++// depth in R (F16, far finer than the old 8-bit layer image), valid
++// alpha where geometry covers the pixel, sky transparent.
++sk_sp<SkImageFilter> SceneDepthFilter(const Scene& scene, double timeMs, float nearPlane, float farPlane) {
++    const int width = std::max(1, (int)std::lround(scene.width));
++    const int height = std::max(1, (int)std::lround(scene.height));
++    if ((int64_t)width * height > 3840LL * 2160LL) return nullptr;
++    const scenepass::Buffers buffers = RenderModelScenePass(scene, timeMs, width, height);
++    if (!buffers.valid) return nullptr;
++    std::vector<uint16_t> pixels((size_t)width * height * 4, 0);
++    const float span = std::max(farPlane - nearPlane, 1e-6f);
++    bool covered = false;
++    for (size_t i = 0; i < buffers.depth.size(); i++) {
++        const float d = buffers.depth[i];
++        if (!std::isfinite(d)) continue;
++        covered = true;
++        const float n = std::clamp((d - nearPlane) / span, 0.0f, 1.0f);
++        pixels[i * 4 + 0] = scenepass::FloatToHalf(n);
++        pixels[i * 4 + 3] = scenepass::FloatToHalf(1.0f);
++    }
++    if (!covered) return nullptr;
++    const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_F16_SkColorType, kUnpremul_SkAlphaType);
++    sk_sp<SkImage> image = SkImages::RasterFromData(info,
++        SkData::MakeWithCopy(pixels.data(), pixels.size() * 2), (size_t)width * 8);
++    if (!image) return nullptr;
++    const SkRect whole = SkRect::MakeWH((float)width, (float)height);
++    return SkImageFilters::Image(std::move(image), whole, whole, SkSamplingOptions(SkFilterMode::kLinear));
++}
++bool SceneHasModel(const Scene& scene) {
++    return std::any_of(scene.layers.begin(), scene.layers.end(),
++                       [](const Layer& l) { return l.kind == "model"; });
++}
++
+ int Gap(uint32_t c, int r, int g, int b) {
+     const int dr = (int)(c >> 16 & 255) - r, dg = (int)(c >> 8 & 255) - g, db = (int)(c & 255) - b;
+     return dr * dr + dg * dg + db * db;
+@@ -3312,10 +3380,18 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                         // layer renders alone; unconnected binds blank and
+                         // aurea_depth_valid_f reports 0.
+                         sk_sp<SkImageFilter> bound;
++                        bool pickedDepth = false;
+                         if (!d->depthInput.empty()) {
++                            const Property* picked = e.prop(d->depthInput.c_str());
++                            pickedDepth = picked && !picked->text.empty();
+                             const auto found = externals.find(d->depthInput);
+                             if (found != externals.end()) bound = found->second;
+                         }
++                        if (!pickedDepth) {
++                            // Patch 0039: R32F scene-pass depth producer.
++                            if (sk_sp<SkImageFilter> produced = SceneDepthFilter(scene, timeMs, d->depthNear, d->depthFar))
++                                bound = std::move(produced);
++                        }
+                         externals["aurea_depth_map"] = bound ? bound : BlankFilter();
+                     }
+                     for (const std::string& texture : d->textureNames)
+@@ -3671,7 +3747,21 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                         simState = std::move(state);
+                     }
+                 }
+-                f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
++                if (d->colorSpace == "linear") {
++                    // Patch 0039 linear surface: decode chain input and
++                    // layer-input externals (not depth/spectrum data),
++                    // encode the effect output back to sRGB.
++                    if (f) f = LinearConvertFilter(true, std::move(f));
++                    for (auto& [name, external] : externals) {
++                        if (name == "aurea_depth_map" || name == "aurea_audio_spectrum" || !external) continue;
++                        if (std::find(d->layerInputs.begin(), d->layerInputs.end(), name) != d->layerInputs.end())
++                            external = LinearConvertFilter(true, external);
++                    }
++                    f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
++                    if (f) f = LinearConvertFilter(false, std::move(f));
++                } else {
++                    f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
++                }
+                 f = SkImageFilters::Crop(kept(k), f);
+                 any = true;
+                 if (timeHistory && timeStore) {
+@@ -4415,9 +4505,15 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+         }
+         SkPaint outPaint;
+         outPaint.setImageFilter(std::move(result));
++        const bool linearSurface = std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& le) {
++            const Definition* ld = le.hidden ? nullptr : find(le.id);
++            return ld && ld->compat && ld->colorSpace == "linear";
++        });
+         if (masked && spill) outPaint.setBlender(CopyBlender(punch));
+         else outPaint.setBlendMode(SkBlendMode::kSrc);
+-        canvas->saveLayer(&bounds, &outPaint);
++        if (linearSurface)
++            canvas->saveLayer(SkCanvas::SaveLayerRec(&bounds, &outPaint, SkCanvas::kF16ColorType));
++        else canvas->saveLayer(&bounds, &outPaint);
+         canvas->restore();
+         return true;
+     }
+diff --git a/shared/cpp/engine.cpp b/shared/cpp/engine.cpp
+index b60ce2e..ea18d16 100644
+--- a/shared/cpp/engine.cpp
++++ b/shared/cpp/engine.cpp
+@@ -2,6 +2,7 @@
+ #include "engine.h"
+ #include "preview.h"
+ #include "effects.h"
++#include "metal_particles.h"
+ #include "drawing.h"
+ #include "interpolation.h"
+ #include "gl_yuv.h"
+@@ -603,6 +604,7 @@ bool EngineImpl::initGl(std::string* error) {
+ }
+ 
+ bool EngineImpl::init(std::string* error) {
++    if (&RegisterMetalSimBackend) RegisterMetalSimBackend(&fEffects);  // patch 0039, weak on non-Apple
+     if (this->gl()) return this->initGl(error);
+     if (!this->initVulkan(error)) return false;
+ 
+diff --git a/shared/cpp/metal_particles.h b/shared/cpp/metal_particles.h
+new file mode 100644
+index 0000000..8ad1403
+--- /dev/null
++++ b/shared/cpp/metal_particles.h
+@@ -0,0 +1,14 @@
++#pragma once
++// Slice D (patch 0039): Metal compute particle backend registration.
++// Implemented in macos/native/metal_particles.mm (iOS/macOS); other
++// platforms link the weak symbol as null and keep the CPU StepBodies
++// fallback in effects.cpp. Returns false when no Metal device/kernel
++// is available, in which case no backend is registered.
++namespace am {
++class EffectRuntime;
++#if defined(__APPLE__)
++bool RegisterMetalSimBackend(EffectRuntime* runtime);
++#else
++__attribute__((weak)) bool RegisterMetalSimBackend(EffectRuntime* runtime);
++#endif
++}  // namespace am
+diff --git a/shared/cpp/model.cpp b/shared/cpp/model.cpp
+index 41d67a6..40b9d0c 100644
+--- a/shared/cpp/model.cpp
++++ b/shared/cpp/model.cpp
+@@ -15,6 +15,7 @@
+ #include "depth.h"
+ #include "pbr.h"
+ #include "scene.h"
++#include "scene_pass.h"
+ 
+ namespace am {
+ namespace {
+@@ -1017,3 +1018,90 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+ }
+ 
+ }
++
++namespace am {
++// Slice D (patch 0039): Element scene-pass producer. Rasterises every
++// visible model layer of the scene (posed, camera-projected through
++// the same Body() transform DrawModel uses, without a canvas) into
++// linear colour / R32F depth / normal+roughness buffers at comp size.
++// Vertex colour x part tint is the albedo, shaded with the layer
++// key light + GGX specular at layer roughness/metallic (per-material
++// values arrive in patch 0041). Texture slots are not sampled here:
++// DrawModel remains the textured path; this pass is the depth/normal
++// producer shaders sample, and its colour is the untextured PBR term.
++scenepass::Buffers RenderModelScenePass(const Scene& scene, double timeMs, int width, int height) {
++    scenepass::Buffers out = scenepass::MakeBuffers(width, height);
++    if (!out.valid) return out;
++    bool any = false;
++    for (const Layer& raw : scene.layers) {
++        if (raw.kind != "model") continue;
++        const Layer l = Sighted(scene.layers, raw, (int)scene.width, (int)scene.height, timeMs, false);
++        auto found = Models().find(l.mediaUri);
++        Placement p;
++        if (found == Models().end() || !l.projected || !SeenPlacement(l, timeMs, &p)) continue;
++        const Model& m = *found->second;
++        const float t = l.localTime(timeMs);
++        const float sx = p.scale.fX, sy = p.scale.fY;
++        const SkM44 body = Body(l, p, timeMs);
++        const float sz = std::sqrt(std::fabs(sx * sy));
++        const SkM44 unscale = SkM44::Scale(sx != 0 ? 1 / sx : 0, sy != 0 ? 1 / sy : 0, sz != 0 ? 1 / sz : 0);
++        const SkM44 turn = p.turn * unscale * Spin(l, timeMs);
++        const float roughness = std::clamp(l.value("roughness", 0, t, 1.0f), 0.01f, 1.0f);
++        const float metallic = std::clamp(l.value("metallic", 0, t, 0.0f), 0.0f, 1.0f);
++        const float angle = l.value("lightAngle", 0, t, 135) * kRadians;
++        const SkV3 light = SkV3{std::cos(angle), -std::sin(angle), -1.2f}.normalize();
++        const float ambient = l.value("ambient", 0, t, 0.35f), intensity = l.value("intensity", 0, t, 1);
++        const Shape shape = Posed(m, l, t, timeMs);
++        const float* positions = shape.positions(m);
++        const float* normals = shape.normals(m);
++        const int count = (int)(m.positions.size() / 3);
++        std::vector<SkV4> clip(count);
++        for (int v = 0; v < count; v++)
++            clip[v] = body.map(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], 1);
++        std::map<int, uint32_t> tints;
++        for (const auto& [index, tint] : l.tints) if (index >= 0) tints[index] = tint;
++        const float scaleX = scene.width > 0 ? width / scene.width : 1;
++        const float scaleY = scene.height > 0 ? height / scene.height : 1;
++        for (size_t k = 0; k + 2 < m.triangles.size(); k += 3) {
++            const int idx[3] = {m.triangles[k], m.triangles[k + 1], m.triangles[k + 2]};
++            if (idx[0] < 0 || idx[1] < 0 || idx[2] < 0 || idx[0] >= count || idx[1] >= count || idx[2] >= count) continue;
++            if (!(clip[idx[0]].w >= kNear && clip[idx[1]].w >= kNear && clip[idx[2]].w >= kNear)) continue;
++            const int part = m.parts.empty() ? -1 : m.parts[k / 3];
++            const auto tintAt = part >= 0 ? tints.find(part) : tints.end();
++            const uint32_t tint = tintAt != tints.end() ? tintAt->second : 0xffffffff;
++            scenepass::PassVertex tri[3];
++            for (int i = 0; i < 3; i++) {
++                const int v = idx[i];
++                const SkV4& c = clip[v];
++                tri[i].x = c.x / c.w * scaleX;
++                tri[i].y = c.y / c.w * scaleY;
++                tri[i].invW = 1.0f / c.w;
++                // clip z is the engine linear depth DrawModel sorts by;
++                // keep it as the R32F distance (comp pixels).
++                tri[i].depth = c.z;
++                const SkV4 n = turn.map(normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2], 0);
++                const float len = SkV3{n.x, n.y, n.z}.length();
++                const SkV3 unit = len > 0 ? SkV3{n.x / len, n.y / len, n.z / len} : SkV3{0, 0, -1};
++                tri[i].normal[0] = unit.x; tri[i].normal[1] = unit.y; tri[i].normal[2] = unit.z;
++                tri[i].roughness = roughness;
++                const uint32_t col = tint == 0xffffffff ? m.colors[v] : Tinted(m.colors[v], tint);
++                const SkV3 albedo{((col >> 16) & 0xff) / 255.0f, ((col >> 8) & 0xff) / 255.0f, (col & 0xff) / 255.0f};
++                const float alpha = (col >> 24) / 255.0f;
++                const float facing = std::max(unit.dot(light), 0.0f);
++                const float diffuse = std::clamp(ambient + intensity * facing * (float)pbr::DiffuseScale(metallic), 0.0f, 4.0f);
++                const std::array<double, 3> spec = pbr::Specular({unit.x, unit.y, unit.z},
++                    {light.x, light.y, light.z}, {0, 0, -1}, roughness, metallic,
++                    {albedo.x, albedo.y, albedo.z});
++                tri[i].color[0] = (albedo.x * diffuse + (float)spec[0] * intensity) * alpha;
++                tri[i].color[1] = (albedo.y * diffuse + (float)spec[1] * intensity) * alpha;
++                tri[i].color[2] = (albedo.z * diffuse + (float)spec[2] * intensity) * alpha;
++                tri[i].color[3] = alpha;
++            }
++            scenepass::RasterizeTriangle(out, tri);
++            any = true;
++        }
++    }
++    out.valid = any;
++    return out;
++}
++}  // namespace am
+diff --git a/shared/cpp/scene.h b/shared/cpp/scene.h
+index 160e9ec..067a710 100644
+--- a/shared/cpp/scene.h
++++ b/shared/cpp/scene.h
+@@ -474,6 +474,8 @@ void SetModel(const std::string& uri, std::shared_ptr<const Model> model);
+ void DrawModel(SkCanvas* canvas, const Layer& layer, double timeMs, float alpha, const MediaPictures& pictures);
+ SkRect ModelBounds(const Layer& layer, double timeMs);
+ size_t ModelFaces(const Layer& layer);
++namespace scenepass { struct Buffers; }
++scenepass::Buffers RenderModelScenePass(const Scene& scene, double timeMs, int width, int height);
+ std::vector<float> ModelJoints(const std::vector<Layer>& layers, const Layer& layer, int width, int height, double timeMs, bool depthOrder);
+ Layer Sighted(const std::vector<Layer>& layers, const Layer& layer, int width, int height, double timeMs, bool depthOrder);
+ struct LayerEffects {
+diff --git a/shared/cpp/scene_pass.h b/shared/cpp/scene_pass.h
+index 0db6648..087dbee 100644
+--- a/shared/cpp/scene_pass.h
++++ b/shared/cpp/scene_pass.h
+@@ -32,13 +32,18 @@
+ // then depth stays on the layer-image producer and Element-class
+ // effects keep their procedural look.
+ 
++#include <algorithm>
++#include <cmath>
+ #include <cstdint>
+ #include <memory>
+ #include <string>
+ #include <vector>
+ 
++#if __has_include("include/core/SkImage.h")
+ #include "include/core/SkImage.h"
+ #include "include/core/SkRect.h"
++#define AM_SCENE_PASS_SKIA 1
++#endif
+ 
+ namespace am::scenepass {
+ 
+@@ -58,6 +63,7 @@ struct MeshInstance {
+     bool castShadow = false;     // reserved; no shadow pass yet
+ };
+ 
++#ifdef AM_SCENE_PASS_SKIA
+ struct Targets {
+     sk_sp<SkImage> color;   // RGBA16F linear premultiplied
+     sk_sp<SkImage> depth;   // R32F linear distance, sky = +inf
+@@ -66,25 +72,112 @@ struct Targets {
+     float depthFar = 0.0f;
+     bool valid = false;
+ };
++#endif
+ 
+ // Render the scene's model layers (plus any compat-supplied instances)
+ // into the targets above at composition size. Implementations must be
+ // deterministic for a given (scene, timeMs) so the time-cache and
+ // history rules from patches 0003/0006 keep holding.
++#ifdef AM_SCENE_PASS_SKIA
+ class ScenePassRenderer {
+ public:
+     virtual ~ScenePassRenderer() = default;
+     virtual Targets render(const std::vector<MeshInstance>& instances,
+                            SkISize size, double timeMs) = 0;
+ };
+-
+-// Null renderer used until the real one lands: reports invalid targets
+-// so callers keep the layer-image depth producer and procedural path.
+ class NullScenePassRenderer final : public ScenePassRenderer {
+ public:
+     Targets render(const std::vector<MeshInstance>&, SkISize, double) override {
+         return Targets{};
+     }
+ };
++#endif
++
++// ---- Slice D (patch 0039): CPU scene-pass rasteriser ----
++// Pure (Skia-free) triangle rasteriser producing the contract targets
++// as float buffers: colour linear premultiplied RGBA, depth true
++// float32 linear distance (the R32F producer buffer; sky = +inf),
++// normal view-space + roughness. model.cpp feeds posed model-layer
++// triangles; effects.cpp encodes depth for the shader child as
++// normalised F16 + valid alpha (aurea_depth contract). Keeping the
++// maths here lets tools/scene_pass/test_scene_pass.cpp verify it
++// standalone with g++.
++struct Buffers {
++    int width = 0, height = 0;
++    std::vector<float> color;   // RGBA linear premultiplied
++    std::vector<float> depth;   // R32F linear distance, sky +inf
++    std::vector<float> normal;  // RGBA view normal + roughness
++    bool valid = false;
++};
++struct PassVertex {
++    float x = 0, y = 0;      // composition pixels
++    float invW = 1;          // 1 / clip w (perspective correction)
++    float depth = 0;         // linear distance from camera plane
++    float color[4] = {1, 1, 1, 1};  // linear premultiplied
++    float normal[3] = {0, 0, -1};
++    float roughness = 0.5f;
++};
++inline Buffers MakeBuffers(int width, int height) {
++    Buffers b; b.width = width; b.height = height;
++    if (width <= 0 || height <= 0) return b;
++    b.color.assign((size_t)width * height * 4, 0.0f);
++    b.depth.assign((size_t)width * height, INFINITY);
++    b.normal.assign((size_t)width * height * 4, 0.0f);
++    b.valid = true;
++    return b;
++}
++inline void RasterizeTriangle(Buffers& b, const PassVertex v[3]) {
++    if (!b.valid) return;
++    const float area = (v[1].x - v[0].x) * (v[2].y - v[0].y) -
++                       (v[1].y - v[0].y) * (v[2].x - v[0].x);
++    if (!(std::fabs(area) > 1e-9f)) return;
++    const int x0 = std::max(0, (int)std::floor(std::min({v[0].x, v[1].x, v[2].x})));
++    const int x1 = std::min(b.width - 1, (int)std::ceil(std::max({v[0].x, v[1].x, v[2].x})));
++    const int y0 = std::max(0, (int)std::floor(std::min({v[0].y, v[1].y, v[2].y})));
++    const int y1 = std::min(b.height - 1, (int)std::ceil(std::max({v[0].y, v[1].y, v[2].y})));
++    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
++        const float px = x + 0.5f, py = y + 0.5f;
++        float w[3] = {
++            ((v[1].x - px) * (v[2].y - py) - (v[1].y - py) * (v[2].x - px)) / area,
++            ((v[2].x - px) * (v[0].y - py) - (v[2].y - py) * (v[0].x - px)) / area,
++            ((v[0].x - px) * (v[1].y - py) - (v[0].y - py) * (v[1].x - px)) / area};
++        if (w[0] < -1e-6f || w[1] < -1e-6f || w[2] < -1e-6f) continue;
++        float denom = 0; for (int i = 0; i < 3; i++) denom += w[i] * v[i].invW;
++        if (!(denom > 1e-12f)) continue;
++        float depth = 0; for (int i = 0; i < 3; i++) depth += w[i] * v[i].invW * v[i].depth;
++        depth /= denom;
++        const size_t at = (size_t)y * b.width + x;
++        if (!(depth < b.depth[at])) continue;
++        b.depth[at] = depth;
++        for (int c = 0; c < 4; c++) {
++            float value = 0;
++            for (int i = 0; i < 3; i++) value += w[i] * v[i].invW * v[i].color[c];
++            b.color[at * 4 + c] = value / denom;
++        }
++        float n[3] = {0, 0, 0}, rough = 0;
++        for (int i = 0; i < 3; i++) {
++            for (int c = 0; c < 3; c++) n[c] += w[i] * v[i].invW * v[i].normal[c];
++            rough += w[i] * v[i].invW * v[i].roughness;
++        }
++        const float len = std::sqrt(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
++        for (int c = 0; c < 3; c++) b.normal[at * 4 + c] = len > 1e-9f ? n[c] / len : 0.0f;
++        b.normal[at * 4 + 3] = rough / denom;
++    }
++}
++// IEEE half encode (round-to-nearest-even not required for depth).
++inline uint16_t FloatToHalf(float value) {
++    uint32_t bits; __builtin_memcpy(&bits, &value, 4);
++    const uint32_t sign = (bits >> 16) & 0x8000;
++    int exp = (int)((bits >> 23) & 0xff) - 112;
++    uint32_t frac = bits & 0x7fffff;
++    if (exp >= 31) return (uint16_t)(sign | 0x7c00);
++    if (exp <= 0) {
++        if (exp < -10) return (uint16_t)sign;
++        frac |= 0x800000;
++        const uint32_t m = frac >> (14 - exp);
++        return (uint16_t)(sign | m);
++    }
++    return (uint16_t)(sign | (exp << 10) | (frac >> 13));
++}
+ 
+ }  // namespace am::scenepass

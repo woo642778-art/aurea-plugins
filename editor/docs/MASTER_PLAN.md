@@ -81,7 +81,7 @@ True Motion)과 데스크톱급 토대(After Effects, Blender, FL Studio)의
 
 | 기능 | 상태 | 우리 구현 방향 |
 |---|---|---|
-| AE 프로젝트(AEP/ZIP)·프리셋 임포트, 플러그인 matchName 매핑 | ◐ | AEP 임포트 단계 도입 (§5 Phase 3). 내장→우리 플러그인 순 |
+| AE 프로젝트(AEP/ZIP)·프리셋 임포트, 플러그인 바이너리 실행 | ◐ | AEP 임포트 단계 도입 (§5 Phase 3). 이펙트는 matchName 대체 없이 바이너리 인터프리터 실행 |
 | Alight Motion / NodeVideo 프로젝트 임포트 | ○ | 포맷 분석 후 자체 파서. 우선순위는 AE 다음 |
 | 1,400+ 이펙트, 3,170 프리셋, 원본 값 그대로 열림 | ● | 우리 카탈로그 3,126항목이 대응. 값 충실도는 렌더 회귀로 검증 |
 | 키프레임+이징 커브 에디터 (AE 용어/스톱워치/다이아몬드) | ● | 베이스 ●, AE식 UI 관습 정합은 UI 단계 |
@@ -393,6 +393,28 @@ DESIGN.md §4.2가 원본. 요약: 프리컴프 운용, 익스프레션, 트랙 
   (로컬 패키지 → 서버는 별도 결정), 플러그인 크리에이터, 에이전트 브리지
 - 실시간 협업은 서버 설계 승인 후에만 착수
 - 종료 조건: 서버 없이 되는 공유 흐름 완성, 서버 필요 항목은 결정 대기 목록으로 분리
+
+### Phase 3.5 — AE 호환 레이어 (2026-12-28 사용자 지시)
+
+"AE급으로 만들고 AE 플러그인들과 익스텐션, 스크립트도 다 적용 가능하게",
+"어떻게든 읽을 수 있게", "읽고 실행까지 가능하게 어떻게든 만들어".
+
+**정직한 기술 경계 (읽기 ≠ 실행):**
+
+| 대상 | 읽기 | 실행 | 경로 |
+|---|---|---|---|
+| .aex (PE x86-64) / .plugin (Mach-O) 네이티브 코드 | PE/Mach-O 구조, 임포트/익스포트, PiPL 리소스에서 이름/matchName/카테고리 추출 (matchName은 식별·리포트 전용) | 인터프리터 에뮬레이션으로 실제 바이너리 실행 (JIT 없는 순수 인터프리터라 iOS W^X 우회). 명령어 커버리지·SSE/AVX·WinAPI/CRT·AE suites 콜백을 단계적으로 구현하고 자체 PE 샘플로 종단 검증 | **matchName 카탈로그 대체는 사용자 지시(2026-12-28 19:17)로 제거됨.** 실행 경로는 hostemu 인터프리터뿐이며, 닿지 않는 명령어/임포트/suite는 실측 목록으로 보고 |
+| .ffx 프리셋 / .aep 프로젝트 | RIFX 청크 구조, 이펙트 matchName(식별용), 레이어/컴프 이름 추출 | 이펙트 실행은 해당 바이너리를 인터프리터로 구동하는 경로뿐 | 미실행 항목 리포트 필수 |
+| .jsx ExtendScript | 전체 파싱 | AE DOM 호환 레이어(app/project/comp/layer/property) + ScriptUI 선언 트리를 QuickJS에서 실행 | 호스트 브리지로 실제 프로젝트 모델에 반영 |
+| .jsxbin | 헤더 감지·문자열 추출만 (인코딩 복호화 불가) | 불가 — .jsx 원본 필요 | 명시적 리포트 |
+| CEP .zxp | ZIP+manifest 파싱, HTML/JS 패널 추출 | CSInterface 호환 브리지(evalScript→ExtendScript DOM)로 패널 로직 실행. Chromium 렌더링은 호스트 WebView 몫 | 한계 명시 |
+| 익스프레션 | 기존 엔진 확장 | 레이어/이펙트 참조, wiggle/loop 등 | 골든 검증 |
+
+구현 위치: `editor/aecompat/` (readers, extendscript, cep,
+hostemu, text_animator) + 호스트 패치 0035 (자산 동봉 + 스크립트 실행
+진입점). matchname 모듈/맵/대체 경로는 2026-12-28 제거됨. 검증: 자체 작성 샘플 파일·스크립트·플러그인으로
+실행 assert, verify_all 편입. Kotlin 컴파일·디바이스 실행은 CI 전까지
+not-run.
 
 ## 6. 우선순위 판단 기준
 

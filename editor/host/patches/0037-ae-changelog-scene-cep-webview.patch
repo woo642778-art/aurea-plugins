@@ -1,0 +1,1253 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/aecompat/AeSceneApplyTest.kt b/android/src/test/kotlin/app/absentmotion/aecompat/AeSceneApplyTest.kt
+new file mode 100644
+index 0000000..6ff872d
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/aecompat/AeSceneApplyTest.kt
+@@ -0,0 +1,111 @@
++package app.absentmotion.aecompat
++
++// Patch 0037: change-log -> scene application + CEP package logic.
++// Golden vectors mirror editor/verify/golden_residual.json
++// (residual/ae_apply.py, residual/cep.py).  JUnit execution is
++// not-run locally (no JVM); CI runs it.
++
++import org.json.JSONArray
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.ByteArrayOutputStream
++import java.util.zip.ZipEntry
++import java.util.zip.ZipOutputStream
++
++class AeSceneApplyTest {
++    @Test
++    fun changeLogAppliesToScene() {
++        val log = JSONArray(
++            """
++            [
++             {"type":"project.addItem","itemId":"item-1","name":"Main",
++              "typeName":"Composition","width":1920,"height":1080,
++              "duration":5.0,"frameRate":30},
++             {"type":"layer.add","layerId":"layer-1","name":"BG",
++              "kind":"solid","comp":"Main","color":[1,0,0],
++              "width":1920,"height":1080},
++             {"type":"layer.add","layerId":"layer-2","name":"Title",
++              "kind":"text","comp":"Main","text":"Hello"},
++             {"type":"property.setValue","property":"Position",
++              "matchName":"ADBE Position","value":[960,300],
++              "ownerLayerId":"layer-2","ownerComp":"Main",
++              "ownerPath":"Transform/Position"},
++             {"type":"property.setValueAtTime","property":"Opacity",
++              "matchName":"ADBE Opacity","value":0,"time":0.0,
++              "ownerLayerId":"layer-2","ownerComp":"Main",
++              "ownerPath":"Transform/Opacity"},
++             {"type":"property.setValueAtTime","property":"Opacity",
++              "matchName":"ADBE Opacity","value":100,"time":1.0,
++              "ownerLayerId":"layer-2","ownerComp":"Main",
++              "ownerPath":"Transform/Opacity"},
++             {"type":"effect.add","matchName":"ADBE Gaussian Blur 2",
++              "name":"Gaussian Blur","ownerLayerId":"layer-2",
++              "ownerComp":"Main"}
++            ]
++            """.trimIndent(),
++        )
++        val result = applyAeChangeLog(log)
++        assertEquals(1, result.scenes.size)
++        val scene = result.scenes[0]
++        assertEquals("1920", scene["width"])
++        assertEquals("30", scene["fps"])
++        // Host order bottom-first.
++        assertEquals(
++            listOf("BG", "Title"),
++            scene.children.map { it["label"] },
++        )
++        val title = scene.children[1]
++        assertEquals("text", title.name)
++        val transform = title.child("transform")!!
++        assertEquals(
++            "960.000000,300.000000,0.000000",
++            transform.child("location")!!["value"],
++        )
++        val opacityKeys = transform.child("opacity")!!.children
++        assertEquals(2, opacityKeys.size)
++        assertEquals("0.200000", opacityKeys[1]["t"])
++        assertTrue(result.warnings.any { "no substitute" in it })
++    }
++
++    @Test
++    fun cepPackageParsesAndPolicyBlocksNetwork() {
++        val manifest = """
++            <ExtensionManifest>
++             <ExtensionList><Extension Id="com.example.panel"/></ExtensionList>
++             <DispatchInfoList><Extension Id="com.example.panel">
++              <DispatchInfo><Resources>
++               <MainPath>./index.html</MainPath></Resources>
++               <UI><Menu>Example</Menu><Geometry><Size>
++                <Width>320</Width><Height>480</Height>
++               </Size></Geometry></UI>
++              </DispatchInfo></Extension></DispatchInfoList>
++            </ExtensionManifest>
++        """.trimIndent()
++        val bytes = ByteArrayOutputStream()
++        ZipOutputStream(bytes).use { zip ->
++            zip.putNextEntry(ZipEntry("CSXS/manifest.xml"))
++            zip.write(manifest.toByteArray())
++            zip.closeEntry()
++            zip.putNextEntry(ZipEntry("index.html"))
++            zip.write("<html><head></head><body>hi</body></html>"
++                .toByteArray())
++            zip.closeEntry()
++        }
++        val pkg = parseCepPackage(bytes.toByteArray())
++        assertNotNull(pkg)
++        assertEquals("com.example.panel", pkg!!.id)
++        assertEquals("index.html", pkg.entry)
++        val html = pkg.entryHtml("// csinterface")
++        assertTrue(html.indexOf("__cepHostEval") < html.indexOf("<body>"))
++        assertEquals(
++            "js/app.js",
++            cepUrlPolicy("https://cep.invalid/js/app.js", "index.html"),
++        )
++        assertNull(cepUrlPolicy("https://evil.example/x.js", "index.html"))
++        assertNull(cepUrlPolicy("file:///etc/passwd", "index.html"))
++        assertNull(parseCepPackage("not a zip".toByteArray()))
++    }
++}
+diff --git a/ios/src/standins/kotlin/android/webkit/WebKit.kt b/ios/src/standins/kotlin/android/webkit/WebKit.kt
+index c6203f2..c2edcd3 100644
+--- a/ios/src/standins/kotlin/android/webkit/WebKit.kt
++++ b/ios/src/standins/kotlin/android/webkit/WebKit.kt
+@@ -27,8 +27,31 @@ open class RenderProcessGoneDetail {
+     fun didCrash(): Boolean = false
+ }
+ 
++// CEP panel bridge (patch 0037): the iOS WebView standin does not
++// render web content, so a CEP panel shows blank on iOS until a
++// WKWebView-backed view replaces this standin.  The API surface
++// below exists so shared code compiles and the policy/bridge logic
++// is identical; rendering itself is not-run on iOS.
++annotation class JavascriptInterface
++
++class WebResourceResponse(
++    val mimeType: String?,
++    val encoding: String?,
++    val data: java.io.InputStream?,
++) {
++    constructor(
++        mimeType: String?,
++        encoding: String?,
++        statusCode: Int,
++        reasonPhrase: String?,
++        responseHeaders: Map<String, String>?,
++        data: java.io.InputStream?,
++    ) : this(mimeType, encoding, data)
++}
++
+ open class WebViewClient {
+     open fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
++    open fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? = null
+     open fun onPageFinished(view: WebView?, url: String?) {}
+     open fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {}
+     open fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = false
+@@ -47,4 +70,7 @@ open class WebView(context: Context) : android.view.View(context) {
+     fun stopLoading() = Unit
+     fun destroy() = Unit
+     fun setBackgroundColor(color: Int) = Unit
++    fun addJavascriptInterface(obj: Any, name: String) = Unit
++    fun removeJavascriptInterface(name: String) = Unit
++    fun clearHistory() = Unit
+ }
+diff --git a/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt b/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt
+index b21b605..c904ada 100644
+--- a/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt
++++ b/shared/kotlin/app/absentmotion/aecompat/AeCompat.kt
+@@ -34,24 +34,106 @@ object AeCompat {
+             }
+         }
+ 
+-    /** Full QuickJS source: DOM shim + ScriptUI + user script + log dump. */
++    /**
++     * Owner enrichment, run after the user script: raw change-log
++     * entries for property.* carry only propertyId, so walk the
++     * final DOM and annotate each entry with ownerLayerId /
++     * ownerComp / ownerPath (Transform/Position,
++     * Effects/<matchName>/<param>, Text/Source Text).  This is
++     * host-side wrapper code; the DOM shim asset is unchanged.
++     * The applier (AeSceneApply.kt) consumes the enriched log.
++     */
++    internal val enrichJs: String = """
++        function __aeEnrichLog() {
++          var owners = {};
++          function walk(group, layer, comp, path) {
++            if (!group || !group._children) return;
++            for (var i = 0; i < group._children.length; i++) {
++              var child = group._children[i];
++              var childPath = path ? path + '/' + child.name : child.name;
++              if (child.__id) {
++                owners[child.__id] = { layerId: layer.__id,
++                  comp: comp.name, path: childPath };
++              }
++              if (child._children) walk(child, layer, comp, childPath);
++            }
++          }
++          var items = (app.project && app.project._items) || [];
++          for (var i = 0; i < items.length; i++) {
++            var item = items[i];
++            if (!item.layers || !item.layers._items) continue;
++            var layers = item.layers._items;
++            for (var j = 0; j < layers.length; j++) {
++              var layer = layers[j];
++              var groups = layer._topGroups || [];
++              for (var k = 0; k < groups.length; k++) {
++                var group = groups[k];
++                if (group._kind === 'effects') {
++                  // Effects/<matchName>/<param>: matchName, not the
++                  // display name, so params bind to the recorded
++                  // effect entry.
++                  var fx = group._children || [];
++                  for (var f = 0; f < fx.length; f++) {
++                    owners[fx[f].__id] = { layerId: layer.__id,
++                      comp: item.name,
++                      path: 'Effects/' + fx[f].matchName };
++                    walk(fx[f], layer, item,
++                         'Effects/' + fx[f].matchName);
++                  }
++                } else {
++                  walk(group, layer, item, group.name);
++                }
++              }
++            }
++          }
++          var log = app.__changeLog || [];
++          for (var n = 0; n < log.length; n++) {
++            var entry = log[n];
++            var owner = entry.propertyId && owners[entry.propertyId];
++            if (owner) {
++              entry.ownerLayerId = owner.layerId;
++              entry.ownerComp = owner.comp;
++              entry.ownerPath = owner.path;
++            } else if (entry.layer) {
++              // effect.add / mask.add name their layer but carry no
++              // id; resolve by name within the final DOM.
++              for (var a = 0; a < items.length && !entry.ownerLayerId; a++) {
++                var ls = (items[a].layers && items[a].layers._items) || [];
++                for (var b = 0; b < ls.length; b++) {
++                  if (ls[b].name === entry.layer) {
++                    entry.ownerLayerId = ls[b].__id;
++                    entry.ownerComp = items[a].name;
++                    break;
++                  }
++                }
++              }
++            }
++          }
++          return log;
++        }
++    """.trimIndent()
++
++    /** Full QuickJS source: DOM shim + ScriptUI + user script +
++     *  owner enrichment + log dump. */
+     internal fun scriptSource(dom: String, scriptUi: String, userScript: String): String =
+         buildString {
+             append(dom)
+             append("\n")
+             append(scriptUi)
++            append("\n")
++            append(enrichJs)
+             append("\nfunction __aeUserScript(){\n")
+             append(userScript)
+             append("\n}\n")
+             append("function run(){ __aeUserScript(); ")
+-            append("return JSON.stringify({log: app.__changeLog || []}); }\n")
++            append("return JSON.stringify({log: __aeEnrichLog()}); }\n")
+         }
+ 
+     /**
+      * Run an ExtendScript source string. Blocking: call from a
+-     * background dispatcher. Host calls are not wired yet (the DOM
+-     * model is in-memory); the returned change log describes every
+-     * project mutation the script performed.
++     * background dispatcher. The DOM model is in-memory; the
++     * returned change log is owner-enriched (see enrichJs) and
++     * AeSceneApply replays it into host scenes.
+      */
+     fun runExtendScript(context: Context, userScript: String): AeScriptResult {
+         val source = scriptSource(
+@@ -68,3 +150,37 @@ object AeCompat {
+         }
+     }
+ }
++
++/**
++ * CEP evalScript path (patch 0037): run the panel's ExtendScript,
++ * apply the change log to scenes, and hand the scenes to [store]
++ * (the caller persists them as projects).  Returns the JSON string
++ * the panel callback receives: {"ok":true,"scenes":[...titles],
++ * "warnings":[...]} or Adobe's "EvalScript error." on failure.
++ * Blocking: call from a background dispatcher.
++ */
++internal fun cepEvalScript(
++    context: android.content.Context,
++    script: String,
++    store: (List<app.absentmotion.model.XmlNode>) -> Unit,
++): String {
++    return when (val result = AeCompat.runExtendScript(context, script)) {
++        is AeScriptResult.Failed -> "EvalScript error."
++        is AeScriptResult.Done -> {
++            val log = org.json.JSONObject(result.changeLogJson)
++                .optJSONArray("log") ?: org.json.JSONArray()
++            val applied = applyAeChangeLog(log)
++            store(applied.scenes)
++            org.json.JSONObject()
++                .put("ok", true)
++                .put(
++                    "scenes",
++                    org.json.JSONArray(
++                        applied.scenes.map { it["title"] ?: "ExtendScript" },
++                    ),
++                )
++                .put("warnings", org.json.JSONArray(applied.warnings))
++                .toString()
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/aecompat/AeSceneApply.kt b/shared/kotlin/app/absentmotion/aecompat/AeSceneApply.kt
+new file mode 100644
+index 0000000..d8ea8bd
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/aecompat/AeSceneApply.kt
+@@ -0,0 +1,474 @@
++package app.absentmotion.aecompat
++
++// Added 2026-12-28 (aurea-plugins editor, residual slice D patch
++// 0037). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// ExtendScript change-log -> scene application.  Patch 0035 ran the
++// script and only reported entry types; this replays the log into
++// real host scenes (composition size/fps, layers, transform values
++// and keyframes, text, solids).  Reference implementation:
++// editor/residual/ae_apply.py (golden vectors in
++// editor/verify/golden_residual.json, embedded in AeSceneApplyTest).
++//
++// Effects are recorded by matchName for identification only -- no
++// catalog substitution (user directive 2026-12-28).  A recorded
++// effect becomes a warning, not a silently different effect;
++// executing it is the native-binary interpreter path.
++
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.formatColor
++import org.json.JSONArray
++import org.json.JSONObject
++import java.util.Locale
++import kotlin.math.roundToInt
++
++internal class AeApplyResult(
++    val scenes: List<XmlNode>,
++    val warnings: List<String>,
++)
++
++private class AeLayerState(
++    val aeId: String?,
++    var kind: String,
++    val aeKind: String,
++    var label: String,
++    val comp: AeCompState,
++) {
++    val transform = linkedMapOf(
++        "location" to doubleArrayOf(comp.width / 2.0, comp.height / 2.0, 0.0),
++        "pivot" to doubleArrayOf(0.0, 0.0),
++        "scale" to doubleArrayOf(1.0, 1.0),
++        "rotation" to doubleArrayOf(0.0),
++        "opacity" to doubleArrayOf(1.0),
++    )
++    val keyframes = mutableMapOf<String, MutableList<Pair<Double, DoubleArray>>>()
++    var text: String? = null
++    var fontSize: Double = 36.0
++    var fillColor: DoubleArray? = null
++    var size: DoubleArray? = null
++    val effects = mutableListOf<MutableMap<String, Any?>>()
++}
++
++private class AeCompState(
++    var name: String,
++    val width: Int,
++    val height: Int,
++    val duration: Double,
++    val fps: Double,
++) {
++    val layers = mutableListOf<AeLayerState>()  // AE order, top first
++    val byId = mutableMapOf<String, AeLayerState>()
++}
++
++private val TRANSFORM_MAP = mapOf(
++    "Anchor Point" to "pivot", "ADBE Anchor Point" to "pivot",
++    "Position" to "location", "ADBE Position" to "location",
++    "Scale" to "scale", "ADBE Scale" to "scale",
++    "Rotation" to "rotation", "ADBE Rotate Z" to "rotation",
++    "Opacity" to "opacity", "ADBE Opacity" to "opacity",
++)
++
++private val LAYER_KIND = mapOf(
++    "solid" to "shape", "text" to "text", "null" to "nullobj",
++    "shape" to "shape", "camera" to "camera", "light" to "light",
++    "footage" to "shape", "comp" to "embedScene",
++)
++
++private fun fmt(v: Double): String =
++    String.format(Locale.US, "%.6f", if (v.isFinite()) v else 0.0)
++
++private fun fmtValues(values: DoubleArray): String =
++    values.joinToString(",") { fmt(it) }
++
++private fun numList(value: Any?): DoubleArray = when (value) {
++    is Number -> doubleArrayOf(value.toDouble())
++    is JSONArray -> DoubleArray(value.length()) {
++        value.optDouble(it, 0.0)
++    }
++    else -> doubleArrayOf()
++}
++
++private fun convertTransform(
++    name: String,
++    value: Any?,
++    comp: AeCompState,
++): DoubleArray {
++    val vals = numList(value)
++    fun at(i: Int, fallback: Double) =
++        if (i < vals.size) vals[i] else fallback
++    return when (name) {
++        "location" -> doubleArrayOf(
++            at(0, comp.width / 2.0), at(1, comp.height / 2.0), at(2, 0.0),
++        )
++        "pivot" -> doubleArrayOf(at(0, 0.0), at(1, 0.0))
++        "scale" -> doubleArrayOf(at(0, 100.0) / 100.0, at(1, 100.0) / 100.0)
++        "rotation" -> doubleArrayOf(-at(0, 0.0))
++        "opacity" -> doubleArrayOf(at(0, 100.0) / 100.0)
++        else -> vals
++    }
++}
++
++/** Replay an enriched change log (see AeCompat enrichment) into
++ *  host scene nodes, one per composition the script created. */
++internal fun applyAeChangeLog(log: JSONArray): AeApplyResult {
++    val comps = mutableListOf<AeCompState>()
++    val compByName = mutableMapOf<String, AeCompState>()
++    val warnings = mutableListOf<String>()
++    var lastLayer: AeLayerState? = null
++    var activeComp: AeCompState? = null
++
++    fun compFor(entry: JSONObject): AeCompState? {
++        val name = entry.optString("ownerComp").ifEmpty {
++            entry.optString("comp")
++        }
++        return compByName[name] ?: activeComp ?: comps.lastOrNull()
++    }
++
++    fun layerFor(entry: JSONObject): AeLayerState? {
++        val lid = entry.optString("ownerLayerId").ifEmpty {
++            entry.optString("layerId")
++        }
++        if (lid.isNotEmpty()) {
++            compFor(entry)?.byId?.get(lid)?.let { return it }
++            for (comp in comps) comp.byId[lid]?.let { return it }
++        }
++        if (lastLayer != null) {
++            warnings.add(
++                "${entry.optString("type")}: no owner in log, applied " +
++                    "to most recent layer '${lastLayer!!.label}'",
++            )
++        }
++        return lastLayer
++    }
++
++    for (i in 0 until log.length()) {
++        val entry = log.optJSONObject(i) ?: continue
++        when (entry.optString("type")) {
++            "project.addItem" -> {
++                if (entry.optString("typeName") == "Composition") {
++                    val comp = AeCompState(
++                        entry.optString("name").ifEmpty { "Comp" },
++                        entry.optInt("width", 1920).takeIf { it > 0 } ?: 1920,
++                        entry.optInt("height", 1080).takeIf { it > 0 } ?: 1080,
++                        if (entry.has("duration") && !entry.isNull("duration")) {
++                            entry.optDouble("duration", 10.0)
++                        } else {
++                            10.0
++                        },
++                        entry.optDouble("frameRate", 30.0)
++                            .takeIf { it > 0 } ?: 30.0,
++                    )
++                    comps.add(comp)
++                    compByName[comp.name] = comp
++                    if (activeComp == null) activeComp = comp
++                } else if (entry.optString("typeName") !in
++                    listOf("", "Folder")
++                ) {
++                    warnings.add(
++                        "item '${entry.optString("name")}' " +
++                            "(${entry.optString("typeName")}) recorded " +
++                            "only; footage is not embedded by scripts",
++                    )
++                }
++            }
++            "project.activeItem.set" ->
++                compByName[entry.optString("name")]?.let { activeComp = it }
++            "project.importFile" -> warnings.add(
++                "importFile '${entry.optString("name")}': file not read " +
++                    "by the script host; import the footage separately",
++            )
++            "layer.add" -> {
++                var comp = compFor(entry)
++                if (comp == null) {
++                    comp = AeCompState("ExtendScript", 1920, 1080, 10.0, 30.0)
++                    comps.add(comp)
++                    compByName[comp.name] = comp
++                    activeComp = comp
++                }
++                val aeKind = entry.optString("kind").ifEmpty { "solid" }
++                val layer = AeLayerState(
++                    entry.optString("layerId").ifEmpty { null },
++                    LAYER_KIND[aeKind] ?: "shape",
++                    aeKind,
++                    entry.optString("name").ifEmpty { "Layer" },
++                    comp,
++                )
++                if (aeKind == "solid" && entry.has("color")) {
++                    val c = numList(entry.opt("color"))
++                    layer.fillColor = DoubleArray(3) {
++                        (if (it < c.size) c[it] else 0.0).coerceIn(0.0, 1.0)
++                    }
++                    val w = entry.optDouble("width", 0.0)
++                    if (w > 0) {
++                        layer.size = doubleArrayOf(
++                            w / 2,
++                            entry.optDouble("height", w) / 2,
++                        )
++                    }
++                }
++                if (aeKind == "text") {
++                    layer.text = entry.optString("text")
++                        .ifEmpty { layer.label }
++                }
++                if (entry.has("centerPoint") &&
++                    !entry.isNull("centerPoint")
++                ) {
++                    layer.transform["location"] = convertTransform(
++                        "location", entry.opt("centerPoint"), comp,
++                    )
++                }
++                comp.layers.add(0, layer)  // AE: new layer on top
++                layer.aeId?.let { comp.byId[it] = layer }
++                lastLayer = layer
++            }
++            "layer.remove" -> layerFor(entry)?.let { layer ->
++                layer.comp.layers.remove(layer)
++                layer.aeId?.let { layer.comp.byId.remove(it) }
++            }
++            "layer.rename" -> layerFor(entry)?.let { layer ->
++                entry.optString("to").ifEmpty { null }
++                    ?.let { layer.label = it }
++            }
++            "item.rename" -> {
++                val comp = compByName.remove(entry.optString("from"))
++                if (comp != null) {
++                    comp.name = entry.optString("to").ifEmpty { comp.name }
++                    compByName[comp.name] = comp
++                }
++            }
++            "property.setValue", "property.setValueAtTime",
++            "property.removeKey", "property.expression.set" -> {
++                val layer = layerFor(entry)
++                if (layer == null) {
++                    warnings.add(
++                        "${entry.optString("type")}: no layer to apply " +
++                            "to, skipped",
++                    )
++                } else {
++                    applyProperty(layer, entry, warnings)
++                }
++            }
++            "effect.add" -> layerFor(entry)?.let { layer ->
++                layer.effects.add(
++                    mutableMapOf(
++                        "matchName" to entry.optString("matchName"),
++                        "params" to mutableMapOf<String, Any?>(),
++                    ),
++                )
++                warnings.add(
++                    "effect '${entry.optString("matchName")}' on " +
++                        "'${layer.label}' recorded by matchName only; " +
++                        "no substitute applied (native execution is " +
++                        "the interpreter path)",
++                )
++            }
++            "effect.addProperty" -> layerFor(entry)?.let { layer ->
++                val fx = layer.effects.lastOrNull()
++                @Suppress("UNCHECKED_CAST")
++                (fx?.get("params") as? MutableMap<String, Any?>)
++                    ?.put(entry.optString("property"), 0)
++            }
++            "mask.add" -> layerFor(entry)?.let { layer ->
++                warnings.add(
++                    "mask on '${layer.label}' recorded; mask path " +
++                        "geometry is not in the change log",
++                )
++            }
++            "shape.addProperty", "propertyGroup.addProperty" ->
++                warnings.add(
++                    "${entry.optString("type")} '" +
++                        entry.optString("matchName").ifEmpty {
++                            entry.optString("property")
++                        } + "' recorded only; shape contents are not " +
++                        "rebuilt from the log",
++                )
++            "system.callSystem.rejected" ->
++                warnings.add("system.callSystem rejected by policy")
++            "host.error" -> warnings.add(
++                "host error in ${entry.optString("forType")}: " +
++                    entry.optString("message"),
++            )
++            "undo.begin", "undo.end", "alert", "confirm", "writeLn",
++            "project.save", "file.write", "folder.create",
++            "file.remove", "folder.remove", "file.openDialog.stub",
++            "file.saveDialog.stub", "undo.end.unmatched",
++            "property.remove", "propertyGroup.remove" -> Unit
++            else -> warnings.add(
++                "unhandled change-log entry '${entry.optString("type")}'",
++            )
++        }
++    }
++    if (comps.isEmpty()) {
++        comps.add(AeCompState("ExtendScript", 1920, 1080, 10.0, 30.0))
++        warnings.add("script created no composition; empty scene stored")
++    }
++    return AeApplyResult(comps.map { sceneNode(it) }, warnings)
++}
++
++private fun applyProperty(
++    layer: AeLayerState,
++    entry: JSONObject,
++    warnings: MutableList<String>,
++) {
++    val comp = layer.comp
++    val path = entry.optString("ownerPath")
++    val prop = entry.optString("property")
++    val match = entry.optString("matchName")
++    val value = entry.opt("value")
++    if (entry.optString("type") == "property.expression.set") {
++        warnings.add(
++            "expression on '${layer.label}.$prop' recorded, not " +
++                "evaluated by the scene applier",
++        )
++        return
++    }
++    if (value is JSONObject && value.optString("__type") == "TextDocument") {
++        layer.text = value.optString("text")
++        layer.fontSize = value.optDouble("fontSize", 36.0)
++        val fill = numList(value.opt("fillColor"))
++        if (fill.isNotEmpty()) layer.fillColor = fill
++        if (layer.kind != "text") layer.kind = "text"
++        return
++    }
++    if (path.startsWith("Effects/")) {
++        val parts = path.split("/", limit = 3)
++        if (parts.size == 3) {
++            for (fx in layer.effects) {
++                if (fx["matchName"] == parts[1]) {
++                    @Suppress("UNCHECKED_CAST")
++                    (fx["params"] as MutableMap<String, Any?>)[parts[2]] =
++                        value
++                    return
++                }
++            }
++            warnings.add("effect param '$path' has no recorded effect")
++            return
++        }
++    }
++    val hostName = TRANSFORM_MAP[prop] ?: TRANSFORM_MAP[match]
++        ?: if (path.startsWith("Transform/")) {
++            TRANSFORM_MAP[path.substringAfter("/")]
++        } else {
++            null
++        }
++    if (hostName == null) {
++        warnings.add(
++            "property '$prop' on '${layer.label}' has no host " +
++                "transform mapping; recorded only",
++        )
++        return
++    }
++    val converted = convertTransform(hostName, value, comp)
++    when (entry.optString("type")) {
++        "property.setValue" -> {
++            layer.transform[hostName] = converted
++            layer.keyframes.remove(hostName)
++        }
++        "property.setValueAtTime" -> {
++            val t = entry.optDouble("time", 0.0)
++            val span = maxOf(comp.duration, 1e-9)
++            val keys = layer.keyframes.getOrPut(hostName) { mutableListOf() }
++            keys.removeAll { kotlin.math.abs(it.first - t / span) < 1e-9 }
++            keys.add((t / span).coerceIn(0.0, 1.0) to converted)
++            keys.sortBy { it.first }
++            layer.transform[hostName] = converted
++        }
++        "property.removeKey" -> {
++            val t = entry.optDouble("time", 0.0)
++            val span = maxOf(comp.duration, 1e-9)
++            layer.keyframes[hostName]?.removeAll {
++                kotlin.math.abs(it.first - t / span) < 1e-6
++            }
++        }
++    }
++}
++
++private var nextHostId = 10_000_000L
++
++private fun sceneNode(comp: AeCompState): XmlNode {
++    val endMs = (comp.duration * 1000).roundToInt().coerceAtLeast(1)
++    // Host layer list is bottom-first: reverse AE's top-first stack.
++    val layers = comp.layers.reversed().map { layer ->
++        val attrs = linkedMapOf(
++            "id" to (nextHostId++).toString(),
++            "label" to layer.label,
++            "startTime" to "0",
++            "endTime" to endMs.toString(),
++        )
++        val children = mutableListOf<XmlNode>()
++        when (layer.kind) {
++            "text" -> children.add(
++                XmlNode("content", text = layer.text ?: layer.label),
++            )
++            "shape" -> {
++                attrs["fillType"] = "color"
++                attrs["s"] = ".rect"
++                val fill = layer.fillColor
++                val argb = if (fill != null && fill.size >= 3) {
++                    fun ch(v: Double) =
++                        (v.coerceIn(0.0, 1.0) * 255).roundToInt()
++                    (0xFF shl 24) or (ch(fill[0]) shl 16) or
++                        (ch(fill[1]) shl 8) or ch(fill[2])
++                } else {
++                    0xFFFFFFFF.toInt()
++                }
++                children.add(
++                    XmlNode(
++                        "fillColor",
++                        mapOf("value" to formatColor(argb)),
++                    ),
++                )
++                val size = layer.size
++                    ?: doubleArrayOf(comp.width / 2.0, comp.height / 2.0)
++                children.add(
++                    XmlNode(
++                        "property",
++                        linkedMapOf(
++                            "name" to "size", "type" to "vec2",
++                            "value" to fmtValues(size),
++                        ),
++                    ),
++                )
++            }
++        }
++        children.add(transformNode(layer))
++        XmlNode(layer.kind, attrs, children)
++    }
++    return XmlNode(
++        "scene",
++        linkedMapOf(
++            "title" to comp.name,
++            "width" to comp.width.toString(),
++            "height" to comp.height.toString(),
++            "exportWidth" to comp.width.toString(),
++            "exportHeight" to comp.height.toString(),
++            "fps" to comp.fps.roundToInt().coerceAtLeast(1).toString(),
++            "totalTime" to endMs.toString(),
++            "bgcolor" to formatColor(0),
++            "amver" to app.absentmotion.model.NATIVE_AMVER,
++            "am" to "app.absentmotion",
++        ),
++        layers,
++    )
++}
++
++private fun transformNode(layer: AeLayerState): XmlNode {
++    val children = layer.transform.map { (name, value) ->
++        val keys = layer.keyframes[name]
++        if (keys.isNullOrEmpty()) {
++            XmlNode(name, mapOf("value" to fmtValues(value)))
++        } else {
++            XmlNode(
++                name,
++                children = keys.map { (t, v) ->
++                    XmlNode(
++                        "kf",
++                        linkedMapOf("t" to fmt(t), "v" to fmtValues(v)),
++                    )
++                },
++            )
++        }
++    }
++    return XmlNode("transform", children = children)
++}
+diff --git a/shared/kotlin/app/absentmotion/aecompat/CepPackage.kt b/shared/kotlin/app/absentmotion/aecompat/CepPackage.kt
+new file mode 100644
+index 0000000..8871cb6
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/aecompat/CepPackage.kt
+@@ -0,0 +1,155 @@
++package app.absentmotion.aecompat
++
++// Added 2026-12-28 (aurea-plugins editor, residual slice D patch
++// 0037). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// CEP (.zxp) package parsing + bridge injection + request policy.
++// Reference implementation: editor/residual/cep.py.  The panel HTML
++// renders in a WebView (ui/home/CepPanel.kt) with JavaScript on and
++// network/file access off; package files are served from memory
++// under the synthetic https://cep.invalid/ origin, everything else
++// is blocked.  evalScript routes through the native __cepHost
++// interface into cepEvalScript (QuickJS AE DOM + scene apply).
++
++import java.io.ByteArrayInputStream
++import java.util.zip.ZipInputStream
++
++internal class CepPackage(
++    val id: String,
++    val name: String,
++    val entry: String,
++    val width: Int,
++    val height: Int,
++    val files: Map<String, ByteArray>,
++) {
++    fun entryHtml(csInterfaceJs: String): String {
++        val html = files[entry]?.toString(Charsets.UTF_8) ?: ""
++        return injectBridge(html, csInterfaceJs, id)
++    }
++}
++
++internal const val CEP_ORIGIN = "https://cep.invalid/"
++
++/** Parse a .zxp; null when it is not a CEP extension package. */
++internal fun parseCepPackage(data: ByteArray): CepPackage? {
++    val files = mutableMapOf<String, ByteArray>()
++    ZipInputStream(ByteArrayInputStream(data)).use { zip ->
++        while (true) {
++            val entry = zip.nextEntry ?: break
++            if (!entry.isDirectory) {
++                files[entry.name] = zip.readBytes()
++            }
++            zip.closeEntry()
++        }
++    }
++    val manifestName = files.keys.firstOrNull {
++        it.equals("CSXS/manifest.xml", ignoreCase = true)
++    } ?: return null
++    val manifest = files[manifestName]?.toString(Charsets.UTF_8)
++        ?: return null
++    fun tag(name: String): String? =
++        Regex("<$name[^>]*>([^<]+)</$name>").find(manifest)
++            ?.groupValues?.get(1)?.trim()
++    val mainPath = tag("MainPath")?.removePrefix("./") ?: return null
++    val entry = when {
++        mainPath in files -> mainPath
++        else -> files.keys.firstOrNull { it.endsWith("/$mainPath") }
++            ?: return null
++    }
++    val id = Regex("""Extension[^>]*\bId="([^"]+)"""")
++        .find(manifest)?.groupValues?.get(1) ?: "cep.panel"
++    return CepPackage(
++        id = id,
++        name = tag("Menu") ?: tag("ExtensionBundleName") ?: id,
++        entry = entry,
++        width = tag("Width")?.toDoubleOrNull()?.toInt() ?: 320,
++        height = tag("Height")?.toDoubleOrNull()?.toInt() ?: 480,
++        files = files,
++    )
++}
++
++/** JS injected ahead of panel scripts; mirrors cep.py bridge_script. */
++internal fun cepBridgeScript(extensionId: String): String {
++    val ext = extensionId.replace(Regex("[^A-Za-z0-9_.-]"), "")
++    return """
++        (function(){
++          var seq=0, pending={};
++          window.__cepHostCallback=function(id,result){
++            var cb=pending[id]; delete pending[id];
++            if(cb) cb(result);
++          };
++          window.__cepHostEval=function(script,callback){
++            var id=++seq;
++            if(callback) pending[id]=callback;
++            try{ window.__cepHost.evalScript(id,String(script)); }
++            catch(e){ window.__cepHostCallback(id,'EvalScript error.'); }
++          };
++          window.__adobe_cep__={
++            evalScript:function(script,callback){
++              window.__cepHostEval(script,callback); },
++            getExtensionId:function(){ return '$ext'; },
++            getHostEnvironment:function(){
++              return JSON.stringify({appName:'AEFT',appVersion:'0.0',
++                appLocale:'en_US',appUILocale:'en_US',
++                isAppOnline:true}); },
++            addEventListener:function(){},
++            removeEventListener:function(){},
++            dispatchEvent:function(){},
++            requestOpenExtension:function(){},
++            closeExtension:function(){ window.__cepHost.close(); }
++          };
++        })();
++    """.trimIndent()
++}
++
++internal fun injectBridge(
++    html: String,
++    csInterfaceJs: String,
++    extensionId: String,
++): String {
++    val injection = "<script>\n$csInterfaceJs\n</script>\n" +
++        "<script>\n${cepBridgeScript(extensionId)}\n</script>\n"
++    val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
++    if (head != null) {
++        return html.substring(0, head.range.last + 1) + "\n" +
++            injection + html.substring(head.range.last + 1)
++    }
++    val htmlTag = Regex("<html[^>]*>", RegexOption.IGNORE_CASE).find(html)
++    if (htmlTag != null) {
++        return html.substring(0, htmlTag.range.last + 1) +
++            "\n<head>$injection</head>" +
++            html.substring(htmlTag.range.last + 1)
++    }
++    return injection + html
++}
++
++/** Request policy: package path to serve, or null to block.
++ *  Mirrors cep.py url_policy. */
++internal fun cepUrlPolicy(url: String, entry: String): String? {
++    if (url.startsWith(CEP_ORIGIN)) {
++        val path = url.removePrefix(CEP_ORIGIN)
++            .substringBefore('#').substringBefore('?')
++        if (path.startsWith("../") || "/../" in path) return null
++        return path
++    }
++    if (url.startsWith("about:blank")) return entry
++    return null
++}
++
++internal fun cepMimeType(path: String): String = when (
++    path.substringAfterLast('.', "").lowercase()
++) {
++    "html", "htm" -> "text/html"
++    "js", "mjs" -> "text/javascript"
++    "css" -> "text/css"
++    "json" -> "application/json"
++    "png" -> "image/png"
++    "jpg", "jpeg" -> "image/jpeg"
++    "gif" -> "image/gif"
++    "svg" -> "image/svg+xml"
++    "woff" -> "font/woff"
++    "woff2" -> "font/woff2"
++    "ttf" -> "font/ttf"
++    else -> "application/octet-stream"
++}
+diff --git a/shared/kotlin/app/absentmotion/library/Importer.kt b/shared/kotlin/app/absentmotion/library/Importer.kt
+index 1432f19..54da714 100644
+--- a/shared/kotlin/app/absentmotion/library/Importer.kt
++++ b/shared/kotlin/app/absentmotion/library/Importer.kt
+@@ -126,30 +126,32 @@ class Importer(
+             if (isModel(head)) throw ImportFailed(txt(R.string.library_err_is_model))
+             val start = head.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+             if (aeScriptRunner != null && ("app.project" in start || "app.beginUndoGroup" in start || start.startsWith("#target"))) {
+-                // ExtendScript (.jsx) import (AE compatibility layer):
+-                // run on the host QuickJS engine with the AE DOM shim;
+-                // the change log becomes the import report. Applying
+-                // the log to a full scene is a later step.
++                // ExtendScript (.jsx) import (AE compatibility layer,
++                // patch 0037): run on the host QuickJS engine with
++                // the AE DOM shim, then replay the owner-enriched
++                // change log into real scenes (AeSceneApply) --
++                // one project per composition the script created.
++                // Effects are recorded by matchName in the report
++                // only; no substitute is applied.
+                 val text = stream().use { readText(it, MaxXml) }.removePrefix("\uFEFF")
+                 onProgress(0.35f)
+                 val logJson = aeScriptRunner.invoke(text)
+                     ?: throw ImportFailed(txt(R.string.library_err_unsupported_type))
+                 onProgress(0.65f)
+                 val log = JSONObject(logJson).optJSONArray("log")
+-                val notes = ArrayList<String>()
+-                if (log != null) for (i in 0 until log.length()) {
+-                    val entry = log.optJSONObject(i) ?: continue
+-                    notes += entry.optString("type", "change")
++                    ?: org.json.JSONArray()
++                val applied = app.absentmotion.aecompat.applyAeChangeLog(log)
++                val sections = if (applied.warnings.isEmpty()) {
++                    emptyList()
++                } else {
++                    listOf(
++                        txt(R.string.library_report_import_notes) to
++                            applied.warnings.map(::reportText),
++                    )
+                 }
+-                val root = XmlNode(
+-                    "scene",
+-                    mapOf("title" to "ExtendScript", "width" to "1920", "height" to "1080", "fps" to "30"),
+-                    emptyList(),
+-                )
+-                val sections = listOf(
+-                    txt(R.string.library_report_import_notes) to notes.map(::reportText),
+-                )
+-                listOf(add(store.newId(), root, emptyMap(), sections)).also { onProgress(1f) }
++                applied.scenes.map { scene ->
++                    add(store.newId(), scene, emptyMap(), sections)
++                }.also { onProgress(1f) }
+             } else if (start.startsWith("{")) {
+                 // Lottie/Bodymovin or AE-JSON document (patch 0031):
+                 // parse with the Group C importers and store each
+diff --git a/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt b/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
+new file mode 100644
+index 0000000..2fca870
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/home/CepPanel.kt
+@@ -0,0 +1,212 @@
++// CEP panel hosting (patch 0037): renders a .zxp panel's HTML in a
++// WebView with the CSInterface bridge injected; evalScript runs
++// through AeCompat (QuickJS AE DOM) and the applied scenes are
++// stored as projects.  Network and file access are off; package
++// files are served from memory under https://cep.invalid/.
++// On iOS the WebView standin does not render web content yet, so
++// the panel area stays blank there (WKWebView backing is the
++// remaining platform work; the bridge/policy logic is shared).
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.ui.home
++
++import android.webkit.JavascriptInterface
++import android.webkit.WebResourceRequest
++import android.webkit.WebResourceResponse
++import android.webkit.WebView
++import android.webkit.WebViewClient
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import app.absentmotion.platform.LocalContext
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.viewinterop.AndroidView
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.aecompat.CEP_ORIGIN
++import app.absentmotion.aecompat.CepPackage
++import app.absentmotion.aecompat.cepEvalScript
++import app.absentmotion.aecompat.cepMimeType
++import app.absentmotion.aecompat.cepUrlPolicy
++import app.absentmotion.library.ProjectStore
++import app.absentmotion.model.Scene
++import app.absentmotion.ui.theme.Am
++import java.io.ByteArrayInputStream
++import org.json.JSONObject
++
++/** Native side of window.__cepHost (see CepPackage.cepBridgeScript). */
++internal class CepHostBridge(
++    private val context: android.content.Context,
++    private val webView: () -> WebView?,
++    private val onClose: () -> Unit,
++    private val onReport: (String) -> Unit,
++) {
++    @JavascriptInterface
++    fun evalScript(id: Int, script: String) {
++        Thread {
++            val result = cepEvalScript(context, script) { scenes ->
++                val store = ProjectStore(context)
++                scenes.forEach { store.create(Scene(it)) }
++            }
++            onReport(result)
++            val quoted = JSONObject.quote(result)
++            webView()?.post {
++                webView()?.evaluateJavascript(
++                    "window.__cepHostCallback($id,$quoted)", null,
++                )
++            }
++        }.start()
++    }
++
++    @JavascriptInterface
++    fun close() {
++        webView()?.post { onClose() }
++    }
++}
++
++@Composable
++internal fun CepPanelDialog(pkg: CepPackage, onClose: () -> Unit) {
++    val context = LocalContext.current
++    var report by remember { mutableStateOf<String?>(null) }
++    var webView by remember { mutableStateOf<WebView?>(null) }
++    DisposableEffect(Unit) {
++        onDispose { webView?.destroy() }
++    }
++    Dialog(onDismissRequest = onClose) {
++        Column(
++            Modifier.fillMaxWidth().background(Am.Panel).padding(12.dp),
++        ) {
++            Text(
++                pkg.name, color = Am.OnDark, fontSize = 16.sp,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Box(
++                Modifier.fillMaxWidth()
++                    .height(pkg.height.coerceIn(240, 720).dp),
++            ) {
++                AndroidView(
++                    factory = { base ->
++                        WebView(base).apply {
++                            settings.javaScriptEnabled = true
++                            settings.allowFileAccess = false
++                            settings.allowContentAccess = false
++                            settings.domStorageEnabled = false
++                            settings.blockNetworkLoads = true
++                            val bridge = CepHostBridge(
++                                base.applicationContext,
++                                { webView },
++                                onClose,
++                            ) { result -> report = result }
++                            addJavascriptInterface(bridge, "__cepHost")
++                            webViewClient = object : WebViewClient() {
++                                override fun shouldOverrideUrlLoading(
++                                    view: WebView?,
++                                    request: WebResourceRequest?,
++                                ): Boolean =
++                                    cepUrlPolicy(
++                                        request?.url?.toString() ?: "",
++                                        pkg.entry,
++                                    ) == null
++
++                                override fun shouldInterceptRequest(
++                                    view: WebView?,
++                                    request: WebResourceRequest?,
++                                ): WebResourceResponse? {
++                                    val path = cepUrlPolicy(
++                                        request?.url?.toString() ?: "",
++                                        pkg.entry,
++                                    ) ?: return WebResourceResponse(
++                                        "text/plain", "utf-8", 403,
++                                        "Blocked", emptyMap(),
++                                        ByteArrayInputStream(ByteArray(0)),
++                                    )
++                                    val bytes = pkg.files[path]
++                                        ?: return WebResourceResponse(
++                                            "text/plain", "utf-8", 404,
++                                            "Not Found", emptyMap(),
++                                            ByteArrayInputStream(ByteArray(0)),
++                                        )
++                                    return WebResourceResponse(
++                                        cepMimeType(path), "utf-8",
++                                        ByteArrayInputStream(bytes),
++                                    )
++                                }
++                            }
++                            val csInterface = runCatching {
++                                base.assets.open("aecompat/csinterface.js")
++                                    .bufferedReader().use { it.readText() }
++                            }.getOrDefault("")
++                            loadDataWithBaseURL(
++                                CEP_ORIGIN + pkg.entry,
++                                pkg.entryHtml(csInterface),
++                                "text/html", "utf-8", null,
++                            )
++                            webView = this
++                        }
++                    },
++                    modifier = Modifier.fillMaxSize(),
++                )
++            }
++            val note = report
++            if (note != null) {
++                Text(
++                    stringResource(R.string.cep_panel_report, note),
++                    color = Am.OnDarkDim, fontSize = 12.sp,
++                    modifier = Modifier.padding(top = 8.dp),
++                )
++            }
++        }
++    }
++}
++
++/** Settings entry: pick a .zxp and open its panel. */
++@Composable
++internal fun CepSettingsRow() {
++    val context = LocalContext.current
++    val scope = androidx.compose.runtime.rememberCoroutineScope()
++    var pkg by remember { mutableStateOf<CepPackage?>(null) }
++    var failed by remember { mutableStateOf(false) }
++    val picker = app.absentmotion.platform.rememberDocumentPicker { uri ->
++        if (uri != null) {
++            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
++                val parsed = runCatching {
++                    val bytes = context.contentResolver
++                        .openInputStream(uri)?.use { it.readBytes() }
++                    bytes?.let {
++                        app.absentmotion.aecompat.parseCepPackage(it)
++                    }
++                }.getOrNull()
++                kotlinx.coroutines.withContext(
++                    kotlinx.coroutines.Dispatchers.Main,
++                ) {
++                    if (parsed != null) {
++                        pkg = parsed
++                        failed = false
++                    } else {
++                        failed = true
++                    }
++                }
++            }
++        }
++    }
++    ActionRow(
++        stringResource(R.string.cep_panel_open),
++        if (failed) stringResource(R.string.cep_panel_bad_package)
++        else null,
++    ) { picker.launch() }
++    pkg?.let { CepPanelDialog(it) { pkg = null } }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+index ee16bb6..44a7c1c 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+@@ -375,6 +375,8 @@ private fun Page(
+                 SettingsSection.Customization -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationAppearanceRows(settings) } } }
+                     Appear(2) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationBehaviorRows(settings) } } }
++                    // Residual slice D (patch 0037): CEP panel hosting.
++                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow() } } }
+                 }
+                 SettingsSection.Editor -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { EditorBehaviorRows(settings) } } }
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index fd7409a..905f3b1 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3715,4 +3715,7 @@
+     <string name="style_move_transform">Move &amp; Transform</string>
+     <string name="style_options">Paste Style Options</string>
+     <string name="style_locked">Target layers are locked</string>
++    <string name="cep_panel_open">Open CEP panel (.zxp)</string>
++    <string name="cep_panel_bad_package">Not a CEP package</string>
++    <string name="cep_panel_report">evalScript: %1$s</string>
+ </resources>

@@ -299,3 +299,146 @@ FL 피아노롤 편집 UI, 홈 섹션 레이아웃 화면, Lottie 패스
 지오메트리, MobileSAM 프롬프트, RX Connect 플레이스홀더 1개,
 per-material PBR 유니폼, 다중 포스필드 UI. 푸시는 사용자 지시
 대기(0017~0034 미푸시).
+
+## AE 호환 레이어 2026-12-28 저녁 (패치 0035)
+
+사용자 지시: AE급 + AE 플러그인/익스텐션/스크립트 적용, "어떻게든
+읽을 수 있게", "읽고 실행까지 가능하게 어떻게든 만들어". 로컬만,
+푸시 없음. 계획은 MASTER_PLAN Phase 3.5 (읽기≠실행 경계 표).
+
+- `aecompat/readers.py` (1,664줄): PE(.aex)/Mach-O(.plugin 번들)/
+  PiPL/.ffx/.aep RIFX/.zxp/.jsxbin/.jsx 파서, read_any 리포트
+  (effects matchName, params 후보, executable_native+사유).
+- `aecompat/matchname.py` + `matchname-map.json`: (2026-12-28 밤
+  사용자 지시로 제거됨 — 아래 절)
+- `aecompat/extendscript/` ae_dom.js(1,171줄)+scriptui.js: AE DOM
+  (app/project/comp/layer/property/effects/expression) + ScriptUI
+  선언 트리, 샘플 .jsx 5개 Node 실행 132체크 통과.
+- `aecompat/cep/csinterface.js`: CSInterface 호환, evalScript→DOM.
+- `aecompat/text_animator.py`: 셀렉터/애니메이터/트랙매트/마스크 페더.
+- `aecompat/hostemu/`: PF_Cmd 상태기계+suites 에뮬레이션, 자체 샘플
+  플러그인(Python+C) RENDER 수치 검증, PE 로더(재배치/임포트 계획),
+  x86-64 최소 인터프리터 21종 실증. 네이티브 .aex 실행은 미구현 —
+  SSE/WinAPI/ABI 거리 실측 기록 (README-hostemu.md).
+- 패치 0035: ae_dom/scriptui/csinterface 자산 동봉,
+  AeCompat.kt (QuickJS ExtendScript 실행),
+  Importer .jsx 훅 (변경 로그 리포트; 씬 적용은 잔여).
+  베이스 스냅샷(0001~0034 적용 트리)에 git apply --check 통과.
+- 검증: aecompat unittest 68 + hostemu 12 + DOM 132 + CEP 통과,
+  tools/aecompat_check.py로 verify_all 편입.
+  **not-run**: Kotlin 컴파일·JUnit, iOS 빌드, 디바이스 실행,
+  실제 서드파티 .aex/.aep 파일 (자체 샘플만), 변경 로그→씬 적용,
+  CEP WebView 렌더링, jsxbin 복호화(불가).
+
+## matchName 대체 제거 + 네이티브 바이너리 실행 2026-12-28 밤
+
+사용자 지시: "Matchname하지 말라니까" (19:17). matchName 카탈로그
+대체 경로를 제거하고 실제 플러그인 바이너리 실행에 집중. 로컬만,
+푸시 없음, 워크플로 미변경.
+
+- 제거: `aecompat/matchname.py`, `matchname-map.json`,
+  `README-matchname.md`, `tests/test_matchname.py`, ae_dom.js의
+  `__aeMapEffect` 훅/catalogId, 패치 0035의 matchname-map 자산과
+  `AeCompat.resolveMatchName`. matchName은 식별·리포트 전용으로만
+  남음 (readers 추출, DOM 기록). 잔존 grep
+  apply_effect_spec/__aeMapEffect/catalogId/matchname-map = 0.
+- x86-64 인터프리터 확장 (`hostemu/x86_min.py` 294→3,308줄):
+  희소 메모리, SIB 전 형태, 정수 코어, SSE~SSE4.1, AVX VEX
+  128/256, x87, 문자열 명령, 호스트 트램펄린. 지원 그룹 111종.
+  미지원 EVEX/FMA/BMI/AES/SEH는 UnsupportedOpcode로 보고.
+- PE 런타임 (`hostemu/pe_runtime.py`): 로드+재배치, IAT/지연
+  임포트 트램펄린 해결, TLS 콜백, 보안 쿠키, DllMain, 게스트 힙,
+  Win64 call_guest 중첩, WinAPI/CRT 스텁 다수. 모르는 임포트는
+  missing_imports 기록.
+- PF ABI (`hostemu/pf_abi.py` + `native_host.py`): 공개 문서 기준
+  PF_InData/OutData/ParamDef/LayerDef 레이아웃(C 헤더 offsetof
+  실측 전 필드 일치), inter/utils/SPBasicSuite 콜백 테이블,
+  Handle/Iterate/World/PixelData/ANSI suite 서빙, 못 서빙하는
+  suite는 missing_suites 기록.
+- 종단 검증: `build_sample_pe.py`가 sample_plugin.c를 clang+lld로
+  실제 PE32+ DLL로 빌드, 인터프리터가 DllMain→ABOUT→GLOBAL_SETUP→
+  PARAMS_SETUP→RENDER까지 구동해 픽셀 수치 assert 통과
+  (977 명령, 임포트 malloc/free/memcpy/snprintf 실호출, 재배치
+  베이스 변경에서도 동작). 성능 실측 128×128 렌더 3.68초
+  (~148k 명령/초, Python 인터프리터 한계).
+- Mach-O/ARM64 (`hostemu/macho_loader.py` 1,260줄 +
+  `arm64_min.py` 1,456줄): fat/thin, dyld bind/rebase, export
+  trie, chained fixups 감지, AArch64 부분집합+NEON 기본+트램펄린.
+  합성 바이너리 검증. EffectMain 종단 구동·TPIDR TLS·PAC·ObjC는
+  미구현.
+- 검증(실측): hostemu 테스트 72개 통과, aecompat_check all PASS,
+  verify_all 빠른 등급 28스위트/455테스트 새 실패 0, 패치
+  0001~0035 깨끗한 v5.7.1 순서 적용 35/35 (로컬 아카이브 트리).
+  **not-run**: 실제 서드파티 .aex/.plugin 파일(커버리지 미측정),
+  Kotlin 컴파일·JUnit, iOS 빌드/IPA, 디바이스 실행, 네이티브
+  인터프리터 이식(성능), SEH/C++ 예외 언와인딩, ARM64 EffectMain
+  종단. 상세 hostemu/README-hostemu.md.
+
+## 슬라이스 D 잔여 기능 (2026-12-28, 패치 0037~0041)
+
+- Python 참조 코어 `editor/residual/` (ae_apply/cep/collab/render3d/
+  editing) + 골든 `verify/golden_residual.json` + `tools/residual_check.py`
+  (verify_all 편입, 7 pass). 단위 테스트 18개.
+- 0037: ExtendScript 변경 로그→씬 적용(AeSceneApply, 소유자 보강 JS,
+  matchName은 기록·경고만, 대체 금지), CEP .zxp 파싱+WebView 렌더링
+  (설정 진입점; iOS는 WKWebView backing 미구현이라 빈 화면, 브리지/
+  정책만 공유).
+- 0038: 협업 3-way 병합+충돌 UI(설정 진입점), 로컬 TCP 릴레이
+  서버/클라이언트(room code, presence, LWW op). 한계: 계정/인증·TLS·
+  NAT·영속성·OT/CRDT 없음, 구조 편집 race는 재연결 병합 필요.
+- 0039: Metal compute 파티클(macos/native/metal_particles.mm, SimBackend
+  등록, CPU 폴백), Element 씬 패스 래스터라이저(선형 색/R32F 깊이
+  버퍼/노멀+roughness, aurea_depth_map에 정규화 F16+valid alpha로
+  인코딩), 리니어 F16 표면(sRGB 디코드/톤맵 숄더 인코드 + F16
+  saveLayer). 씬 패스 수학은 tools/scene_pass/test_scene_pass.cpp
+  g++ 실측 통과.
+- 0040: FL 피아노롤 편집 UI(토글/선택/길이/벨로시티/이동/삭제,
+  PianoRoll 코어), 홈 섹션 레이아웃 화면(순서/숨김 영속, 하단 바
+  순서·표시 반영; 페이지 없는 섹션은 저장만 됨을 명시).
+- 0041: MobileSAM 프롬프트 전달(rbSeedPoint+스트로크 센트로이드,
+  Kotlin/C++ 양쪽 디스패치, 프롬프트 없으면 폴백), RX Connect 고전
+  체인(declick→denoise→dereverb→voice, enhanceAmount 게이트,
+  converted status approximation), per-material PBR 유니폼
+  (roughness/metallic/emissive, 패널 UI), 다중 포스필드 2~4,
+  Lottie 패스→호스트 contour knot, Maki AE 임포트(rig JSON 저장)+
+  Maki 홈 섹션 설정.
+- 검증(실측): 패치 0001~0041 깨끗한 v5.7.1 순서 적용 41/41
+  (0036 포함), residual_check 7/7, verify_all 빠른 등급 29스위트
+  중 aecompat-hostemu(타 슬라이스) 1건 실패 외 전부 통과
+  (classical_restore 기대값은 RX 해소 반영해 갱신 후 통과).
+- **not-run**: Kotlin 컴파일, JUnit 실행, Skia 의존 C++ 전체 컴파일,
+  iOS 빌드/IPA, Metal 컴파일/디바이스, CEP iOS WebView 렌더링,
+  실제 .zxp/.jsx/모델 가중치 디바이스 실행. 푸시·설치·워크플로
+  변경 없음.
+
+## 잔여 진행 2026-12-28 밤 (패치 0036~0041)
+
+사용자 지시 "남은거 진행해" (19:31). 4슬라이스 병렬, 로컬만, 푸시 없음,
+워크플로 미변경, matchName 대체 없음(식별·리포트 전용 유지).
+
+- A x86/PE: EVEX/AVX-512·FMA·BMI·AES/SHA/PCLMUL 확장(지원 136종),
+  SEH/C++ 예외 언와인딩(seh.py), CRT 스타트업·정적 초기화·atexit·TLS,
+  WinAPI/PF 추가 서빙. hostemu 테스트 111개 통과.
+  잔여: VBMI/VNNI/BF16/scatter 등 UnsupportedOpcode, FuncInfo4
+  missing_handlers, vectored handler 미구현.
+- B Mach-O ARM64: EffectMain 종단 구동(3변형), TPIDR TLS, PAC 항등
+  정책 명시, ObjC 최소 런타임, NEON 확장, chained fixups 해결.
+  test_macho_arm64 39개 통과. 잔여: SVE/SME, FP16/BF16, 게스트 C++
+  예외, ObjC 카테고리/프로토콜/weak, 프레임워크 메소드.
+- C 네이티브 이식: C++ x86-64 인터프리터+PE/PF 호스트
+  (aecompat/hostemu/native/), 골든 88케이스 비트 일치, 128×128
+  0.023~0.026초(~21-24M 명령/초, Python 대비 약 134-146배).
+  패치 0036 호스트 연결(Importer MZ 분기, probe 리포트).
+  잔여: EVEX/FMA/BMI/AES C++ 미이식, iOS 정적 링크/cinterop,
+  씬 이펙트 상시 연결(파라미터 UI/렌더 파이프라인).
+- D 에디터 잔여: 패치 0037~0041 — ExtendScript 로그→씬 적용,
+  CEP WebView(iOS backing 없음, 부분), 협업 3-way 병합+충돌 UI+
+  실시간 릴레이(인증/TLS/NAT/CRDT 없음 명시), Metal compute,
+  Element 씬 패스/R32F 깊이/리니어 F16, FL 피아노롤, 홈 섹션,
+  MobileSAM 프롬프트, RX Connect 고전 체인(approximation 표기),
+  per-material PBR, 다중 포스필드, Lottie 패스, Maki AE 임포트.
+- 검증(통합 실측): verify_all 빠른 등급 29스위트/468테스트 전부
+  통과, 새 실패 0. 패치 0001~0041 깨끗한 v5.7.1 순서 적용 41/41.
+  **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
+  빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티
+  .aex/.plugin/.zxp 파일. CI 블로커(워크플로 교체는 사용자 몫) 유지.

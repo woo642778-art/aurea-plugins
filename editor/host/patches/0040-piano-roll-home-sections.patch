@@ -1,0 +1,576 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/PianoRollTest.kt b/android/src/test/kotlin/app/absentmotion/audio/PianoRollTest.kt
+new file mode 100644
+index 0000000..35586a9
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/PianoRollTest.kt
+@@ -0,0 +1,38 @@
++// Slice D (patch 0040): piano-roll ops + home section page order.
++// JUnit execution is not-run in the authoring environment (no JVM).
++package app.absentmotion.audio
++
++import app.absentmotion.features.groupc.HomeConfig
++import app.absentmotion.ui.home.homePagesInOrder
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class PianoRollTest {
++    @Test fun toggleAddDelete() {
++        var notes = PianoRoll.toggle(emptyList(), 0, 60, 24)
++        assertEquals(1, notes.size)
++        notes = PianoRoll.toggle(notes, 0, 60, 24)
++        assertTrue(notes.isEmpty())
++    }
++
++    @Test fun addReplacesOverlapAndMoveCollisionRejected() {
++        var notes = PianoRoll.add(emptyList(), FlNote(0, 48, 60))
++        notes = PianoRoll.add(notes, FlNote(24, 48, 60))
++        assertEquals(1, notes.size)
++        assertEquals(24, notes[0].start)
++        notes = PianoRoll.add(notes, FlNote(96, 24, 62))
++        assertNull(PianoRoll.move(notes, 1, -72, -2))
++    }
++
++    @Test fun homePagesFollowSectionOrderAndKeepProjects() {
++        val config = HomeConfig()
++        config.sectionOrder = mutableListOf(
++            "tools", "templates", "community", "recent_projects")
++        assertEquals(listOf(2, 1, 3, 0), homePagesInOrder(config))
++        config.setSectionVisible("recent_projects", false)
++        config.setSectionVisible("tools", false)
++        assertEquals(listOf(0, 1, 3), homePagesInOrder(config))
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/audio/FlSequence.kt b/shared/kotlin/app/absentmotion/audio/FlSequence.kt
+index 2d8a1e0..1fdf140 100644
+--- a/shared/kotlin/app/absentmotion/audio/FlSequence.kt
++++ b/shared/kotlin/app/absentmotion/audio/FlSequence.kt
+@@ -209,6 +209,12 @@ data class FlSequenceSpec(
+             }))
+     }
+ 
++    /** Replace a pattern's piano-roll notes (patch 0040). */
++    fun withNotes(patternIndex: Int, notes: List<FlNote>): FlSequenceSpec {
++        val pattern = patterns.getOrNull(patternIndex) ?: return this
++        return withPattern(patternIndex, pattern.copy(notes = notes))
++    }
++
+     private fun withPattern(index: Int, pattern: FlPattern): FlSequenceSpec =
+         copy(patterns = patterns.mapIndexed { i, p ->
+             if (i == index) pattern else p
+diff --git a/shared/kotlin/app/absentmotion/audio/PianoRoll.kt b/shared/kotlin/app/absentmotion/audio/PianoRoll.kt
+new file mode 100644
+index 0000000..9bec7f7
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/PianoRoll.kt
+@@ -0,0 +1,69 @@
++// Slice D (patch 0040): FL piano-roll editing operations, mirroring
++// editor/residual/editing.py PianoRoll (golden-checked). Pure note
++// list transforms; FlSequencerSheet is the UI caller and writes the
++// result back through EditorState.updateFlSequence, so edits render
++// through the existing FlSequenceSpec pipeline. AbsentMotion is
++// Apache-2.0; this file is an addition by the aurea-plugins editor.
++package app.absentmotion.audio
++
++object PianoRoll {
++    fun isBlackKey(pitch: Int): Boolean =
++        pitch.mod(12) in setOf(1, 3, 6, 8, 10)
++
++    fun snapTick(tick: Int, grid: Int): Int =
++        if (grid <= 0) tick else ((tick + grid / 2) / grid) * grid
++
++    private fun overlaps(a: FlNote, b: FlNote): Boolean =
++        a.channel == b.channel && a.pitch == b.pitch &&
++            a.start < b.end && b.start < a.end
++
++    /** Add a note, replacing same channel/pitch overlaps. */
++    fun add(notes: List<FlNote>, note: FlNote): List<FlNote> =
++        (notes.filterNot { overlaps(it, note) } + note)
++            .sortedWith(compareBy({ it.start }, { it.pitch }))
++
++    fun delete(notes: List<FlNote>, index: Int): List<FlNote> =
++        notes.filterIndexed { i, _ -> i != index }
++
++    /** Move; returns null when the target collides (edit rejected). */
++    fun move(notes: List<FlNote>, index: Int, dTick: Int, dPitch: Int): List<FlNote>? {
++        val note = notes.getOrNull(index) ?: return null
++        val moved = note.copy(
++            start = maxOf(0, note.start + dTick),
++            pitch = (note.pitch + dPitch).coerceIn(0, 127))
++        if (notes.withIndex().any { (i, other) -> i != index && overlaps(other, moved) }) {
++            return null
++        }
++        return notes.mapIndexed { i, n -> if (i == index) moved else n }
++            .sortedWith(compareBy({ it.start }, { it.pitch }))
++    }
++
++    fun resize(notes: List<FlNote>, index: Int, duration: Int): List<FlNote> =
++        notes.mapIndexed { i, n ->
++            if (i == index) n.copy(duration = maxOf(1, duration)) else n
++        }
++
++    fun setVelocity(notes: List<FlNote>, index: Int, velocity: Double): List<FlNote> =
++        notes.mapIndexed { i, n ->
++            if (i == index) n.copy(velocity = velocity.coerceIn(0.0, 1.0)) else n
++        }
++
++    /** Index of the note at (tick, pitch), or -1. */
++    fun hit(notes: List<FlNote>, tick: Int, pitch: Int): Int =
++        notes.indexOfFirst { it.pitch == pitch && tick in it.start until it.end }
++
++    /** (low, high) pitch range covering notes, padded to an octave. */
++    fun pitchRange(notes: List<FlNote>, fallbackBase: Int = 60): Pair<Int, Int> {
++        if (notes.isEmpty()) return fallbackBase to fallbackBase + 23
++        val low = (notes.minOf { it.pitch } / 12) * 12
++        val high = maxOf(low + 23, ((notes.maxOf { it.pitch } / 12) + 1) * 12 - 1)
++        return low.coerceIn(0, 104) to high.coerceIn(23, 127)
++    }
++
++    /** Tap behaviour: delete the note under the tap, else add one. */
++    fun toggle(notes: List<FlNote>, tick: Int, pitch: Int, duration: Int): List<FlNote> {
++        val at = hit(notes, tick, pitch)
++        return if (at >= 0) delete(notes, at)
++        else add(notes, FlNote(tick, duration, pitch))
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/library/AppSettings.kt b/shared/kotlin/app/absentmotion/library/AppSettings.kt
+index bd9e1f6..f03c88b 100644
+--- a/shared/kotlin/app/absentmotion/library/AppSettings.kt
++++ b/shared/kotlin/app/absentmotion/library/AppSettings.kt
+@@ -38,6 +38,7 @@ class AppSettings(private val context: Context) {
+     private var playbackSpeedState by mutableIntStateOf(prefs.getInt("playbackSpeed", 4).takeIf { it in listOf(1, 2, 4) } ?: 4)
+     private var xmlUploadState by mutableStateOf(prefs.getBoolean("xmlUpload", true))
+     private var vibrationState by mutableStateOf(prefs.getBoolean("trimLimitVibration", true))
++    private var homeConfigState by mutableStateOf(prefs.getString("homeConfig", null))
+     private var basicTransformState by mutableStateOf(prefs.getBoolean("basicTransform", true))
+     private var rotate3dState by mutableStateOf(prefs.getBoolean("rotate3d", false))
+     private var rotateFreeState by mutableStateOf(prefs.getBoolean("rotateFree", false))
+@@ -205,6 +206,10 @@ class AppSettings(private val context: Context) {
+     var vibration: Boolean
+         get() = vibrationState
+         set(value) { vibrationState = value; prefs.edit().putBoolean("trimLimitVibration", value).apply() }
++    // Slice D (patch 0040): home section layout (HomeConfig JSON).
++    var homeConfigJson: String?
++        get() = homeConfigState
++        set(value) { homeConfigState = value; prefs.edit().putString("homeConfig", value).apply() }
+ 
+     private var timelineSnapState by mutableStateOf(prefs.getBoolean("timelineSnap", true))
+ 
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt b/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt
+index b5103eb..684eb84 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt
+@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
+ import androidx.compose.ui.window.Dialog
+ import app.absentmotion.R
+ import app.absentmotion.audio.FlSequenceSpec
++import app.absentmotion.audio.PianoRoll
+ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.selectedFlSequence
+ import app.absentmotion.editor.updateFlSequence
+@@ -182,11 +183,107 @@ internal fun FlSequencerSheet(state: EditorState, onClose: () -> Unit) {
+                         }
+                     }
+                 }
+-                if (pattern.notes.isNotEmpty()) {
++                // Patch 0040: piano-roll editing grid. Rows are two
++                // octaves ending at the selected base pitch; columns
++                // are pattern steps. Tap toggles a note; tapping a
++                // note body selects it for length/velocity edits.
++                Spacer(Modifier.height(12.dp))
++                var basePitch by remember(activePattern) {
++                    mutableIntStateOf(PianoRoll.pitchRange(pattern.notes).first)
++                }
++                var selectedNote by remember(activePattern) { mutableIntStateOf(-1) }
++                LabelRow(stringResource(R.string.piano_roll_title)) {
++                    Chip("-8va", false) { basePitch = (basePitch - 12).coerceAtLeast(0) }
++                    Text("C${basePitch / 12 - 1}", color = Am.OnDark, fontSize = 12.sp)
++                    Chip("+8va", false) { basePitch = (basePitch + 12).coerceAtMost(104) }
++                    Text("${pattern.notes.size} notes", color = Am.OnDarkDim, fontSize = 11.sp)
++                }
++                Text(stringResource(R.string.piano_roll_hint),
++                     color = Am.OnDarkDim, fontSize = 11.sp)
++                Spacer(Modifier.height(4.dp))
++                for (pitch in basePitch + 23 downTo basePitch) {
++                    Row(
++                        Modifier.fillMaxWidth().padding(vertical = 1.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                        horizontalArrangement = Arrangement.spacedBy(2.dp),
++                    ) {
++                        Text(
++                            if (pitch % 12 == 0) "C${pitch / 12 - 1}" else "",
++                            color = Am.OnDarkDim, fontSize = 9.sp,
++                            modifier = Modifier.width(28.dp))
++                        for (step in 0 until pattern.lengthSteps) {
++                            val tick = step * pattern.stepTicks
++                            val noteIndex = PianoRoll.hit(pattern.notes, tick, pitch)
++                            val note = pattern.notes.getOrNull(noteIndex)
++                            val isStart = note != null && note.start == tick
++                            Box(
++                                Modifier.weight(1f).height(14.dp)
++                                    .clip(RoundedCornerShape(2.dp))
++                                    .background(
++                                        when {
++                                            note == null ->
++                                                if (PianoRoll.isBlackKey(pitch)) Am.Well
++                                                else Am.Button
++                                            noteIndex == selectedNote -> Am.Accent
++                                            isStart -> Am.Accent.copy(alpha = 0.85f)
++                                            else -> Am.Accent.copy(alpha = 0.45f)
++                                        })
++                                    .clickable {
++                                        if (note != null && !isStart) {
++                                            selectedNote = noteIndex
++                                        } else {
++                                            val next = PianoRoll.toggle(
++                                                pattern.notes, tick, pitch,
++                                                pattern.stepTicks)
++                                            selectedNote =
++                                                PianoRoll.hit(next, tick, pitch)
++                                            apply(current.withNotes(activePattern, next))
++                                        }
++                                    },
++                            )
++                        }
++                    }
++                }
++                val selected = pattern.notes.getOrNull(selectedNote)
++                if (selected != null) {
+                     Spacer(Modifier.height(6.dp))
+-                    Text(
+-                        "+ ${pattern.notes.size} piano-roll notes",
+-                        color = Am.OnDarkDim, fontSize = 11.sp)
++                    LabelRow("Note ${selected.pitch}") {
++                        Chip("len-", false) {
++                            apply(current.withNotes(activePattern, PianoRoll.resize(
++                                pattern.notes, selectedNote,
++                                selected.duration - pattern.stepTicks)))
++                        }
++                        Chip("len+", false) {
++                            apply(current.withNotes(activePattern, PianoRoll.resize(
++                                pattern.notes, selectedNote,
++                                selected.duration + pattern.stepTicks)))
++                        }
++                        Chip("vel-", false) {
++                            apply(current.withNotes(activePattern, PianoRoll.setVelocity(
++                                pattern.notes, selectedNote, selected.velocity - 0.1)))
++                        }
++                        Chip("vel+", false) {
++                            apply(current.withNotes(activePattern, PianoRoll.setVelocity(
++                                pattern.notes, selectedNote, selected.velocity + 0.1)))
++                        }
++                        Chip("◀", false) {
++                            PianoRoll.move(pattern.notes, selectedNote,
++                                           -pattern.stepTicks, 0)?.let {
++                                apply(current.withNotes(activePattern, it))
++                            }
++                        }
++                        Chip("▶", false) {
++                            PianoRoll.move(pattern.notes, selectedNote,
++                                           pattern.stepTicks, 0)?.let {
++                                apply(current.withNotes(activePattern, it))
++                            }
++                        }
++                        Chip("✕", false) {
++                            apply(current.withNotes(activePattern,
++                                PianoRoll.delete(pattern.notes, selectedNote)))
++                            selectedNote = -1
++                        }
++                    }
+                 }
+             }
+         }
+diff --git a/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt b/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
+index e089533..329997b 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
+@@ -340,7 +340,7 @@ fun HomeScreen(
+             if (HomeChrome.systemBar) {
+                 LaunchedEffect(HomeChrome.page) { HomeChrome.page.takeIf { it >= 0 && it != page }?.let(goPage) }
+                 LaunchedEffect(page) { HomeChrome.onPage?.invoke(page) }
+-            } else BottomBar(onNew = newProject, page, goPage, Modifier.align(Alignment.BottomCenter), navInset, wide, settings.vibration)
++            } else BottomBar(onNew = newProject, page, goPage, Modifier.align(Alignment.BottomCenter), navInset, wide, settings.vibration, homePagesInOrder(loadHomeConfig(settings)))
+             HomeImportPillHost(pills, Modifier.align(Alignment.BottomCenter).padding(bottom = if (HomeChrome.systemBar) navInset + 80.dp else BarHeight + PlusOverhang + navInset + 8.dp))
+             deletingMany?.let { targets ->
+                 val elements = targets.all { it.isElement }
+@@ -1019,23 +1019,25 @@ private fun promptText(): AnnotatedString {
+ }
+ 
+ internal object BarSlide {
+-    fun tab(x: Float, width: Float, gap: Float, tools: Boolean, rtl: Boolean): Int? {
++    fun tab(x: Float, width: Float, gap: Float, tools: Boolean, rtl: Boolean,
++            pages: List<Int> = listOf(0, 3, 1, 2)): Int? {
+         val side = (width - gap) / 2f
+         if (side <= 0f) return null
+         val at = (if (rtl) width - x else x).coerceIn(0f, width)
+-        return when {
++        val slot = when {
+             at < side / 2f -> 0
+-            at < side -> 3
+-            at <= side + gap -> null
+-            at < side + gap + side / 2f -> 1
+-            tools -> 2
+-            else -> null
++            at < side -> 1
++            at <= side + gap -> return null
++            at < side + gap + side / 2f -> 2
++            else -> 3
+         }
++        val page = pages.getOrNull(slot) ?: return null
++        return if (page == 2 && !tools) null else page
+     }
+ }
+ 
+ @Composable
+-private fun BottomBar(onNew: () -> Unit, page: Int, onPage: (Int) -> Unit, modifier: Modifier, navInset: Dp, wide: Boolean, vibrate: Boolean) {
++private fun BottomBar(onNew: () -> Unit, page: Int, onPage: (Int) -> Unit, modifier: Modifier, navInset: Dp, wide: Boolean, vibrate: Boolean, pages: List<Int> = listOf(0, 3, 1, 2)) {
+     val haptics = LocalHapticFeedback.current
+     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+     val gap = with(LocalDensity.current) { 56.dp.toPx() }
+@@ -1048,7 +1050,7 @@ private fun BottomBar(onNew: () -> Unit, page: Int, onPage: (Int) -> Unit, modif
+         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(BarHeight + navInset).shadow(8.dp).background(Am.Card))
+         Row(
+             Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = 600.dp) else Modifier).fillMaxWidth().height(BarHeight + navInset)
+-                .pointerInput(rtl, gap, tools) {
++                .pointerInput(rtl, gap, tools, pages) {
+                     awaitEachGesture {
+                         val initial = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                         val down = awaitFirstDown(requireUnconsumed = false, pass = initial)
+@@ -1062,7 +1064,7 @@ private fun BottomBar(onNew: () -> Unit, page: Int, onPage: (Int) -> Unit, modif
+                         if (early != null) return@awaitEachGesture
+                         var at = current
+                         fun slide(x: Float): Boolean {
+-                            val next = BarSlide.tab(x, size.width.toFloat(), gap, tools, rtl) ?: return false
++                            val next = BarSlide.tab(x, size.width.toFloat(), gap, tools, rtl, pages) ?: return false
+                             if (next == at) return false
+                             at = next
+                             go(next)
+@@ -1082,18 +1084,17 @@ private fun BottomBar(onNew: () -> Unit, page: Int, onPage: (Int) -> Unit, modif
+                     }
+                 }.padding(top = 12.dp),
+         ) {
+-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+-                BarItem(stringResource(R.string.home_tab_projects), if (page == 0) HomeIcons.ProjectsTab else HomeIcons.ProjectsTabOff, held && page == 0) { onPage(0) }
+-            }
+-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+-                BarItem(stringResource(R.string.home_tab_community), if (page == 3) HomeIcons.CommunityTabOn else HomeIcons.CommunityTab, held && page == 3) { onPage(3) }
+-            }
+-            Spacer(Modifier.width(56.dp))
+-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+-                BarItem(stringResource(R.string.home_tab_templates), if (page == 1) HomeIcons.TemplatesTabOn else HomeIcons.TemplatesTab, held && page == 1) { onPage(1) }
+-            }
+-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+-                if (tools) BarItem(stringResource(R.string.home_tab_tools), if (page == 2) HomeIcons.ToolsTabOn else HomeIcons.ToolsTab, held && page == 2) { onPage(2) }
++            // Patch 0040: slots follow the user's home section order.
++            for (slot in 0..3) {
++                if (slot == 2) Spacer(Modifier.width(56.dp))
++                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
++                    when (pages.getOrNull(slot)) {
++                        0 -> BarItem(stringResource(R.string.home_tab_projects), if (page == 0) HomeIcons.ProjectsTab else HomeIcons.ProjectsTabOff, held && page == 0) { onPage(0) }
++                        3 -> BarItem(stringResource(R.string.home_tab_community), if (page == 3) HomeIcons.CommunityTabOn else HomeIcons.CommunityTab, held && page == 3) { onPage(3) }
++                        1 -> BarItem(stringResource(R.string.home_tab_templates), if (page == 1) HomeIcons.TemplatesTabOn else HomeIcons.TemplatesTab, held && page == 1) { onPage(1) }
++                        2 -> if (tools) BarItem(stringResource(R.string.home_tab_tools), if (page == 2) HomeIcons.ToolsTabOn else HomeIcons.ToolsTab, held && page == 2) { onPage(2) }
++                    }
++                }
+             }
+         }
+         val press = remember { MutableInteractionSource() }
+diff --git a/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt b/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt
+new file mode 100644
+index 0000000..2f24a9f
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt
+@@ -0,0 +1,163 @@
++// Slice D (patch 0040): home section layout screen. Edits the
++// HomeConfig section order/visibility (features/groupc/HomeLayout.kt),
++// persists it through AppSettings, and HomeScreen's bottom bar
++// consumes the visible order for the four sections that map to host
++// pages (recent_projects/templates/tools/community). Sections with
++// no host page (greeting, quick_actions, assets, downloads, tips)
++// keep their order/visibility in the config and are labelled as
++// such here instead of pretending to render. AbsentMotion is
++// Apache-2.0; this file is an addition by the aurea-plugins editor.
++package app.absentmotion.ui.home
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.features.groupc.HomeConfig
++import app.absentmotion.library.AppSettings
++import app.absentmotion.ui.theme.Am
++import org.json.JSONObject
++
++/** Section id -> host home page, for sections that have one. */
++val HOME_SECTION_PAGES = mapOf(
++    "recent_projects" to 0,
++    "templates" to 1,
++    "tools" to 2,
++    "community" to 3,
++)
++
++/** Visible host pages in the user's section order. Projects (page 0)
++ * is always present so the home can never lose its entry point. */
++fun homePagesInOrder(config: HomeConfig): List<Int> {
++    val pages = config.visibleSections()
++        .mapNotNull { HOME_SECTION_PAGES[it] }
++        .distinct()
++        .toMutableList()
++    if (0 !in pages) pages.add(0, 0)
++    return pages
++}
++
++fun loadHomeConfig(settings: AppSettings): HomeConfig {
++    val json = settings.homeConfigJson
++    if (json.isNullOrBlank()) {
++        // Untouched layout keeps the legacy bar order
++        // (projects, community, templates, tools).
++        return HomeConfig().apply {
++            sectionOrder = mutableListOf(
++                "greeting", "quick_actions", "recent_projects", "community",
++                "templates", "tools", "assets", "downloads", "tips")
++        }
++    }
++    return runCatching { HomeConfig.fromJson(JSONObject(json)).first }
++        .getOrDefault(HomeConfig())
++}
++
++@Composable
++internal fun HomeSectionsSettingsRow(settings: AppSettings) {
++    var open by remember { mutableStateOf(false) }
++    Row(
++        Modifier.fillMaxWidth().clickable { open = true }
++            .padding(horizontal = 16.dp, vertical = 12.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Text(
++            stringResource(R.string.home_sections_open),
++            color = Am.OnDark, fontSize = 14.sp,
++            modifier = Modifier.weight(1f),
++        )
++        Text("›", color = Am.OnDarkDim, fontSize = 16.sp)
++    }
++    if (open) {
++        var config by remember { mutableStateOf(loadHomeConfig(settings)) }
++        fun save(next: HomeConfig) {
++            config = next
++            settings.homeConfigJson = next.toJson().toString()
++        }
++        fun edited(block: HomeConfig.() -> Unit) {
++            val next = loadHomeConfig(settings)
++            next.block()
++            save(next)
++        }
++        Dialog(onDismissRequest = { open = false }) {
++            Column(
++                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
++                    .background(Am.Panel).padding(16.dp),
++            ) {
++                Text(
++                    stringResource(R.string.home_sections_title),
++                    color = Am.OnDark, fontSize = 16.sp,
++                )
++                Spacer(Modifier.height(6.dp))
++                Text(
++                    stringResource(R.string.home_sections_note),
++                    color = Am.OnDarkDim, fontSize = 11.sp,
++                )
++                Spacer(Modifier.height(10.dp))
++                config.sectionOrder.forEachIndexed { index, section ->
++                    val visible = section !in config.hiddenSections
++                    val hasPage = section in HOME_SECTION_PAGES
++                    Row(
++                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                        horizontalArrangement = Arrangement.spacedBy(6.dp),
++                    ) {
++                        Text(
++                            section.replace('_', ' ') +
++                                if (hasPage) "" else " ·",
++                            color = if (visible) Am.OnDark else Am.OnDarkDim,
++                            fontSize = 13.sp,
++                            modifier = Modifier.weight(1f),
++                        )
++                        SectionChip("↑", index > 0) {
++                            edited { moveSection(section, index - 1) }
++                        }
++                        SectionChip("↓", index < config.sectionOrder.lastIndex) {
++                            edited { moveSection(section, index + 1) }
++                        }
++                        SectionChip(if (visible) "Hide" else "Show", true) {
++                            edited { setSectionVisible(section, !visible) }
++                        }
++                    }
++                }
++                Spacer(Modifier.height(10.dp))
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
++                    SectionChip(stringResource(R.string.sequencer_close), true) { open = false }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun SectionChip(label: String, enabled: Boolean, onClick: () -> Unit) {
++    Box(
++        Modifier.clip(RoundedCornerShape(14.dp))
++            .background(if (enabled) Am.Button else Am.Well)
++            .clickable(enabled = enabled, onClick = onClick)
++            .padding(horizontal = 10.dp, vertical = 5.dp),
++        Alignment.Center,
++    ) {
++        Text(label, color = if (enabled) Am.OnDark else Am.OnDarkDim, fontSize = 12.sp)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+index fd8e8d4..7b7471f 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+@@ -376,7 +376,7 @@ private fun Page(
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationAppearanceRows(settings) } } }
+                     Appear(2) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationBehaviorRows(settings) } } }
+                     // Residual slice D (patch 0037): CEP panel hosting.
+-                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow(); CollabSettingsRow() } } }
++                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow(); CollabSettingsRow(); HomeSectionsSettingsRow(settings) } } }
+                 }
+                 SettingsSection.Editor -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { EditorBehaviorRows(settings) } } }
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index ed67773..031e133 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3716,6 +3716,11 @@
+     <string name="style_options">Paste Style Options</string>
+     <string name="style_locked">Target layers are locked</string>
+     <string name="cep_panel_open">Open CEP panel (.zxp)</string>
++    <string name="home_sections_open">Home sections</string>
++    <string name="home_sections_title">Home sections</string>
++    <string name="home_sections_note">Order and visibility for home sections. Sections marked · have no home page yet; their layout is saved for when they do. Projects always stays reachable.</string>
++    <string name="piano_roll_title">Piano roll</string>
++    <string name="piano_roll_hint">Tap a cell to add or remove a note. Select a note, then adjust length and velocity.</string>
+     <string name="cep_panel_bad_package">Not a CEP package</string>
+     <string name="cep_panel_report">evalScript: %1$s</string>
+     <string name="collab_open">Collaboration (merge / realtime)</string>

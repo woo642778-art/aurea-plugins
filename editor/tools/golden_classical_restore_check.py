@@ -75,8 +75,10 @@ def main():
                     nodes[0].get("mode") != mode or \
                     d["audio"]["latencyFrames"] != cr.LATENCY:
                 amount_ok = False
-    check("converted status ml-required == 1 (rx-connect only)",
-          statuses.get("ml-required") == 1)
+    # Patch 0041: RX Connect resolved as classical chain, so no
+    # ml-required placeholders remain.
+    check("converted status ml-required == 0 (rx-connect classical)",
+          statuses.get("ml-required", 0) == 0)
     check("29 restore nodes inserted", restore_nodes == 29)
     check("restore mode/amount-param/latency wired in graphs", amount_ok)
 

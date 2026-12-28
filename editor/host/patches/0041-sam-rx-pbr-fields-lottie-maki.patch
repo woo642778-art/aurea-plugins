@@ -1,0 +1,1491 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/Residual0041Test.kt b/android/src/test/kotlin/app/absentmotion/audio/Residual0041Test.kt
+new file mode 100644
+index 0000000..8e49c72
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/Residual0041Test.kt
+@@ -0,0 +1,76 @@
++// Slice D (patch 0041): RX chain table, Maki rig import, Lottie path
++// knots. JUnit execution is not-run in the authoring environment.
++package app.absentmotion.audio
++
++import app.absentmotion.features.groupc.ImportedComposition
++import app.absentmotion.features.groupc.ImportedLayer
++import app.absentmotion.features.groupc.ImportedPath
++import app.absentmotion.features.groupc.ImportedProperty
++import app.absentmotion.features.groupc.ImportedShape
++import app.absentmotion.features.groupc.compositionToScene
++import app.absentmotion.features.groupc.makiHomeSections
++import app.absentmotion.features.groupc.makiRigFromComposition
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class Residual0041Test {
++    @Test fun rxChainModesExist() {
++        for ((mode, _) in ClassicalRestore.RX_CONNECT_CHAIN) {
++            assertTrue(mode in ClassicalRestore.MODES)
++        }
++        assertEquals("enhanceAmount", ClassicalRestore.RX_CONNECT_GATE)
++    }
++
++    @Test fun makiRigFromParentedLayers() {
++        val comp = ImportedComposition(name = "Hero")
++        val body = ImportedLayer(id = "1", name = "body", kind = "image")
++        body.position = ImportedProperty(doubleArrayOf(100.0, 200.0))
++        body.anchor = ImportedProperty(doubleArrayOf(10.0, 20.0))
++        val arm = ImportedLayer(id = "2", name = "arm", kind = "image")
++        arm.parentId = "1"
++        comp.layers = listOf(body, arm)
++        val rig = makiRigFromComposition(comp)
++        assertNotNull(rig)
++        assertEquals(2, rig!!.partCount)
++        assertTrue(rig.partsJson.contains("\"parent\":\"body\""))
++        val flat = ImportedComposition(name = "Flat")
++        flat.layers = listOf(ImportedLayer(id = "1", name = "a"))
++        assertNull(makiRigFromComposition(flat))
++    }
++
++    @Test fun makiHomeSanitise() {
++        val (visible, full) = makiHomeSections(
++            listOf("effects", "bogus", "characters"), listOf("templates"))
++        assertEquals(
++            listOf("effects", "characters", "templates", "continue", "community"),
++            full)
++        assertTrue("templates" !in visible)
++    }
++
++    @Test fun lottiePathBecomesKnots() {
++        val comp = ImportedComposition(name = "Shape")
++        val layer = ImportedLayer(id = "1", name = "blob", kind = "shape")
++        layer.inTime = 0.0; layer.outTime = 1.0
++        val path = ImportedPath(
++            vertices = listOf(
++                doubleArrayOf(0.0, 0.0), doubleArrayOf(100.0, 0.0),
++                doubleArrayOf(100.0, 100.0)),
++            inTangents = listOf(
++                doubleArrayOf(0.0, 0.0), doubleArrayOf(-20.0, 0.0),
++                doubleArrayOf(0.0, 0.0)),
++            outTangents = listOf(
++                doubleArrayOf(20.0, 0.0), doubleArrayOf(0.0, 0.0),
++                doubleArrayOf(0.0, 0.0)),
++            closed = true,
++        )
++        layer.shapes.add(ImportedShape("path", data = mapOf("path" to path)))
++        comp.layers = listOf(layer)
++        val (node, warnings) = compositionToScene(comp)
++        val xml = node.toXml()
++        assertTrue(xml.contains("knot"))
++        assertTrue(warnings.none { it.contains("bounding rectangle") })
++    }
++}
+diff --git a/shared/assets/effects/particles.json b/shared/assets/effects/particles.json
+index e24647f..f165270 100644
+--- a/shared/assets/effects/particles.json
++++ b/shared/assets/effects/particles.json
+@@ -724,6 +724,348 @@
+      6
+     ]
+    }
++  },
++  {
++   "id": "field2Kind",
++   "label": "Force Field 2",
++   "type": "choice",
++   "default": 0,
++   "options": [
++    "None",
++    "Attractor",
++    "Repeller",
++    "Vortex",
++    "Turbulence",
++    "Drag Zone",
++    "Floor",
++    "Walls"
++   ]
++  },
++  {
++   "id": "field2Center",
++   "label": "Field 2 Center",
++   "type": "point",
++   "default": [
++    0,
++    0
++   ],
++   "when": {
++    "field2Kind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field2Strength",
++   "label": "Field 2 Strength",
++   "type": "float",
++   "default": 300,
++   "min": -5000,
++   "max": 5000,
++   "step": 1,
++   "when": {
++    "field2Kind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field2Radius",
++   "label": "Field 2 Radius",
++   "type": "float",
++   "default": 300,
++   "min": 0,
++   "max": 4000,
++   "step": 1,
++   "when": {
++    "field2Kind": [
++     1,
++     2,
++     3,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field2Falloff",
++   "label": "Field 2 Falloff",
++   "type": "float",
++   "default": 1,
++   "min": 0,
++   "max": 4,
++   "step": 0.01,
++   "when": {
++    "field2Kind": [
++     1,
++     2,
++     3
++    ]
++   }
++  },
++  {
++   "id": "field2Restitution",
++   "label": "Field 2 Bounce",
++   "type": "float",
++   "default": 0.45,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "field2Kind": [
++     6,
++     7
++    ]
++   }
++  },
++  {
++   "id": "field2Friction",
++   "label": "Field 2 Friction",
++   "type": "float",
++   "default": 0.25,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "field2Kind": [
++     6
++    ]
++   }
++  },
++  {
++   "id": "field3Kind",
++   "label": "Force Field 3",
++   "type": "choice",
++   "default": 0,
++   "options": [
++    "None",
++    "Attractor",
++    "Repeller",
++    "Vortex",
++    "Turbulence",
++    "Drag Zone",
++    "Floor",
++    "Walls"
++   ]
++  },
++  {
++   "id": "field3Center",
++   "label": "Field 3 Center",
++   "type": "point",
++   "default": [
++    0,
++    0
++   ],
++   "when": {
++    "field3Kind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field3Strength",
++   "label": "Field 3 Strength",
++   "type": "float",
++   "default": 300,
++   "min": -5000,
++   "max": 5000,
++   "step": 1,
++   "when": {
++    "field3Kind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field3Radius",
++   "label": "Field 3 Radius",
++   "type": "float",
++   "default": 300,
++   "min": 0,
++   "max": 4000,
++   "step": 1,
++   "when": {
++    "field3Kind": [
++     1,
++     2,
++     3,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field3Falloff",
++   "label": "Field 3 Falloff",
++   "type": "float",
++   "default": 1,
++   "min": 0,
++   "max": 4,
++   "step": 0.01,
++   "when": {
++    "field3Kind": [
++     1,
++     2,
++     3
++    ]
++   }
++  },
++  {
++   "id": "field3Restitution",
++   "label": "Field 3 Bounce",
++   "type": "float",
++   "default": 0.45,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "field3Kind": [
++     6,
++     7
++    ]
++   }
++  },
++  {
++   "id": "field3Friction",
++   "label": "Field 3 Friction",
++   "type": "float",
++   "default": 0.25,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "field3Kind": [
++     6
++    ]
++   }
++  },
++  {
++   "id": "field4Kind",
++   "label": "Force Field 4",
++   "type": "choice",
++   "default": 0,
++   "options": [
++    "None",
++    "Attractor",
++    "Repeller",
++    "Vortex",
++    "Turbulence",
++    "Drag Zone",
++    "Floor",
++    "Walls"
++   ]
++  },
++  {
++   "id": "field4Center",
++   "label": "Field 4 Center",
++   "type": "point",
++   "default": [
++    0,
++    0
++   ],
++   "when": {
++    "field4Kind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field4Strength",
++   "label": "Field 4 Strength",
++   "type": "float",
++   "default": 300,
++   "min": -5000,
++   "max": 5000,
++   "step": 1,
++   "when": {
++    "field4Kind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field4Radius",
++   "label": "Field 4 Radius",
++   "type": "float",
++   "default": 300,
++   "min": 0,
++   "max": 4000,
++   "step": 1,
++   "when": {
++    "field4Kind": [
++     1,
++     2,
++     3,
++     5
++    ]
++   }
++  },
++  {
++   "id": "field4Falloff",
++   "label": "Field 4 Falloff",
++   "type": "float",
++   "default": 1,
++   "min": 0,
++   "max": 4,
++   "step": 0.01,
++   "when": {
++    "field4Kind": [
++     1,
++     2,
++     3
++    ]
++   }
++  },
++  {
++   "id": "field4Restitution",
++   "label": "Field 4 Bounce",
++   "type": "float",
++   "default": 0.45,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "field4Kind": [
++     6,
++     7
++    ]
++   }
++  },
++  {
++   "id": "field4Friction",
++   "label": "Field 4 Friction",
++   "type": "float",
++   "default": 0.25,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "field4Kind": [
++     6
++    ]
++   }
+   }
+  ],
+  "presets": [
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index f3d474f..ac60292 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -3538,6 +3538,21 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                             keyValues[name] = v;
+                             key += "|" + name + "=" + std::to_string(v);
+                         }
++                        if (pass.task == "prompt-segmentation") {
++                            // Patch 0041: MobileSAM prompt point. The
++                            // converted roto-brush declares rbSeedPoint
++                            // (point, normalised, default centre) but
++                            // an empty keyParams list, so the host
++                            // forwards both components explicitly and
++                            // keys the cache on them. The backend
++                            // treats the untouched centre default as
++                            // "no prompt" unless stroke pixels arrive.
++                            const float px = Value(e, defaults, "rbSeedPoint", 0, t, 0.5f);
++                            const float py = Value(e, defaults, "rbSeedPoint", 1, t, 0.5f);
++                            keyValues["rbSeedPoint.x"] = px;
++                            keyValues["rbSeedPoint.y"] = py;
++                            key += "|seed=" + std::to_string(px) + "," + std::to_string(py);
++                        }
+                         sk_sp<SkImage> result;
+                         bool enqueue = false;
+                         uint64_t generation = 0;
+@@ -3597,6 +3612,21 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                                         readback(sourceName, plan.width, plan.height, &second) &&
+                                         second.size() ==
+                                             (size_t)plan.width * (size_t)plan.height * 4;
++                                    if (!haveSecond && sourceName == "brushStrokes") {
++                                        // Patch 0041: the declared points
++                                        // source is the picked stroke
++                                        // layer external, when picked.
++                                        const Property* stroke = e.prop("rbStrokeLayer");
++                                        if (stroke && !stroke->text.empty()) {
++                                            const auto bound = externals.find("rbStrokeLayer");
++                                            if (bound != externals.end() && bound->second) {
++                                                second.clear();
++                                                haveSecond = RasterizeMlInput(
++                                                    bound->second, nullptr, fMlGrab, graphBounds,
++                                                    plan.width, plan.height, &second);
++                                            }
++                                        }
++                                    }
+                                     if (!haveSecond) {
+                                         const auto bound = externals.find(sourceName);
+                                         if (bound != externals.end() && bound->second) {
+diff --git a/shared/cpp/ml_ncnn_backend.cpp b/shared/cpp/ml_ncnn_backend.cpp
+index aedaebd..a36e8d5 100644
+--- a/shared/cpp/ml_ncnn_backend.cpp
++++ b/shared/cpp/ml_ncnn_backend.cpp
+@@ -365,6 +365,131 @@ bool RunForward(NetHolder& holder, const MlRequest& request,
+     return MakeResult(out, outMat.w, outMat.h, result);
+ }
+ 
++
++// Patch 0041: MobileSAM prompt segmentation, mirroring
++// MlEffectBackend.promptSegmentation. Prompts: rbSeedPoint params
++// (untouched centre default = no prompt) plus green/red stroke
++// centroids from rgba2. No prompt -> false (classical fallback);
++// a centre prompt is never invented. Encoder is the registry net;
++// the decoder net lives beside it in the same model folder.
++bool RunPromptSegmentation(BackendState& state, NetHolder& encoder,
++                           const mlncnn::ModelFiles& model,
++                           const MlRequest& request, MlResult* result) {
++    const int w = request.inputWidth, h = request.inputHeight;
++    std::vector<std::pair<float, float>> prompts, negatives;
++    const auto seedX = request.params.find("rbSeedPoint.x");
++    const auto seedY = request.params.find("rbSeedPoint.y");
++    if (seedX != request.params.end() && seedY != request.params.end() &&
++        !(seedX->second == 0.5f && seedY->second == 0.5f)) {
++        prompts.emplace_back(std::clamp(seedX->second, 0.f, 1.f),
++                             std::clamp(seedY->second, 0.f, 1.f));
++    }
++    if (request.rgba2.size() >= static_cast<size_t>(w) * h * 4) {
++        double posX = 0, posY = 0, negX = 0, negY = 0;
++        long posN = 0, negN = 0;
++        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
++            const uint8_t* px = request.rgba2.data() +
++                                (static_cast<size_t>(y) * w + x) * 4;
++            if (px[3] < 32) continue;
++            if (px[1] > px[0] + 40 && px[1] > 80) { posX += x; posY += y; posN++; }
++            else if (px[0] > px[1] + 40 && px[0] > 80) { negX += x; negY += y; negN++; }
++        }
++        if (posN) prompts.emplace_back((float)((posX / posN + 0.5) / w),
++                                      (float)((posY / posN + 0.5) / h));
++        if (negN) negatives.emplace_back((float)((negX / negN + 0.5) / w),
++                                        (float)((negY / negN + 0.5) / h));
++    }
++    if (prompts.empty()) return false;
++    const std::string decParam = mlncnn::ModelPath(state.root, model, "mobilesam_decoder.param");
++    const std::string decBin = mlncnn::ModelPath(state.root, model, "mobilesam_decoder.bin");
++    if (!FileSizeIs(decParam, 17204) || !FileSizeIs(decBin, 9951920)) return false;
++    ncnn::Net decoder;
++    decoder.opt.num_threads = std::clamp(ncnn::get_big_cpu_count(), 1, 8);
++    decoder.opt.use_vulkan_compute = false;
++    if (decoder.load_param(decParam.c_str()) != 0 ||
++        decoder.load_model(decBin.c_str()) != 0 ||
++        decoder.input_names().size() < 2 || decoder.output_names().size() < 2) {
++        return false;
++    }
++    // 1024 letterbox with ImageNet normalisation (SplitLayers.input).
++    constexpr int kSide = 1024, kLow = 256;
++    const float scale = (float)kSide / std::max(w, h);
++    const int rw = std::max(1, (int)std::lround(w * scale));
++    const int rh = std::max(1, (int)std::lround(h * scale));
++    ncnn::Mat in(kSide, kSide, 3);
++    if (in.empty()) return false;
++    in.fill(0.f);
++    const float mean[3] = {123.675f, 116.28f, 103.53f};
++    const float stdv[3] = {58.395f, 57.12f, 57.375f};
++    for (int c = 0; c < 3; c++) {
++        float* plane = in.channel(c);
++        for (int y = 0; y < rh; y++) {
++            const int sy = std::clamp((int)((y + 0.5f) / scale), 0, h - 1);
++            for (int x = 0; x < rw; x++) {
++                const int sx = std::clamp((int)((x + 0.5f) / scale), 0, w - 1);
++                plane[y * kSide + x] =
++                    (request.rgba[(static_cast<size_t>(sy) * w + sx) * 4 + c] - mean[c]) / stdv[c];
++            }
++        }
++    }
++    ncnn::Mat embedding;
++    {
++        ncnn::Extractor ex = encoder.net.create_extractor();
++        if (ex.input(encoder.net.input_names()[0], in) != 0 ||
++            ex.extract(encoder.net.output_names()[0], embedding) != 0 ||
++            embedding.empty()) return false;
++    }
++    auto decode = [&](const std::pair<float, float>& point,
++                      std::vector<float>* logits) {
++        ncnn::Mat prompt(2);
++        prompt[0] = point.first * rw;
++        prompt[1] = point.second * rh;
++        ncnn::Extractor ex = decoder.create_extractor();
++        if (ex.input(decoder.input_names()[0], embedding) != 0 ||
++            ex.input(decoder.input_names()[1], prompt) != 0) return false;
++        ncnn::Mat a, b;
++        if (ex.extract(decoder.output_names()[0], a) != 0 ||
++            ex.extract(decoder.output_names()[1], b) != 0) return false;
++        const ncnn::Mat& masks = a.w == kLow ? a : b;
++        const ncnn::Mat& scores = a.w == kLow ? b : a;
++        if (masks.w != kLow || masks.h != kLow || masks.c < 1) return false;
++        int best = 0;
++        for (int c = 1; c < masks.c; c++)
++            if (c < scores.total() && scores[c] > scores[best]) best = c;
++        logits->assign(masks.channel(best).data,
++                       masks.channel(best).data + kLow * kLow);
++        return true;
++    };
++    std::vector<std::vector<float>> positive, negative;
++    for (const auto& p : prompts) {
++        std::vector<float> logits;
++        if (decode(p, &logits)) positive.push_back(std::move(logits));
++    }
++    if (positive.empty()) return false;
++    for (const auto& p : negatives) {
++        std::vector<float> logits;
++        if (decode(p, &logits)) negative.push_back(std::move(logits));
++    }
++    const int validW = std::clamp((int)std::lround(rw * (float)kLow / kSide), 1, kLow);
++    const int validH = std::clamp((int)std::lround(rh * (float)kLow / kSide), 1, kLow);
++    std::vector<uint8_t> out(static_cast<size_t>(w) * h * 4, 0xFF);
++    for (int y = 0; y < h; y++) {
++        const int ly = std::clamp((int)((y + 0.5f) / h * validH), 0, validH - 1);
++        for (int x = 0; x < w; x++) {
++            const int lx = std::clamp((int)((x + 0.5f) / w * validW), 0, validW - 1);
++            const size_t at = static_cast<size_t>(ly) * kLow + lx;
++            float logit = positive[0][at];
++            for (const auto& p : positive) logit = std::max(logit, p[at]);
++            for (const auto& n : negative)
++                if (n[at] > 0) logit = std::min(logit, -n[at]);
++            const double alpha = 1.0 / (1.0 + std::exp(-(double)logit));
++            out[(static_cast<size_t>(y) * w + x) * 4 + 3] =
++                ToByte((float)std::clamp(alpha, 0.0, 1.0));
++        }
++    }
++    return MakeResult(out, w, h, result);
++}
++
+ bool RunRequest(const std::shared_ptr<BackendState>& state,
+                 const MlRequest& request, MlResult* result) {
+     if (!result) return false;
+@@ -375,10 +500,12 @@ bool RunRequest(const std::shared_ptr<BackendState>& state,
+         request.rgba.size() < static_cast<size_t>(w) * h * 4) {
+         return false;
+     }
+-    if (request.pass.task == "prompt-segmentation") return false;
+     std::lock_guard<std::mutex> lock(state->lock);
+     std::shared_ptr<NetHolder> holder = OpenNet(*state, *model);
+     if (!holder) return false;  // not downloaded: classical fallback
++    if (request.pass.task == "prompt-segmentation") {
++        return RunPromptSegmentation(*state, *holder, *model, request, result);
++    }
+     if (request.pass.task == "upscale") return RunUpscale(*holder, request, result);
+     if (request.pass.task == "frame-interpolation") {
+         return RunInterpolate(*holder, request, result);
+diff --git a/shared/cpp/ml_ncnn_backend.h b/shared/cpp/ml_ncnn_backend.h
+index 040c5bb..5810a62 100644
+--- a/shared/cpp/ml_ncnn_backend.h
++++ b/shared/cpp/ml_ncnn_backend.h
+@@ -14,7 +14,7 @@
+ //   upscale             Real-ESRGAN x4, tiled 256/overlap 10
+ //   frame-interpolation RIFE, rgba2 = previous frame, t = speedRatio
+ //   inpainting          LaMa, rgba2 = hole mask (alpha, else max rgb)
+-//   prompt-segmentation false (no prompt points in MlRequest yet)
++//   prompt-segmentation via rbSeedPoint params + stroke rgba2 (patch 0041)
+ //   anything else       generic single-net forward, [0,1] planar
+ //
+ // A model whose files are not downloaded (exact byte-size check,
+diff --git a/shared/cpp/model.cpp b/shared/cpp/model.cpp
+index 40b9d0c..3d9f980 100644
+--- a/shared/cpp/model.cpp
++++ b/shared/cpp/model.cpp
+@@ -913,7 +913,20 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+         if (fresh && slot >= 0) at->second = pictures(l.mediaUri + "#" + std::to_string(slot), 0);
+         return at->second.get();
+     };
+-    auto shade = [&](const SkV3& norm, const SkV3& pos, uint32_t baseColor, uint32_t tint, bool back) -> SkColor {
++    auto materialOf = [&](int part) {
++        Layer::MaterialPbr out;
++        out.roughness = roughness; out.metallic = metallic;
++        for (const auto& [index, pbr] : l.materials) if (index == part) {
++            if (pbr.roughness >= 0) out.roughness = pbr.roughness;
++            if (pbr.metallic >= 0) out.metallic = pbr.metallic;
++            out.emissive = pbr.emissive;
++        }
++        return out;
++    };
++    auto shade = [&](const SkV3& norm, const SkV3& pos, uint32_t baseColor, uint32_t tint, bool back, int part = -1) -> SkColor {
++        const Layer::MaterialPbr mat = materialOf(part);
++        const float roughness = mat.roughness;
++        const float metallic = mat.metallic;
+         const SkV4 n = turn.map(norm.x, norm.y, norm.z, 0);
+         const float length = SkV3{n.x, n.y, n.z}.length();
+         const float side = back ? -1.0f : 1.0f;
+@@ -945,7 +958,7 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+             specular = {specular.x + sceneSpecular.x, specular.y + sceneSpecular.y, specular.z + sceneSpecular.z};
+         }
+         auto lit = [&](int shift, float diffuse, float spec) {
+-            const float value = ((c >> shift) & 0xff) * std::clamp(diffuse, 0.0f, 4.0f) + 255.0f * std::clamp(spec, 0.0f, 4.0f);
++            const float value = ((c >> shift) & 0xff) * (std::clamp(diffuse, 0.0f, 4.0f) + mat.emissive) + 255.0f * std::clamp(spec, 0.0f, 4.0f);
+             return (U8CPU)std::min(255.0f, value + 0.5f);
+         };
+         return SkColorSetARGB(c >> 24, lit(16, illumination.x, specular.x), lit(8, illumination.y, specular.y),
+@@ -976,7 +989,7 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+                     const ClipVertex& cv = ct.v[i];
+                     positions[out] = {cv.clip.x / cv.clip.w, cv.clip.y / cv.clip.w};
+                     if (uvs) uvs[out] = {cv.uv.x * image->width(), cv.uv.y * image->height()};
+-                    colors[out] = shade(cv.normal, cv.world, cv.color, tint, f->back);
++                    colors[out] = shade(cv.normal, cv.world, cv.color, tint, f->back, part);
+                 }
+             } else {
+                 for (int i = 0; i < 3; i++, out++) {
+@@ -984,7 +997,7 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+                     positions[out] = screen(v);
+                     if (uvs) uvs[out] = {m.uvs[v * 2] * image->width(), m.uvs[v * 2 + 1] * image->height()};
+                     colors[out] = shade({normalAt[v * 3], normalAt[v * 3 + 1], normalAt[v * 3 + 2]},
+-                                        {vertexAt[v * 3], vertexAt[v * 3 + 1], vertexAt[v * 3 + 2]}, m.colors[v], tint, f->back);
++                                        {vertexAt[v * 3], vertexAt[v * 3 + 1], vertexAt[v * 3 + 2]}, m.colors[v], tint, f->back, part);
+                 }
+             }
+         }
+@@ -1067,6 +1080,12 @@ scenepass::Buffers RenderModelScenePass(const Scene& scene, double timeMs, int w
+             if (idx[0] < 0 || idx[1] < 0 || idx[2] < 0 || idx[0] >= count || idx[1] >= count || idx[2] >= count) continue;
+             if (!(clip[idx[0]].w >= kNear && clip[idx[1]].w >= kNear && clip[idx[2]].w >= kNear)) continue;
+             const int part = m.parts.empty() ? -1 : m.parts[k / 3];
++            float partRoughness = roughness, partMetallic = metallic, partEmissive = 0;
++            for (const auto& [index, pbr] : l.materials) if (index == part) {
++                if (pbr.roughness >= 0) partRoughness = pbr.roughness;
++                if (pbr.metallic >= 0) partMetallic = pbr.metallic;
++                partEmissive = pbr.emissive;
++            }
+             const auto tintAt = part >= 0 ? tints.find(part) : tints.end();
+             const uint32_t tint = tintAt != tints.end() ? tintAt->second : 0xffffffff;
+             scenepass::PassVertex tri[3];
+@@ -1083,14 +1102,14 @@ scenepass::Buffers RenderModelScenePass(const Scene& scene, double timeMs, int w
+                 const float len = SkV3{n.x, n.y, n.z}.length();
+                 const SkV3 unit = len > 0 ? SkV3{n.x / len, n.y / len, n.z / len} : SkV3{0, 0, -1};
+                 tri[i].normal[0] = unit.x; tri[i].normal[1] = unit.y; tri[i].normal[2] = unit.z;
+-                tri[i].roughness = roughness;
++                tri[i].roughness = partRoughness;
+                 const uint32_t col = tint == 0xffffffff ? m.colors[v] : Tinted(m.colors[v], tint);
+                 const SkV3 albedo{((col >> 16) & 0xff) / 255.0f, ((col >> 8) & 0xff) / 255.0f, (col & 0xff) / 255.0f};
+                 const float alpha = (col >> 24) / 255.0f;
+                 const float facing = std::max(unit.dot(light), 0.0f);
+-                const float diffuse = std::clamp(ambient + intensity * facing * (float)pbr::DiffuseScale(metallic), 0.0f, 4.0f);
++                const float diffuse = std::clamp(ambient + intensity * facing * (float)pbr::DiffuseScale(partMetallic), 0.0f, 4.0f) + partEmissive;
+                 const std::array<double, 3> spec = pbr::Specular({unit.x, unit.y, unit.z},
+-                    {light.x, light.y, light.z}, {0, 0, -1}, roughness, metallic,
++                    {light.x, light.y, light.z}, {0, 0, -1}, partRoughness, partMetallic,
+                     {albedo.x, albedo.y, albedo.z});
+                 tri[i].color[0] = (albedo.x * diffuse + (float)spec[0] * intensity) * alpha;
+                 tri[i].color[1] = (albedo.y * diffuse + (float)spec[1] * intensity) * alpha;
+diff --git a/shared/cpp/scene.cpp b/shared/cpp/scene.cpp
+index af2b8be..058e8c1 100644
+--- a/shared/cpp/scene.cpp
++++ b/shared/cpp/scene.cpp
+@@ -669,6 +669,13 @@ bool ParseLayer(const XmlNode& node, int fps, Layer* out) {
+             const char* tint = c->attr("tint");
+             if (index && picture) looks += (looks.empty() ? "" : "\x1d") + std::string(index) + "\x1f" + picture;
+             if (index && tint && *tint == '#') l.tints.emplace_back(atoi(index), (uint32_t)strtoul(tint + 1, nullptr, 16));
++            if (index && (c->attr("roughness") || c->attr("metallic") || c->attr("emissive"))) {
++                Layer::MaterialPbr pbr;
++                if (const char* v = c->attr("roughness")) pbr.roughness = std::clamp((float)atof(v), 0.01f, 1.0f);
++                if (const char* v = c->attr("metallic")) pbr.metallic = std::clamp((float)atof(v), 0.0f, 1.0f);
++                if (const char* v = c->attr("emissive")) pbr.emissive = std::clamp((float)atof(v), 0.0f, 4.0f);
++                l.materials.emplace_back(atoi(index), pbr);
++            }
+         }
+         if (!looks.empty()) l.mediaUri += "\x1e" + looks;
+         // Modifier stack, byte-identical to the Kotlin model key
+diff --git a/shared/cpp/scene.h b/shared/cpp/scene.h
+index 067a710..8469045 100644
+--- a/shared/cpp/scene.h
++++ b/shared/cpp/scene.h
+@@ -258,6 +258,10 @@ struct Layer {
+     Camera camera;
+     std::string lightType;
+     std::vector<std::pair<int, uint32_t>> tints;
++    // Patch 0041 per-material PBR uniforms: part index -> values;
++    // -1 means "fall back to the layer-level roughness/metallic".
++    struct MaterialPbr { float roughness = -1, metallic = -1, emissive = 0; };
++    std::vector<std::pair<int, MaterialPbr>> materials;
+     Anim steps;
+     bool stepMiddle = false;
+     bool placed = false;
+diff --git a/shared/cpp/styles.cpp b/shared/cpp/styles.cpp
+index 073c86b..b25b121 100644
+--- a/shared/cpp/styles.cpp
++++ b/shared/cpp/styles.cpp
+@@ -1192,20 +1192,28 @@ void DrawParticles(SkCanvas* canvas, const std::vector<Layer>& siblings, const L
+     // the field for the whole re-simulation, which stays
+     // deterministic for a given frame.
+     {
+-        const int kind = std::clamp((int)std::lround(Setting(e, "fieldKind", t, 0)), 0, 7);
+-        if (kind > 0) {
++        // Patch 0041: up to four force fields. Slot 1 keeps the
++        // original field* names; slots 2-4 use field2*/field3*/
++        // field4* (appended params, default None, so existing
++        // projects keep the analytic trajectory).
++        const SkPoint boxCentre = path.getBounds().center() +
++                                  SkVector{Setting(e, "position", t, 0, 0), Setting(e, "position", t, 0, 1)};
++        for (int slot = 1; slot <= 4; slot++) {
++            const std::string pre = slot == 1 ? "field" : "field" + std::to_string(slot);
++            const int kind = std::clamp((int)std::lround(Setting(e, (pre + "Kind").c_str(), t, 0)), 0, 7);
++            if (kind <= 0) continue;
+             particles::ForceField force;
+             force.kind = kind - 1;
+-            const SkPoint boxCentre = path.getBounds().center() +
+-                                      SkVector{Setting(e, "position", t, 0, 0), Setting(e, "position", t, 0, 1)};
+-            force.centerX = boxCentre.fX + Setting(e, "fieldCenter", t, 0, 0);
+-            force.centerY = boxCentre.fY + Setting(e, "fieldCenter", t, 0, 1);
+-            force.strength = Setting(e, "fieldStrength", t, 300) * field.unit;
+-            force.radius = std::max(0.0f, Setting(e, "fieldRadius", t, 300)) * field.unit;
+-            force.falloff = Setting(e, "fieldFalloff", t, 1);
+-            force.restitution = std::clamp(Setting(e, "fieldRestitution", t, 0.45f), 0.0f, 1.0f);
+-            force.friction = std::clamp(Setting(e, "fieldFriction", t, 0.25f), 0.0f, 1.0f);
++            force.centerX = boxCentre.fX + Setting(e, (pre + "Center").c_str(), t, 0, 0);
++            force.centerY = boxCentre.fY + Setting(e, (pre + "Center").c_str(), t, 0, 1);
++            force.strength = Setting(e, (pre + "Strength").c_str(), t, 300) * field.unit;
++            force.radius = std::max(0.0f, Setting(e, (pre + "Radius").c_str(), t, 300)) * field.unit;
++            force.falloff = Setting(e, (pre + "Falloff").c_str(), t, 1);
++            force.restitution = std::clamp(Setting(e, (pre + "Restitution").c_str(), t, 0.45f), 0.0f, 1.0f);
++            force.friction = std::clamp(Setting(e, (pre + "Friction").c_str(), t, 0.25f), 0.0f, 1.0f);
+             field.fields.push_back(force);
++        }
++        if (!field.fields.empty()) {
+             if (gScene && gScene->width > 0 && gScene->height > 0) {
+                 field.bounds[0] = 0;
+                 field.bounds[1] = 0;
+diff --git a/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt b/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
+index d1c999f..891ba5b 100644
+--- a/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
++++ b/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
+@@ -191,15 +191,7 @@ object MlEffectBackend {
+                 val output = net(context, model).inpaint(rgbaToArgb(request.rgba, w, h), mask, w, h)
+                 argbToResult(output, w, h)
+             }
+-            "prompt-segmentation" -> {
+-                // MobileSAM is two nets (encoder + prompt decoder)
+-                // and needs prompt points the graph does not supply
+-                // yet (brushStrokes is not a bound external). A
+-                // centre-point prompt would be invented input, so
+-                // this stays on the classical fallback until prompt
+-                // points reach MlRequest.
+-                null
+-            }
++            "prompt-segmentation" -> promptSegmentation(context, model, request)
+             else -> {
+                 // Generic single-net forward for future registry
+                 // entries (denoise/depth/segmentation conversions).
+@@ -217,6 +209,106 @@ object MlEffectBackend {
+         }
+     }
+ 
++    /**
++     * MobileSAM prompt segmentation (patch 0041). Prompts come from
++     * the rbSeedPoint parameter (forwarded by the host; the untouched
++     * centre default is not a prompt) and from the stroke layer in
++     * rgba2 (green-dominant centroid = foreground, red-dominant =
++     * background, mirroring residual/editing.py sam_prompts). With no
++     * prompt at all this returns null: a centre prompt would be
++     * invented input. Encoder/decoder usage mirrors SplitLayers:
++     * 1024 letterbox, ImageNet normalisation, decoder point in
++     * resized 1024 space, best-IoU mask candidate wins. Negative
++     * points run the decoder too and their mask is subtracted.
++     */
++    private suspend fun promptSegmentation(
++        context: Context,
++        model: AiModel,
++        request: MlEffectRequest,
++    ): MlEffectResult? {
++        val w = request.inputWidth
++        val h = request.inputHeight
++        val prompts = ArrayList<Pair<Float, Float>>()
++        val negatives = ArrayList<Pair<Float, Float>>()
++        val seedX = request.params["rbSeedPoint.x"]
++        val seedY = request.params["rbSeedPoint.y"]
++        if (seedX != null && seedY != null &&
++            !(seedX == 0.5f && seedY == 0.5f)) {
++            prompts.add(seedX.coerceIn(0f, 1f) to seedY.coerceIn(0f, 1f))
++        }
++        request.rgba2?.let { strokes ->
++            if (strokes.size >= w * h * 4) {
++                var posX = 0.0; var posY = 0.0; var posN = 0
++                var negX = 0.0; var negY = 0.0; var negN = 0
++                for (y in 0 until h) for (x in 0 until w) {
++                    val i = (y * w + x) * 4
++                    val r = strokes[i].toInt() and 0xFF
++                    val g = strokes[i + 1].toInt() and 0xFF
++                    val a = strokes[i + 3].toInt() and 0xFF
++                    if (a < 32) continue
++                    if (g > r + 40 && g > 80) { posX += x; posY += y; posN++ }
++                    else if (r > g + 40 && r > 80) { negX += x; negY += y; negN++ }
++                }
++                if (posN > 0) prompts.add(
++                    ((posX / posN + 0.5) / w).toFloat() to
++                        ((posY / posN + 0.5) / h).toFloat())
++                if (negN > 0) negatives.add(
++                    ((negX / negN + 0.5) / w).toFloat() to
++                        ((negY / negN + 0.5) / h).toFloat())
++            }
++        }
++        if (prompts.isEmpty()) return null
++        val (tensor, valid) = SplitLayers.input(rgbaToArgb(request.rgba, w, h), w, h)
++        val (rw, rh) = valid
++        val embedding = AiNet.openStrict(context, model, ENCODER_PARAM, ENCODER_BIN).use { encoder ->
++            encoder.forward(listOf(Tensor(tensor, SplitLayers.SIDE, SplitLayers.SIDE, 3)), 1, 256 * 64 * 64).single()
++        }
++        suspend fun decode(point: Pair<Float, Float>): FloatArray? =
++            AiNet.openStrict(context, model, DECODER_PARAM, DECODER_BIN).use { decoder ->
++                val px = point.first * rw
++                val py = point.second * rh
++                val out = decoder.forward(
++                    listOf(embedding, Tensor(floatArrayOf(px, py), 2)),
++                    2, 3 * SplitLayers.LOW * SplitLayers.LOW + 8)
++                val (masks, scores) =
++                    if (out[0].w == SplitLayers.LOW) out[0] to out[1] else out[1] to out[0]
++                val plane = SplitLayers.LOW * SplitLayers.LOW
++                var best = -1
++                var bestScore = Float.NEGATIVE_INFINITY
++                for (c in 0 until masks.c) {
++                    val score = scores.data.getOrElse(c) { 0f }
++                    if (score > bestScore) { bestScore = score; best = c }
++                }
++                if (best < 0) null
++                else masks.data.copyOfRange(best * plane, (best + 1) * plane)
++            }
++        val positive = prompts.mapNotNull { decode(it) }
++        if (positive.isEmpty()) return null
++        val negative = negatives.mapNotNull { decode(it) }
++        // Composite logits at LOW resolution, then upsample to the
++        // planned size as an alpha mask (white RGB, alpha = matte).
++        val low = SplitLayers.LOW
++        val validW = ((rw.toFloat() / SplitLayers.SIDE) * low).toInt().coerceIn(1, low)
++        val validH = ((rh.toFloat() / SplitLayers.SIDE) * low).toInt().coerceIn(1, low)
++        val rgba = ByteArray(w * h * 4)
++        for (y in 0 until h) {
++            val ly = ((y + 0.5f) / h * validH).toInt().coerceIn(0, validH - 1)
++            for (x in 0 until w) {
++                val lx = ((x + 0.5f) / w * validW).toInt().coerceIn(0, validW - 1)
++                val at = ly * low + lx
++                var logit = positive.maxOf { it[at] }
++                for (neg in negative) if (neg[at] > 0f) logit = minOf(logit, -neg[at])
++                val alpha = (1.0 / (1.0 + kotlin.math.exp(-logit.toDouble())))
++                    .coerceIn(0.0, 1.0)
++                val i = (y * w + x) * 4
++                rgba[i] = 0xFF.toByte(); rgba[i + 1] = 0xFF.toByte()
++                rgba[i + 2] = 0xFF.toByte()
++                rgba[i + 3] = (alpha * 255).toInt().toByte()
++            }
++        }
++        return MlEffectResult(w, h, rgba)
++    }
++
+     /** RGBA8 -> ARGB ints, the layout AiNet upscale/interpolate/
+      *  inpaint take (same packing as Bitmap ARGB_8888 pixels). */
+     internal fun rgbaToArgb(rgba: ByteArray, width: Int, height: Int): IntArray {
+diff --git a/shared/kotlin/app/absentmotion/audio/ClassicalRestoreCore.kt b/shared/kotlin/app/absentmotion/audio/ClassicalRestoreCore.kt
+index 1ecacef..fd0c564 100644
+--- a/shared/kotlin/app/absentmotion/audio/ClassicalRestoreCore.kt
++++ b/shared/kotlin/app/absentmotion/audio/ClassicalRestoreCore.kt
+@@ -87,6 +87,27 @@ object ClassicalRestore {
+         "community.premiere-resolve-plugins.waves-clarity" to ("voice" to "amount"),
+         "community.premiere-resolve-plugins.waves-ns1" to ("denoise" to "suppression"),
+     )
++
++    /**
++     * RX Connect (patch 0041): the original bridges to the external
++     * RX application, which does not exist here. Instead of a
++     * placeholder, the graph runs the classical restoration chain
++     * its own controls describe -- declick -> denoise -> dereverb ->
++     * voice -- each stage amount from its control, all gated by
++     * enhanceAmount. This is labelled "approximation" in the
++     * converted graph; it is not RX and does not claim to be.
++     * Entries are (mode, amount param); the gate param multiplies
++     * every stage except the voice stage it names.
++     */
++    val RX_CONNECT_ID =
++        "community.premiere-resolve-plugins.premiere-izotope-rx-connect"
++    val RX_CONNECT_CHAIN: List<Pair<String, String>> = listOf(
++        "declick" to "clickReduction",
++        "denoise" to "noiseReduction",
++        "dereverb" to "dereverbAmt",
++        "voice" to "enhanceAmount",
++    )
++    const val RX_CONNECT_GATE = "enhanceAmount"
+ }
+ 
+ /** One streaming restoration stage (stereo, linked gains). */
+diff --git a/shared/kotlin/app/absentmotion/audio/GraphFx.kt b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+index 14defda..1373151 100644
+--- a/shared/kotlin/app/absentmotion/audio/GraphFx.kt
++++ b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+@@ -292,6 +292,14 @@ internal class GraphProcessor(
+                 }
+             }
+         }
++        if (stages.isEmpty() &&
++            instance.effect.pluginId == ClassicalRestore.RX_CONNECT_ID) {
++            // Patch 0041: RX Connect classical chain (see
++            // ClassicalRestore.RX_CONNECT_CHAIN).
++            ClassicalRestore.RX_CONNECT_CHAIN.forEachIndexed { i, (mode, _) ->
++                stages["$AUTO_RESTORE_ID-$i"] = ClassicalRestoreStage(rate, mode)
++            }
++        }
+         if (stages.isEmpty()) {
+             ClassicalRestore.PLUGIN_MODES[instance.effect.pluginId]?.let { (mode, _) ->
+                 stages[AUTO_RESTORE_ID] = ClassicalRestoreStage(rate, mode)
+@@ -303,8 +311,7 @@ internal class GraphProcessor(
+ 
+     /** Added delay from restoration pre-stages, in frames. */
+     val latencyFrames: Int
+-        get() = if (restoreStages.isEmpty()) 0
+-                else ClassicalRestore.LATENCY_FRAMES
++        get() = restoreStages.size * ClassicalRestore.LATENCY_FRAMES
+ 
+     fun reset() {
+         states.clear()
+@@ -416,7 +423,19 @@ internal class GraphProcessor(
+         if (restoreStages.isNotEmpty()) {
+             var stageInput = buf.copyOf(2 * frames)
+             for ((nodeId, stage) in restoreStages) {
+-                stage.amount = if (nodeId == AUTO_RESTORE_ID) {
++                stage.amount = if (nodeId.startsWith(AUTO_RESTORE_ID) &&
++                    effect.pluginId == ClassicalRestore.RX_CONNECT_ID) {
++                    val index = nodeId.removePrefix("$AUTO_RESTORE_ID-")
++                        .toIntOrNull() ?: 0
++                    val param = ClassicalRestore.RX_CONNECT_CHAIN
++                        .getOrNull(index)?.second
++                    val gate = ((values[ClassicalRestore.RX_CONNECT_GATE]
++                        ?: 0.0) / 100.0).coerceIn(0.0, 1.0)
++                    val own = ((param?.let { values[it] } ?: 0.0) / 100.0)
++                        .coerceIn(0.0, 1.0)
++                    if (param == ClassicalRestore.RX_CONNECT_GATE) own
++                    else own * gate
++                } else if (nodeId == AUTO_RESTORE_ID) {
+                     val param = ClassicalRestore.PLUGIN_MODES[effect.pluginId]?.second
+                     ((param?.let { values[it] } ?: 70.0) / 100.0).coerceIn(0.0, 1.0)
+                 } else {
+@@ -431,7 +450,7 @@ internal class GraphProcessor(
+         }
+         for (n in 0 until frames) {
+             val inputSample = if (restoredInput != null &&
+-                    AUTO_RESTORE_ID in restoreStages) {
++                    restoreStages.keys.any { it.startsWith(AUTO_RESTORE_ID) }) {
+                 doubleArrayOf(restoredInput[2 * n].toDouble(),
+                     restoredInput[2 * n + 1].toDouble())
+             } else {
+diff --git a/shared/kotlin/app/absentmotion/features/groupc/CompositionScene.kt b/shared/kotlin/app/absentmotion/features/groupc/CompositionScene.kt
+index 7acb62f..350ab18 100644
+--- a/shared/kotlin/app/absentmotion/features/groupc/CompositionScene.kt
++++ b/shared/kotlin/app/absentmotion/features/groupc/CompositionScene.kt
+@@ -21,7 +21,7 @@ package app.absentmotion.features.groupc
+ //    "size" is half extents (see Scene.imageLayer).
+ //  - Layer order is preserved as parsed (AE/Lottie list top first).
+ //  - Anything the host model cannot carry (track mattes, recorded
+-//    effects, embedded data: images, path geometry beyond bounds,
++//    effects, embedded data: images,
+ //    extra shapes in a shape layer) is reported in the returned
+ //    warnings, never silently dropped.
+ 
+@@ -177,6 +177,11 @@ private fun shapeLayerNode(
+             if (s != null) size = doubleArrayOf(s[0] / 2, s.getOrElse(1) { s[0] } / 2)
+         }
+         "path" -> {
++            // Patch 0041: real path geometry. Lottie vertices with
++            // relative in/out tangents map directly onto host contour
++            // knots (handle children store offsets relative to the
++            // knot point, model/VectorPaths.kt); a zero tangent is a
++            // sharp knot. Size keeps the bounds half-extents.
+             val path = geometry.data["path"] as? ImportedPath
+             if (path != null && path.vertices.isNotEmpty()) {
+                 val xs = path.vertices.map { it.getOrElse(0) { 0.0 } }
+@@ -185,11 +190,39 @@ private fun shapeLayerNode(
+                     maxOf(1.0, (xs.max() - xs.min()) / 2),
+                     maxOf(1.0, (ys.max() - ys.min()) / 2),
+                 )
++                shapeId = ""  // contour geometry carries the shape (ShapeCatalog)
++                val knots = path.vertices.mapIndexed { i, v ->
++                    val children = mutableListOf(
++                        XmlNode("p", mapOf("value" to fmtValues(
++                            doubleArrayOf(v.getOrElse(0) { 0.0 },
++                                          v.getOrElse(1) { 0.0 })))))
++                    val inT = path.inTangents.getOrNull(i)
++                    if (inT != null && (inT.getOrElse(0) { 0.0 } != 0.0 ||
++                                        inT.getOrElse(1) { 0.0 } != 0.0)) {
++                        children.add(XmlNode("in", mapOf("value" to fmtValues(
++                            doubleArrayOf(inT.getOrElse(0) { 0.0 },
++                                          inT.getOrElse(1) { 0.0 })))))
++                    }
++                    val outT = path.outTangents.getOrNull(i)
++                    if (outT != null && (outT.getOrElse(0) { 0.0 } != 0.0 ||
++                                         outT.getOrElse(1) { 0.0 } != 0.0)) {
++                        children.add(XmlNode("out", mapOf("value" to fmtValues(
++                            doubleArrayOf(outT.getOrElse(0) { 0.0 },
++                                          outT.getOrElse(1) { 0.0 })))))
++                    }
++                    XmlNode("knot", children = children)
++                }
++                props.add(XmlNode(
++                    "path",
++                    if (path.closed) mapOf("closed" to "true") else emptyMap(),
++                    knots,
++                ))
++            } else {
++                warnings.add(
++                    "layer '${layer.name}': empty path geometry " +
++                        "imported as a rectangle",
++                )
+             }
+-            warnings.add(
+-                "layer '${layer.name}': path geometry imported as its " +
+-                    "bounding rectangle",
+-            )
+         }
+         else -> warnings.add(
+             "layer '${layer.name}': shape layer without geometry " +
+@@ -197,7 +230,7 @@ private fun shapeLayerNode(
+         )
+     }
+     attrs["fillType"] = "color"
+-    attrs["s"] = shapeId
++    if (shapeId.isEmpty()) attrs.remove("s") else attrs["s"] = shapeId
+     props.add(
+         0,
+         XmlNode(
+diff --git a/shared/kotlin/app/absentmotion/features/groupc/MakiImport.kt b/shared/kotlin/app/absentmotion/features/groupc/MakiImport.kt
+new file mode 100644
+index 0000000..b1ff53b
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/groupc/MakiImport.kt
+@@ -0,0 +1,101 @@
++package app.absentmotion.features.groupc
++
++// Slice D (patch 0041): Maki AE import + home sections, mirroring
++// editor/residual/editing.py maki_ae_import / maki_home_sections
++// (golden-checked). An AE-JSON composition whose layers carry
++// parent links maps onto a Maki character rig: each layer becomes a
++// part, parent links become the hierarchy, anchor/position become
++// pivot/offset. Importer.kt stores the rig JSON on the imported
++// scene (<makiRig>) and reports it; SpriteControllerPanel's rig
++// bake consumes parented layers as before. AbsentMotion is
++// Apache-2.0; this file is an addition by the aurea-plugins editor.
++
++import org.json.JSONArray
++import org.json.JSONObject
++
++val MAKI_HOME_SECTIONS = listOf(
++    "characters", "templates", "continue", "effects", "community",
++)
++
++/** Sanitise a Maki home layout; returns (visible, full order). */
++fun makiHomeSections(
++    order: List<String>? = null,
++    hidden: List<String>? = null,
++): Pair<List<String>, List<String>> {
++    val seen = mutableListOf<String>()
++    for (section in order.orEmpty()) {
++        if (section in MAKI_HOME_SECTIONS && section !in seen) seen.add(section)
++    }
++    for (section in MAKI_HOME_SECTIONS) if (section !in seen) seen.add(section)
++    val hiddenSet = hidden.orEmpty().filter { it in MAKI_HOME_SECTIONS }.toSet()
++    return seen.filter { it !in hiddenSet } to seen
++}
++
++class MakiRigImport(
++    val partsJson: String,
++    val partCount: Int,
++    val warnings: List<String>,
++)
++
++/**
++ * Composition -> Maki rig parts JSON, or null when no layer is
++ * parented (not a character rig). Duplicate names are suffixed,
++ * parent cycles are broken by detaching the layer that closes the
++ * loop (reported), matching the Python reference.
++ */
++fun makiRigFromComposition(comp: ImportedComposition): MakiRigImport? {
++    if (comp.layers.none { it.parentId != null }) return null
++    val warnings = mutableListOf<String>()
++    val names = LinkedHashMap<String, String>() // layer id -> part name
++    val used = mutableSetOf<String>()
++    for (layer in comp.layers) {
++        var name = layer.name.ifBlank { "part" }
++        if (name in used) {
++            var suffix = 2
++            while ("$name-$suffix" in used) suffix++
++            name = "$name-$suffix"
++        }
++        used.add(name)
++        names[layer.id] = name
++    }
++    val parentOf = HashMap<String, String?>()
++    for (layer in comp.layers) {
++        parentOf[layer.id] = layer.parentId?.let { names[it] }
++    }
++    // Break cycles: walk each chain, detach on revisit.
++    val idByName = names.entries.associate { it.value to it.key }
++    for (layer in comp.layers) {
++        val seen = mutableSetOf<String>()
++        var at: String? = names[layer.id]
++        while (at != null) {
++            if (!seen.add(at)) {
++                warnings.add(
++                    "maki rig: parent cycle at '$at' broken by detaching")
++                parentOf[idByName[at] ?: layer.id] = null
++                break
++            }
++            at = parentOf[idByName[at] ?: break]
++        }
++    }
++    val parts = JSONArray()
++    comp.layers.forEachIndexed { index, layer ->
++        val position = layer.position.static ?: doubleArrayOf(0.0, 0.0)
++        val anchor = layer.anchor.static ?: doubleArrayOf(0.0, 0.0)
++        val rotation = layer.rotation.static?.firstOrNull() ?: 0.0
++        val scale = layer.scale.static ?: doubleArrayOf(1.0, 1.0)
++        parts.put(JSONObject()
++            .put("name", names[layer.id])
++            .put("parent", parentOf[layer.id] ?: JSONObject.NULL)
++            .put("pivot", JSONArray(listOf(
++                anchor.getOrElse(0) { 0.0 }, anchor.getOrElse(1) { 0.0 })))
++            .put("offset", JSONArray(listOf(
++                position.getOrElse(0) { 0.0 } - anchor.getOrElse(0) { 0.0 },
++                position.getOrElse(1) { 0.0 } - anchor.getOrElse(1) { 0.0 })))
++            .put("restRotation", rotation)
++            .put("restScale", JSONArray(listOf(
++                scale.getOrElse(0) { 1.0 }, scale.getOrElse(1) { 1.0 })))
++            .put("z", comp.layers.size - index)
++            .put("asset", layer.assetId ?: ""))
++    }
++    return MakiRigImport(parts.toString(), comp.layers.size, warnings)
++}
+diff --git a/shared/kotlin/app/absentmotion/library/AppSettings.kt b/shared/kotlin/app/absentmotion/library/AppSettings.kt
+index f03c88b..a7b73ba 100644
+--- a/shared/kotlin/app/absentmotion/library/AppSettings.kt
++++ b/shared/kotlin/app/absentmotion/library/AppSettings.kt
+@@ -39,6 +39,7 @@ class AppSettings(private val context: Context) {
+     private var xmlUploadState by mutableStateOf(prefs.getBoolean("xmlUpload", true))
+     private var vibrationState by mutableStateOf(prefs.getBoolean("trimLimitVibration", true))
+     private var homeConfigState by mutableStateOf(prefs.getString("homeConfig", null))
++    private var makiHomeState by mutableStateOf(prefs.getString("makiHome", null))
+     private var basicTransformState by mutableStateOf(prefs.getBoolean("basicTransform", true))
+     private var rotate3dState by mutableStateOf(prefs.getBoolean("rotate3d", false))
+     private var rotateFreeState by mutableStateOf(prefs.getBoolean("rotateFree", false))
+@@ -210,6 +211,9 @@ class AppSettings(private val context: Context) {
+     var homeConfigJson: String?
+         get() = homeConfigState
+         set(value) { homeConfigState = value; prefs.edit().putString("homeConfig", value).apply() }
++    var makiHomeJson: String?
++        get() = makiHomeState
++        set(value) { makiHomeState = value; prefs.edit().putString("makiHome", value).apply() }
+ 
+     private var timelineSnapState by mutableStateOf(prefs.getBoolean("timelineSnap", true))
+ 
+diff --git a/shared/kotlin/app/absentmotion/library/Importer.kt b/shared/kotlin/app/absentmotion/library/Importer.kt
+index 54da714..cd61a37 100644
+--- a/shared/kotlin/app/absentmotion/library/Importer.kt
++++ b/shared/kotlin/app/absentmotion/library/Importer.kt
+@@ -167,9 +167,20 @@ class Importer(
+                 if (comps.isEmpty()) throw ImportFailed(txt(R.string.library_err_unsupported_type))
+                 onProgress(0.65f)
+                 comps.map { comp ->
+-                    val (node, adapterWarnings) =
++                    val (sceneNode, adapterWarnings) =
+                         app.absentmotion.features.groupc.compositionToScene(comp)
+-                    val notes = comp.warnings + comp.validate() + adapterWarnings
++                    // Patch 0041: parented AE layers also import as
++                    // a Maki character rig stored on the scene.
++                    val rig = app.absentmotion.features.groupc
++                        .makiRigFromComposition(comp)
++                    val node = if (rig == null) sceneNode else
++                        sceneNode.copy(children = sceneNode.children +
++                            XmlNode("makiRig", text = rig.partsJson))
++                    val notes = comp.warnings + comp.validate() +
++                        adapterWarnings + (rig?.warnings.orEmpty()) +
++                        (rig?.let {
++                            listOf("Maki rig imported: ${it.partCount} parts")
++                        } ?: emptyList())
+                     val sections = if (notes.isEmpty()) emptyList() else listOf(
+                         txt(R.string.library_report_import_notes) to notes.map(::reportText),
+                     )
+diff --git a/shared/kotlin/app/absentmotion/model/ModelLooks.kt b/shared/kotlin/app/absentmotion/model/ModelLooks.kt
+index dae3abc..9802eb0 100644
+--- a/shared/kotlin/app/absentmotion/model/ModelLooks.kt
++++ b/shared/kotlin/app/absentmotion/model/ModelLooks.kt
+@@ -32,3 +32,11 @@ val Layer.modifiers: List<app.absentmotion.media.BModifierSpec>
+ fun Layer.withModifiers(stack: List<app.absentmotion.media.BModifierSpec>): Layer =
+     copy(node = node.with("modifiers",
+         app.absentmotion.media.BModifierSpec.encodeStack(stack).ifEmpty { null }))
++
++// Patch 0041 per-material PBR uniforms, stored as material child
++// attrs; absent attr = fall back to the layer-level value.
++fun Layer.materialPbr(index: Int, name: String): Float? =
++    material(index)?.get(name)?.toFloatOrNull()
++
++fun Layer.withMaterialPbr(index: Int, name: String, value: Float?): Layer =
++    withMaterial(index) { it.with(name, value?.let { v -> "%.4f".format(java.util.Locale.US, v) }) }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt
+index 961e805..05b05db 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt
+@@ -59,6 +59,8 @@ import app.absentmotion.model.materialTint
+ import app.absentmotion.model.modelKey
+ import app.absentmotion.model.withMaterialPicture
+ import app.absentmotion.model.withMaterialTint
++import app.absentmotion.model.materialPbr
++import app.absentmotion.model.withMaterialPbr
+ import app.absentmotion.model.withPrincipledTint
+ import app.absentmotion.platform.asImageBitmap
+ import app.absentmotion.ui.HoldName
+@@ -148,6 +150,9 @@ internal fun TexturesPanel(state: EditorState, layer: Layer, modifier: Modifier
+             },
+             onRemove = { state.editSelected { it.withMaterialPicture(m.index, "") } },
+             onPrincipled = { state.editSelected { it.withPrincipledTint(m) } },
++            onPbr = { name, value ->
++                state.editSelected { it.withMaterialPbr(m.index, name, value) }
++            },
+         )
+         AccentPill(
+             if (missing.isEmpty()) stringResource(R.string.model_add_missing) else stringResource(R.string.model_add_missing_count, "${missing.size}"),
+@@ -158,7 +163,7 @@ internal fun TexturesPanel(state: EditorState, layer: Layer, modifier: Modifier
+ }
+ 
+ @Composable
+-private fun MaterialRow(layer: Layer, m: ModelMaterial, picture: android.graphics.Bitmap?, editable: Boolean, onPicture: () -> Unit, onTint: () -> Unit, onRemove: () -> Unit, onPrincipled: () -> Unit) {
++private fun MaterialRow(layer: Layer, m: ModelMaterial, picture: android.graphics.Bitmap?, editable: Boolean, onPicture: () -> Unit, onTint: () -> Unit, onRemove: () -> Unit, onPrincipled: () -> Unit, onPbr: (String, Float?) -> Unit = { _, _ -> }) {
+     val look = layer.material(m.index)?.get("picture")
+     val missing = m.missing(layer)
+     val pictured = m.pictured(layer)
+@@ -188,6 +193,47 @@ private fun MaterialRow(layer: Layer, m: ModelMaterial, picture: android.graphic
+         Spacer(Modifier.width(4.dp))
+         RowPill(ChromeIcons.Trash, stringResource(R.string.model_picture_remove), Am.OnDark, editable && pictured, onRemove)
+     }
++    // Patch 0041: per-material PBR uniforms (roughness / metallic /
++    // emissive). Unset shows the layer fallback as "layer".
++    Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp),
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++        for ((name, label, step, max) in listOf(
++            listOf("roughness", "Rough", 0.1f, 1f),
++            listOf("metallic", "Metal", 0.1f, 1f),
++            listOf("emissive", "Emit", 0.25f, 4f),
++        )) {
++            val current = layer.materialPbr(m.index, name as String)
++            Text("$label ${current?.let { "%.2f".format(it) } ?: "layer"}",
++                color = Am.Caption, fontSize = 11.sp, maxLines = 1)
++            Box(Modifier.height(24.dp).clip(CircleShape).background(Am.Button)
++                .clickable {
++                    val base = current ?: if (name == "roughness") 1f else 0f
++                    onPbr(name as String, (base - (step as Float)).coerceAtLeast(0f))
++                }.padding(horizontal = 8.dp), Alignment.Center) {
++                Text("-", color = Am.OnDark, fontSize = 12.sp)
++            }
++            Box(Modifier.height(24.dp).clip(CircleShape).background(Am.Button)
++                .clickable {
++                    val base = current ?: if (name == "roughness") 1f else 0f
++                    onPbr(name as String,
++                        (base + (step as Float)).coerceAtMost(max as Float))
++                }.padding(horizontal = 8.dp), Alignment.Center) {
++                Text("+", color = Am.OnDark, fontSize = 12.sp)
++            }
++        }
++        if (layer.materialPbr(m.index, "roughness") != null ||
++            layer.materialPbr(m.index, "metallic") != null ||
++            layer.materialPbr(m.index, "emissive") != null) {
++            Box(Modifier.height(24.dp).clip(CircleShape).background(Am.Button)
++                .clickable {
++                    onPbr("roughness", null); onPbr("metallic", null)
++                    onPbr("emissive", null)
++                }.padding(horizontal = 8.dp), Alignment.Center) {
++                Text("layer", color = Am.Accent, fontSize = 11.sp)
++            }
++        }
++    }
+     // Authored glTF metallic/roughness: bake the Blender principled
+     // response into the material tint (model/BlenderBake.kt).
+     if (m.pbr) {
+diff --git a/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt b/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt
+index 2f24a9f..6b9bfee 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/HomeSections.kt
+@@ -161,3 +161,104 @@ private fun SectionChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+         Text(label, color = if (enabled) Am.OnDark else Am.OnDarkDim, fontSize = 12.sp)
+     }
+ }
++
++/** Maki home section layout (patch 0041): same order/visibility
++ * editing over MAKI_HOME_SECTIONS, persisted as JSON. The Maki
++ * character home itself is not a separate host surface yet; the
++ * layout is stored and sanitised through makiHomeSections so it is
++ * ready to consume, and this row says so instead of pretending. */
++@Composable
++internal fun MakiHomeSettingsRow(settings: AppSettings) {
++    var open by remember { mutableStateOf(false) }
++    Row(
++        Modifier.fillMaxWidth().clickable { open = true }
++            .padding(horizontal = 16.dp, vertical = 12.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Text(
++            stringResource(R.string.maki_home_open),
++            color = Am.OnDark, fontSize = 14.sp,
++            modifier = Modifier.weight(1f),
++        )
++        Text("›", color = Am.OnDarkDim, fontSize = 16.sp)
++    }
++    if (open) {
++        fun load(): Pair<MutableList<String>, MutableSet<String>> {
++            val raw = settings.makiHomeJson?.let {
++                runCatching { JSONObject(it) }.getOrNull()
++            }
++            val order = raw?.optJSONArray("order")?.let { arr ->
++                List(arr.length()) { arr.optString(it) }
++            }
++            val hidden = raw?.optJSONArray("hidden")?.let { arr ->
++                List(arr.length()) { arr.optString(it) }
++            }
++            val (_, full) = app.absentmotion.features.groupc
++                .makiHomeSections(order, hidden)
++            return full.toMutableList() to
++                hidden.orEmpty().filter {
++                    it in app.absentmotion.features.groupc.MAKI_HOME_SECTIONS
++                }.toMutableSet()
++        }
++        var state by remember { mutableStateOf(load()) }
++        fun save(order: List<String>, hidden: Set<String>) {
++            state = order.toMutableList() to hidden.toMutableSet()
++            settings.makiHomeJson = JSONObject()
++                .put("order", org.json.JSONArray(order))
++                .put("hidden", org.json.JSONArray(hidden.toList()))
++                .toString()
++        }
++        val (order, hidden) = state
++        Dialog(onDismissRequest = { open = false }) {
++            Column(
++                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
++                    .background(Am.Panel).padding(16.dp),
++            ) {
++                Text(
++                    stringResource(R.string.maki_home_open),
++                    color = Am.OnDark, fontSize = 16.sp,
++                )
++                Spacer(Modifier.height(6.dp))
++                Text(
++                    stringResource(R.string.maki_home_note),
++                    color = Am.OnDarkDim, fontSize = 11.sp,
++                )
++                Spacer(Modifier.height(10.dp))
++                order.forEachIndexed { index, section ->
++                    val visible = section !in hidden
++                    Row(
++                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                        horizontalArrangement = Arrangement.spacedBy(6.dp),
++                    ) {
++                        Text(
++                            section,
++                            color = if (visible) Am.OnDark else Am.OnDarkDim,
++                            fontSize = 13.sp,
++                            modifier = Modifier.weight(1f),
++                        )
++                        SectionChip("↑", index > 0) {
++                            val next = order.toMutableList()
++                            next.removeAt(index); next.add(index - 1, section)
++                            save(next, hidden)
++                        }
++                        SectionChip("↓", index < order.lastIndex) {
++                            val next = order.toMutableList()
++                            next.removeAt(index); next.add(index + 1, section)
++                            save(next, hidden)
++                        }
++                        SectionChip(if (visible) "Hide" else "Show", true) {
++                            val next = hidden.toMutableSet()
++                            if (visible) next.add(section) else next.remove(section)
++                            save(order, next)
++                        }
++                    }
++                }
++                Spacer(Modifier.height(10.dp))
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
++                    SectionChip(stringResource(R.string.sequencer_close), true) { open = false }
++                }
++            }
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+index 7b7471f..964ccf8 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+@@ -376,7 +376,7 @@ private fun Page(
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationAppearanceRows(settings) } } }
+                     Appear(2) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationBehaviorRows(settings) } } }
+                     // Residual slice D (patch 0037): CEP panel hosting.
+-                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow(); CollabSettingsRow(); HomeSectionsSettingsRow(settings) } } }
++                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CepSettingsRow(); CollabSettingsRow(); HomeSectionsSettingsRow(settings); MakiHomeSettingsRow(settings) } } }
+                 }
+                 SettingsSection.Editor -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { EditorBehaviorRows(settings) } } }
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 031e133..0780e6d 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3720,6 +3720,8 @@
+     <string name="home_sections_title">Home sections</string>
+     <string name="home_sections_note">Order and visibility for home sections. Sections marked · have no home page yet; their layout is saved for when they do. Projects always stays reachable.</string>
+     <string name="piano_roll_title">Piano roll</string>
++    <string name="maki_home_open">Maki home sections</string>
++    <string name="maki_home_note">Section order and visibility for the Maki character home. The layout is saved now; the Maki home surface itself is not separate yet.</string>
+     <string name="piano_roll_hint">Tap a cell to add or remove a note. Select a note, then adjust length and velocity.</string>
+     <string name="cep_panel_bad_package">Not a CEP package</string>
+     <string name="cep_panel_report">evalScript: %1$s</string>
