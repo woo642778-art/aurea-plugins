@@ -1,0 +1,3227 @@
+diff --git a/android/src/main/kotlin/app/absentmotion/audio/AudioEngine.kt b/android/src/main/kotlin/app/absentmotion/audio/AudioEngine.kt
+index b151f05..725c85c 100644
+--- a/android/src/main/kotlin/app/absentmotion/audio/AudioEngine.kt
++++ b/android/src/main/kotlin/app/absentmotion/audio/AudioEngine.kt
+@@ -85,6 +85,8 @@ class AudioEngine(context: Context) {
+         TextBlips.dir = java.io.File(this.context.cacheDir, "text-blips")
+         TextBlips.context = this.context
+         TextBlips.listeners += blipsReady
++        FlSequenceAudio.dir = java.io.File(this.context.cacheDir, "fl-sequence")
++        FlSequenceAudio.listeners += blipsReady
+         ExportAudio.mixFor = mixFor
+     }
+ 
+@@ -190,6 +192,7 @@ class AudioEngine(context: Context) {
+         rebuild.shutdownNow()
+         synchronized(rebuildLock) { pendingScene = null }
+         TextBlips.listeners -= blipsReady
++        FlSequenceAudio.listeners -= blipsReady
+         lastScene = null
+         clips = emptyList()
+         release()
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/FlSequencerCoreTest.kt b/android/src/test/kotlin/app/absentmotion/audio/FlSequencerCoreTest.kt
+new file mode 100644
+index 0000000..faac390
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/FlSequencerCoreTest.kt
+@@ -0,0 +1,968 @@
++package app.absentmotion.audio
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0025): FL Studio
++// sequencer core tests.  Expected values are golden vectors
++// generated from the Python original editor/foundation/flstudio.py
++// by editor/tools/gen_golden_fl_seq.py (oracle:
++// editor/verify/golden_fl_seq.json, drift-checked by
++// editor/tools/golden_fl_seq_check.py).  AbsentMotion is
++// Apache-2.0; this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Assert.fail
++import org.junit.Test
++import kotlin.math.abs
++
++class FlSequencerCoreTest {
++    private fun assertNotes(expected: List<FlNote>, actual: List<FlNote>) {
++        assertEquals(expected.size, actual.size)
++        for (i in expected.indices) {
++            assertEquals(expected[i].start, actual[i].start)
++            assertEquals(expected[i].duration, actual[i].duration)
++            assertEquals(expected[i].pitch, actual[i].pitch)
++            assertEquals(expected[i].velocity, actual[i].velocity, 1e-12)
++            assertEquals(expected[i].channel, actual[i].channel)
++            assertEquals(expected[i].pan, actual[i].pan, 1e-12)
++            assertEquals(expected[i].slide, actual[i].slide)
++            assertEquals(expected[i].muted, actual[i].muted)
++        }
++    }
++
++    private fun assertBuffer(expected: DoubleArray, actual: DoubleArray,
++                             tol: Double = 1e-9) {
++        assertEquals(expected.size, actual.size)
++        for (i in expected.indices) assertEquals(expected[i], actual[i], tol)
++    }
++
++
++    @Test fun tempoMapMatchesGolden() {
++        val tm = FlTempoMap(listOf(
++            FlTempoPoint(0, 120.0, true),
++            FlTempoPoint(384, 60.0),
++            FlTempoPoint(768, 180.0)))
++        assertEquals(96, tm.ppq)
++        assertEquals(120.0, tm.bpmAt(0), 1e-12)
++        assertEquals(105.0, tm.bpmAt(96), 1e-12)
++        assertEquals(90.0, tm.bpmAt(192), 1e-12)
++        assertEquals(60.15625, tm.bpmAt(383), 1e-12)
++        assertEquals(60.0, tm.bpmAt(384), 1e-12)
++        assertEquals(60.0, tm.bpmAt(576), 1e-12)
++        assertEquals(180.0, tm.bpmAt(768), 1e-12)
++        assertEquals(180.0, tm.bpmAt(1152), 1e-12)
++        assertEquals(180.0, tm.bpmAt(3840), 1e-12)
++        assertEquals(0.0, tm.tickToSeconds(0), 1e-12)
++        assertEquals(0.5341255704980905, tm.tickToSeconds(96), 1e-12)
++        assertEquals(1.1507282898071236, tm.tickToSeconds(192), 1e-12)
++        assertEquals(2.7621855954395516, tm.tickToSeconds(383), 1e-12)
++        assertEquals(2.772588722239781, tm.tickToSeconds(384), 1e-12)
++        assertEquals(4.772588722239782, tm.tickToSeconds(576), 1e-12)
++        assertEquals(6.772588722239782, tm.tickToSeconds(768), 1e-12)
++        assertEquals(8.105922055573116, tm.tickToSeconds(1152), 1e-12)
++        assertEquals(17.439255388906446, tm.tickToSeconds(3840), 1e-12)
++        assertEquals(1.5881867761018131e-22, tm.secondsToTick(0.0), 1e-9)
++        assertEquals(46.53076775925061, tm.secondsToTick(0.25), 1e-9)
++        assertEquals(169.88099860116102, tm.secondsToTick(1.0), 1e-9)
++        assertEquals(356.91922289741547, tm.secondsToTick(2.5), 1e-9)
++        assertEquals(919.8944479949428, tm.secondsToTick(7.3), 1e-9)
++        assertEquals(384, tm.ticksPerBar(4, 4))
++        assertEquals(288, tm.ticksPerBar(3, 4))
++        assertEquals(288, tm.ticksPerBar(6, 8))
++        assertTrue(tm.barBeatTick(0).contentEquals(intArrayOf(0, 0, 0)))
++        assertTrue(tm.barBeatTick(96).contentEquals(intArrayOf(0, 1, 0)))
++        assertTrue(tm.barBeatTick(383).contentEquals(intArrayOf(0, 3, 95)))
++        assertTrue(tm.barBeatTick(384).contentEquals(intArrayOf(1, 0, 0)))
++        assertTrue(tm.barBeatTick(1000).contentEquals(intArrayOf(2, 2, 40)))
++        try {
++            FlTempoMap(listOf(FlTempoPoint(10, 120.0)))
++            fail("tempo map not starting at tick 0 must throw")
++        } catch (expected: IllegalArgumentException) {
++        }
++    }
++
++
++    @Test fun notesToMidiMatchesGolden() {
++        val notes = listOf(FlNote(0, 96, 60, 0.8, 0, 0.0, false, false), FlNote(48, 96, 60, 0.5, 0, 0.0, false, false), FlNote(144, 48, 60, 1.0, 0, 0.0, false, false), FlNote(192, 48, 64, 0.25, 0, 0.0, true, false), FlNote(192, 48, 67, 0.0, 1, 0.0, false, false), FlNote(240, 48, 72, 0.9, 0, 0.0, false, true))
++        val expected = listOf(FlMidiEvent(0, "note_on", 60, 102, 0), FlMidiEvent(48, "note_off", 60, 0, 0), FlMidiEvent(48, "note_on", 60, 64, 0), FlMidiEvent(96, "note_off", 60, 0, 0), FlMidiEvent(144, "note_off", 60, 0, 0), FlMidiEvent(144, "note_on", 60, 127, 0), FlMidiEvent(192, "note_off", 60, 0, 0), FlMidiEvent(192, "slide", 64, 32, 0), FlMidiEvent(192, "note_on", 67, 1, 1), FlMidiEvent(240, "note_off", 67, 0, 1))
++        assertEquals(expected, flNotesToMidi(notes))
++    }
++
++
++    @Test fun noteEditsMatchGolden() {
++        val input = listOf(FlNote(36, 24, 60, 0.8, 0, 0.0, false, false), FlNote(60, 24, 61, 0.8, 0, 0.0, false, false), FlNote(100, 24, 62, 0.8, 0, 0.0, false, false))
++        assertNotes(listOf(FlNote(42, 24, 60, 0.8, 0, 0.0, false, false), FlNote(54, 24, 61, 0.8, 0, 0.0, false, false), FlNote(98, 24, 62, 0.8, 0, 0.0, false, false)),
++                    flQuantizeNotes(input, 24, 0.5))
++        assertNotes(listOf(FlNote(48, 24, 60, 0.8, 0, 0.0, false, false), FlNote(48, 24, 61, 0.8, 0, 0.0, false, false), FlNote(96, 24, 62, 0.8, 0, 0.0, false, false)),
++                    flQuantizeNotes(input, 24, 1.0))
++        val major = listOf(0, 2, 4, 5, 7, 9, 11)
++        assertNotes(listOf(FlNote(0, 24, 64, 0.8, 0, 0.0, false, false), FlNote(0, 24, 127, 0.8, 0, 0.0, false, false)),
++                    flTransposeNotes(
++                        listOf(FlNote(0, 24, 61), FlNote(0, 24, 126)),
++                        2, major, 0))
++        assertNotes(listOf(FlNote(0, 24, 59, 0.8, 0, 0.0, false, false), FlNote(0, 24, 0, 0.8, 0, 0.0, false, false)),
++                    flTransposeNotes(
++                        listOf(FlNote(0, 24, 61), FlNote(0, 24, 1)),
++                        -2, major, 0))
++        assertNotes(listOf(FlNote(0, 24, 127, 0.8, 0, 0.0, false, false)),
++                    flTransposeNotes(listOf(FlNote(0, 24, 126)), 5))
++
++        assertNotes(listOf(FlNote(96, 12, 60, 0.7, 0, 0.0, false, false), FlNote(120, 12, 64, 0.7, 0, 0.0, false, false), FlNote(144, 12, 67, 0.7, 0, 0.0, false, false), FlNote(168, 12, 60, 0.7, 0, 0.0, false, false), FlNote(192, 12, 64, 0.7, 0, 0.0, false, false), FlNote(216, 12, 67, 0.7, 0, 0.0, false, false), FlNote(240, 12, 60, 0.7, 0, 0.0, false, false), FlNote(264, 12, 64, 0.7, 0, 0.0, false, false)),
++                    flArpeggiate(listOf(60, 64, 67), 96, 24, 8, "up", 0.7, 0.5))
++        assertNotes(listOf(FlNote(96, 12, 67, 0.7, 0, 0.0, false, false), FlNote(120, 12, 64, 0.7, 0, 0.0, false, false), FlNote(144, 12, 60, 0.7, 0, 0.0, false, false), FlNote(168, 12, 67, 0.7, 0, 0.0, false, false), FlNote(192, 12, 64, 0.7, 0, 0.0, false, false), FlNote(216, 12, 60, 0.7, 0, 0.0, false, false), FlNote(240, 12, 67, 0.7, 0, 0.0, false, false), FlNote(264, 12, 64, 0.7, 0, 0.0, false, false)),
++                    flArpeggiate(listOf(60, 64, 67), 96, 24, 8, "down", 0.7, 0.5))
++        assertNotes(listOf(FlNote(96, 12, 60, 0.7, 0, 0.0, false, false), FlNote(120, 12, 64, 0.7, 0, 0.0, false, false), FlNote(144, 12, 67, 0.7, 0, 0.0, false, false), FlNote(168, 12, 64, 0.7, 0, 0.0, false, false), FlNote(192, 12, 60, 0.7, 0, 0.0, false, false), FlNote(216, 12, 64, 0.7, 0, 0.0, false, false), FlNote(240, 12, 67, 0.7, 0, 0.0, false, false), FlNote(264, 12, 64, 0.7, 0, 0.0, false, false)),
++                    flArpeggiate(listOf(60, 64, 67), 96, 24, 8, "updown", 0.7, 0.5))
++        assertNotes(listOf(FlNote(0, 21, 60, 0.8, 0, 0.0, false, false), FlNote(24, 21, 64, 0.8, 0, 0.0, false, false), FlNote(48, 21, 64, 0.8, 0, 0.0, false, false), FlNote(72, 21, 60, 0.8, 0, 0.0, false, false), FlNote(96, 21, 60, 0.8, 0, 0.0, false, false)),
++                    flArpeggiate(listOf(60, 64), 0, 24, 5, "updown"))
++    }
++
++
++    @Test fun patternStepNotesMatchGolden() {
++        val pattern = FlPattern("P1", 16, listOf(
++            FlStepChannel("Kick",
++                listOf(1.0, 0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0,
++                       1.0, 0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.5), pitch = 36),
++            FlStepChannel("Hat", List(16) { 0.4 }, pitch = 42),
++            FlStepChannel("Muted", List(16) { 1.0 }, pitch = 50,
++                          muted = true),
++        ), listOf(FlNote(24, 48, 60, 0.9), FlNote(96, 48, 62, muted = true)))
++        assertEquals(24, pattern.stepTicks)
++        assertEquals(384, pattern.lengthTicks)
++        assertNotes(listOf(FlNote(0, 24, 36, 1.0, 0, 0.0, false, false), FlNote(96, 24, 36, 0.8, 0, 0.0, false, false), FlNote(192, 24, 36, 1.0, 0, 0.0, false, false), FlNote(288, 24, 36, 0.8, 0, 0.0, false, false), FlNote(360, 24, 36, 0.5, 0, 0.0, false, false), FlNote(0, 24, 42, 0.4, 1, 0.0, false, false), FlNote(24, 24, 42, 0.4, 1, 0.0, false, false), FlNote(48, 24, 42, 0.4, 1, 0.0, false, false), FlNote(72, 24, 42, 0.4, 1, 0.0, false, false), FlNote(96, 24, 42, 0.4, 1, 0.0, false, false), FlNote(120, 24, 42, 0.4, 1, 0.0, false, false), FlNote(144, 24, 42, 0.4, 1, 0.0, false, false), FlNote(168, 24, 42, 0.4, 1, 0.0, false, false), FlNote(192, 24, 42, 0.4, 1, 0.0, false, false), FlNote(216, 24, 42, 0.4, 1, 0.0, false, false), FlNote(240, 24, 42, 0.4, 1, 0.0, false, false), FlNote(264, 24, 42, 0.4, 1, 0.0, false, false), FlNote(288, 24, 42, 0.4, 1, 0.0, false, false), FlNote(312, 24, 42, 0.4, 1, 0.0, false, false), FlNote(336, 24, 42, 0.4, 1, 0.0, false, false), FlNote(360, 24, 42, 0.4, 1, 0.0, false, false)),
++                    pattern.stepNotes(0.0))
++        assertNotes(listOf(FlNote(0, 24, 36, 1.0, 0, 0.0, false, false), FlNote(96, 24, 36, 0.8, 0, 0.0, false, false), FlNote(192, 24, 36, 1.0, 0, 0.0, false, false), FlNote(288, 24, 36, 0.8, 0, 0.0, false, false), FlNote(366, 24, 36, 0.5, 0, 0.0, false, false), FlNote(0, 24, 42, 0.4, 1, 0.0, false, false), FlNote(30, 24, 42, 0.4, 1, 0.0, false, false), FlNote(48, 24, 42, 0.4, 1, 0.0, false, false), FlNote(78, 24, 42, 0.4, 1, 0.0, false, false), FlNote(96, 24, 42, 0.4, 1, 0.0, false, false), FlNote(126, 24, 42, 0.4, 1, 0.0, false, false), FlNote(144, 24, 42, 0.4, 1, 0.0, false, false), FlNote(174, 24, 42, 0.4, 1, 0.0, false, false), FlNote(192, 24, 42, 0.4, 1, 0.0, false, false), FlNote(222, 24, 42, 0.4, 1, 0.0, false, false), FlNote(240, 24, 42, 0.4, 1, 0.0, false, false), FlNote(270, 24, 42, 0.4, 1, 0.0, false, false), FlNote(288, 24, 42, 0.4, 1, 0.0, false, false), FlNote(318, 24, 42, 0.4, 1, 0.0, false, false), FlNote(336, 24, 42, 0.4, 1, 0.0, false, false), FlNote(366, 24, 42, 0.4, 1, 0.0, false, false)),
++                    pattern.stepNotes(0.5))
++        assertNotes(listOf(FlNote(0, 24, 36, 1.0, 0, 0.0, false, false), FlNote(96, 24, 36, 0.8, 0, 0.0, false, false), FlNote(192, 24, 36, 1.0, 0, 0.0, false, false), FlNote(288, 24, 36, 0.8, 0, 0.0, false, false), FlNote(363, 24, 36, 0.5, 0, 0.0, false, false), FlNote(0, 24, 42, 0.4, 1, 0.0, false, false), FlNote(27, 24, 42, 0.4, 1, 0.0, false, false), FlNote(48, 24, 42, 0.4, 1, 0.0, false, false), FlNote(75, 24, 42, 0.4, 1, 0.0, false, false), FlNote(96, 24, 42, 0.4, 1, 0.0, false, false), FlNote(123, 24, 42, 0.4, 1, 0.0, false, false), FlNote(144, 24, 42, 0.4, 1, 0.0, false, false), FlNote(171, 24, 42, 0.4, 1, 0.0, false, false), FlNote(192, 24, 42, 0.4, 1, 0.0, false, false), FlNote(219, 24, 42, 0.4, 1, 0.0, false, false), FlNote(240, 24, 42, 0.4, 1, 0.0, false, false), FlNote(267, 24, 42, 0.4, 1, 0.0, false, false), FlNote(288, 24, 42, 0.4, 1, 0.0, false, false), FlNote(315, 24, 42, 0.4, 1, 0.0, false, false), FlNote(336, 24, 42, 0.4, 1, 0.0, false, false), FlNote(363, 24, 42, 0.4, 1, 0.0, false, false), FlNote(24, 48, 60, 0.9, 0, 0.0, false, false)),
++                    pattern.allNotes(0.25))
++    }
++
++
++    @Test fun playlistMatchesGolden() {
++        val pattern = FlPattern("P1", 16, listOf(
++            FlStepChannel("Kick",
++                listOf(1.0, 0.0, 0.0, 0.0, 0.8) + List(11) { 0.0 },
++                pitch = 36),
++        ), listOf(FlNote(288, 96, 65, 0.7, channel = 2)))
++        val automation = FlAutomationClip(
++            listOf(FlAutomationPoint(0, 0.2), FlAutomationPoint(384, 0.9)),
++            minValue = 0.0, maxValue = 2.0)
++        val playlist = FlPlaylist(
++            mapOf("P1" to pattern), mapOf("gain" to automation))
++        playlist.addClip(FlPlaylistClip(0, 384, 768, pattern = "P1", offset = 96))
++        playlist.addClip(FlPlaylistClip(1, 0, 384, pattern = "P1", muted = true))
++        playlist.addClip(FlPlaylistClip(2, 0, 384, pattern = "P1"))
++        playlist.trackMuted[2] = true
++        playlist.addClip(FlPlaylistClip(3, 0, 768, automation = "gain"))
++        playlist.addClip(FlPlaylistClip(4, 384, 384, automation = "gain", offset = 192))
++        playlist.addClip(FlPlaylistClip(0, 768, 384, pattern = "P1"))
++        assertNotes(listOf(FlNote(384, 24, 36, 0.8, 0, 0.0, false, false), FlNote(576, 96, 65, 0.7, 2, 0.0, false, false), FlNote(672, 24, 36, 1.0, 0, 0.0, false, false), FlNote(768, 24, 36, 0.8, 0, 0.0, false, false), FlNote(768, 24, 36, 1.0, 0, 0.0, false, false), FlNote(864, 24, 36, 0.8, 0, 0.0, false, false), FlNote(960, 96, 65, 0.7, 2, 0.0, false, false), FlNote(1056, 24, 36, 1.0, 0, 0.0, false, false), FlNote(1056, 96, 65, 0.7, 2, 0.0, false, false)),
++                    playlist.flattenNotes(0.0))
++        assertEquals(1152, playlist.lengthTicks)
++        assertEquals(listOf(0),
++                     playlist.overlaps().map { it.first.track })
++        assertEquals(listOf(0, 3, 4),
++                     playlist.activeClips(500).map { it.track })
++        assertEquals(0.4, playlist.automationValue("gain", 0.0, -1.0)!!, 1e-12)
++        assertEquals(1.1, playlist.automationValue("gain", 192.0, -1.0)!!, 1e-12)
++        assertEquals(1.1, playlist.automationValue("gain", 384.0, -1.0)!!, 1e-12)
++        assertEquals(1.8, playlist.automationValue("gain", 576.0, -1.0)!!, 1e-12)
++        assertEquals(-1.0, playlist.automationValue("gain", 900.0, -1.0)!!, 1e-12)
++        try {
++            playlist.addClip(FlPlaylistClip(0, 0, 96, pattern = "nope"))
++            fail("unknown pattern must throw")
++        } catch (expected: NoSuchElementException) {
++        }
++    }
++
++
++    @Test fun automationCurvesMatchGolden() {
++        val clip = FlAutomationClip(listOf(
++            FlAutomationPoint(0, 0.0, tension = 0.5, curve = "linear"),
++            FlAutomationPoint(96, 1.0, curve = "smooth"),
++            FlAutomationPoint(192, 0.25, curve = "step"),
++            FlAutomationPoint(288, 0.75, tension = -0.5, curve = "single"),
++            FlAutomationPoint(384, 0.5),
++        ), minValue = -12.0, maxValue = 12.0)
++        assertEquals(0.0, clip.normalizedAt(-10), 1e-12)
++        assertEquals(0.0, clip.normalizedAt(0), 1e-12)
++        assertEquals(0.0625, clip.normalizedAt(24), 1e-12)
++        assertEquals(0.25, clip.normalizedAt(48), 1e-12)
++        assertEquals(1.0, clip.normalizedAt(96), 1e-12)
++        assertEquals(0.625, clip.normalizedAt(144), 1e-12)
++        assertEquals(0.25, clip.normalizedAt(192), 1e-12)
++        assertEquals(0.25, clip.normalizedAt(240), 1e-12)
++        assertEquals(0.75, clip.normalizedAt(288), 1e-12)
++        assertEquals(0.5543364931610799, clip.normalizedAt(336), 1e-12)
++        assertEquals(0.5, clip.normalizedAt(384), 1e-12)
++        assertEquals(0.5, clip.normalizedAt(500), 1e-12)
++        assertEquals(-12.0, clip.valueAt(-10), 1e-12)
++        assertEquals(-12.0, clip.valueAt(0), 1e-12)
++        assertEquals(-10.5, clip.valueAt(24), 1e-12)
++        assertEquals(-6.0, clip.valueAt(48), 1e-12)
++        assertEquals(12.0, clip.valueAt(96), 1e-12)
++        assertEquals(3.0, clip.valueAt(144), 1e-12)
++        assertEquals(-6.0, clip.valueAt(192), 1e-12)
++        assertEquals(-6.0, clip.valueAt(240), 1e-12)
++        assertEquals(6.0, clip.valueAt(288), 1e-12)
++        assertEquals(1.304075835865918, clip.valueAt(336), 1e-12)
++        assertEquals(0.0, clip.valueAt(384), 1e-12)
++        assertEquals(0.0, clip.valueAt(500), 1e-12)
++        val sample = clip.sample(0.0, 384.0, 9)
++        assertEquals(-12.0, sample[0], 1e-12)
++        assertEquals(-6.0, sample[1], 1e-12)
++        assertEquals(12.0, sample[2], 1e-12)
++        assertEquals(3.0, sample[3], 1e-12)
++        assertEquals(-6.0, sample[4], 1e-12)
++        assertEquals(-6.0, sample[5], 1e-12)
++        assertEquals(6.0, sample[6], 1e-12)
++        assertEquals(1.304075835865918, sample[7], 1e-12)
++        assertEquals(0.0, sample[8], 1e-12)
++    }
++
++
++    @Test fun delayMatchesGolden() {
++        val input = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
++        fun run(delay: FlDelay, buffer: DoubleArray): DoubleArray {
++            val out = DoubleArray(buffer.size)
++            val frame = DoubleArray(2)
++            for (i in 0 until buffer.size / 2) {
++                delay.processFrame(buffer[2 * i], buffer[2 * i + 1], 48000, frame)
++                out[2 * i] = frame[0]
++                out[2 * i + 1] = frame[1]
++            }
++            return out
++        }
++        assertBuffer(doubleArrayOf(0.7, 0.0, 0.0, 0.0, 0.0, 0.35, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.15, 0.0, 0.0, 0.15, 0.0, 0.0, 0.0, 0.0, 0.075, 0.0, 0.0, 0.075, 0.0, 0.0, 0.0, 0.0, 0.0375, 0.0, 0.0, 0.0375, 0.0, 0.0, 0.0, 0.0, 0.01875, 0.0, 0.0, 0.01875, 0.0, 0.0, 0.0, 0.0, 0.009375, 0.0, 0.0),
++                     run(FlDelay(4, 0.5, 0.3), input), 1e-12)
++        assertBuffer(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
++                     run(FlDelay(0, 0.5, 0.3), input), 1e-12)
++        // Quirk: resizing via delaySamples does not resize the line.
++        val quirk = FlDelay(4, 0.0, 1.0)
++        run(quirk, doubleArrayOf(1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++        quirk.delaySamples = 100
++        assertBuffer(doubleArrayOf(1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
++                     run(quirk, DoubleArray(12)), 1e-12)
++        quirk.delaySamples = 0
++        assertBuffer(doubleArrayOf(0.25, -0.25),
++                     run(quirk, doubleArrayOf(0.25, -0.25)), 1e-12)
++    }
++
++
++    @Test fun mixerMatchesGolden() {
++        val kick = doubleArrayOf(0.0, 0.0, 0.7833269096274834, 0.3916634548137417, 0.9738476308781951, 0.4869238154390976, 0.4273798802338298, 0.2136899401169149, -0.44252044329485246, -0.22126022164742623, -0.977530117665097, -0.4887650588325485, -0.7727644875559871, -0.3863822437779936, 0.016813900484349713, 0.008406950242174856, 0.7936678638491531, 0.39683393192457656, 0.9698898108450863, 0.48494490542254315, 0.4121184852417566, 0.2060592426208783, -0.45753589377532133, -0.22876794688766067, -0.9809362300664916, -0.4904681150332458, -0.7619835839190321, -0.38099179195951605, 0.033623047221136695, 0.016811523610568348, 0.803784426551621, 0.4018922132758105, 0.9656577765492774, 0.4828288882746387, 0.39674057313061206, 0.19837028656530603, -0.47242198639846616, -0.23621099319923308, -0.9840650050816434, -0.4920325025408217, -0.750987246771676, -0.375493623385838, 0.05042268780681477, 0.025211343903407384, 0.8136737375071054, 0.4068368687535527, 0.9611527245021165, 0.48057636225105826, 0.3812504916549401, 0.19062524582747006, -0.4871745124605095, -0.24358725623025476, -0.9869155581206493, -0.4934577790603247, -0.7397785850778934, -0.3698892925389467, 0.06720807252547492, 0.03360403626273746, 0.8233330007380816, 0.4116665003690408, 0.956375928404503, 0.4781879642022515, 0.365652620282618, 0.182826310141309)
++        val bass = doubleArrayOf(0.4, 0.0, 0.38213459565024244, 0.11820808266453582, 0.33013424596387136, 0.22585698935801415, 0.2486439873082658, 0.31333076385099334, 0.14494310179066947, 0.3728156343868905, 0.028294880667081163, 0.3989979946416218, -0.09088083787723476, 0.3895390523512781, -0.20193844183994303, 0.34528374665954953, -0.2949574862164982, 0.2701852722204604, -0.36162885680682444, 0.1709519520935321, -0.3959969986401782, 0.056448003223946885, -0.394991907963546, -0.06309827765729929, -0.3587033665336589, -0.17700817731794083, -0.2903729216800561, -0.27510646367358954, -0.1961043285362798, -0.3486303089654353, -0.08431831977231188, -0.3910120470660388, 0.034999593375778563, -0.3984658435343363, 0.1511910970851921, -0.370325872931093, 0.25387715037705355, -0.3091057950223951, 0.33388511393566395, -0.22027421703905503, 0.3840681146601464, -0.11176619927957035, 0.39994345455336605, 0.0067255601937398855, 0.3800930367834119, 0.12461654540535115, 0.32629004005014295, 0.23137590575527978, 0.2433405258129021, 0.3174671455396611, 0.13865412713401035, 0.37519999070989557, 0.0215821682250599, 0.39941733814984204, -0.09741766149431645, 0.38795592433803455, -0.20771546164667423, 0.34183956323531217, -0.2994586582389595, 0.26518769203287335, -0.3644521047538708, 0.16484739409670265, -0.3968901301810413, 0.04978176940282539)
++        fun build(solo: Boolean = false, muteBass: Boolean = false): FlMixer {
++            val mixer = FlMixer(48000)
++            mixer.addChannel(FlMixerChannel(
++                "1", gainDb = -3.0, pan = -0.5, sends = mapOf("Echo" to 0.4)))
++            mixer.addChannel(FlMixerChannel(
++                "2", pan = 0.5, muted = muteBass, solo = solo,
++                sends = mapOf("Echo" to 0.25)))
++            val echo = FlMixerChannel("Echo", gainDb = -6.0)
++            echo.effects += FlDelay(5, 0.4, 1.0)
++            mixer.addChannel(echo)
++            mixer.master.gainDb = -1.0
++            return mixer
++        }
++        val inputs = mapOf("1" to kick, "2" to bass)
++        assertBuffer(doubleArrayOf(0.1929366127878491, 0.0, 0.8300827313343234, 0.27139238020459705, 0.9620633228073702, 0.4292756041468126, 0.4722570974604419, 0.43783504526536327, -0.2948953585708776, 0.3585805665036582, -0.7680395156648528, 0.29772396346148905, -0.5283374714088224, 0.3657291505218344, 0.09735621331206665, 0.4712319622533907, 0.5976775161740316, 0.5104766683153129, 0.5607595068984998, 0.40391328193966164, -0.0014365631130916594, 0.16085238955332873, -0.6398915327576311, -0.10358519492212007, -0.9187532971592185, -0.29613377294066245, -0.6206209780088361, -0.3597273646749122, 0.04581607899351316, -0.3263908055735041, 0.6060657169992563, -0.28584432156565903, 0.6845942074616856, -0.30479474166531373, 0.24136995857243332, -0.39191213404183656, -0.3514407697196934, -0.4705361567366299, -0.6114223660419547, -0.4446991514732047, -0.31246343231045126, -0.2750100038575295, 0.3448404784424222, -0.010910069305455935, 0.8653724229717622, 0.23221765639966319, 0.8532349990904781, 0.36029222267875854, 0.3047261687178978, 0.36088184761658554, -0.38708905743062194, 0.3050645795976921, -0.7265393243848632, 0.2883767098244845, -0.4949025848361467, 0.3507638530952226, 0.09518010143939885, 0.44689907967697035, 0.5612398841704112, 0.47918901205578607, 0.519557854368785, 0.37384944439870615, -0.021139856959157887, 0.14160301791534366), build().render(inputs))
++        assertBuffer(doubleArrayOf(0.1929366127878491, 0.0, 0.18431938628453026, 0.13765041240307652, 0.15923745795384994, 0.26300492342369386, 0.11993132175330436, 0.3648659879296045, 0.06991207776614047, 0.43413466039633436, 0.013647796087857588, 0.46462337661193825, -0.04383560256838833, 0.45360867035993224, -0.09740329740063668, 0.4020744525452457, -0.14227024576757463, 0.314624121363418, -0.17442861679662702, 0.19906935444986712, -0.19100579897947614, 0.06573231498185551, -0.190521002002741, -0.07347639641613828, -0.17301753133650613, -0.2061216801534451, -0.1400589198856535, -0.32035472808478865, -0.09458926225206339, -0.4059714422531751, -0.040670227532081445, -0.45532393657002523, 0.01688175748718689, -0.46400369970214117, 0.07292574538823951, -0.4312353942594458, 0.12245549364495027, -0.35994611537488985, 0.16104665735758017, -0.256503922013849, 0.1852520028058597, -0.130148997232428, 0.19290933857049375, 0.007831749855357032, 0.18333465765309706, 0.14511291005348154, 0.15738323778421548, 0.26943156617922875, 0.11737324201088872, 0.36968270293307415, 0.06687864409572938, 0.4369111848418662, 0.010409976084901504, 0.46511169183999995, -0.04698858408606672, 0.4517651566255265, -0.10018979398443426, 0.39806378543981985, -0.1444413479765474, 0.30880456183472615, -0.17579038653653545, 0.19196074641849623, -0.19143659341514646, 0.057969649232028506), build(solo = true).render(inputs))
++        assertBuffer(doubleArrayOf(0.0, 0.0, 0.6457633450497932, 0.1337419678015205, 0.8028258648535201, 0.16627068072311876, 0.3523257757071375, 0.07296905733575876, -0.36480743633701807, -0.07555409389267616, -0.80586165355985, -0.1668994131504492, -0.5075964996693891, -0.10512667718808563, 0.174807565452271, 0.03620383220787656, 0.724920750097906, 0.15013600316811493, 0.7264283634819403, 0.150448240123356, 0.17818947385193304, 0.03690424837079834, -0.45311592199006345, -0.09384338010773681, -0.7415122216342853, -0.15357220943316266, -0.46874685513473197, -0.09708065235827125, 0.15875678613973518, 0.03287960696892165, 0.6661164567248798, 0.13795723524767803, 0.6900859669658419, 0.1429214833603017, 0.19181217533445544, 0.03972560222590876, -0.45162124651868485, -0.0935338226819411, -0.7532767127721324, -0.1560087153250198, -0.4848673805319452, -0.10041932248432406, 0.15876531633502328, 0.03288137363021067, 0.6822475870309351, 0.14129810172226592, 0.6894184855190524, 0.14278324342635537, 0.1748512187864789, 0.03621287310941244, -0.4720399643951502, -0.09776267761729206, -0.7583865543192799, -0.15706699816022285, -0.4708013195394615, -0.09750614586819713, 0.17307696771785555, 0.03584541368157305, 0.685974056362421, 0.14206987879070035, 0.6797396551020305, 0.14077869201303556, 0.160417498137153, 0.033223551685184746), build(muteBass = true).render(inputs))
++        val cycle = FlMixer()
++        cycle.addChannel(FlMixerChannel("A", sends = mapOf("B" to 0.5)))
++        cycle.addChannel(FlMixerChannel("B", sends = mapOf("A" to 0.5)))
++        try {
++            cycle.render(mapOf("A" to doubleArrayOf(0.0, 0.0)))
++            fail("send cycle must throw")
++        } catch (expected: IllegalArgumentException) {
++            assertEquals("send cycle: A -> B -> A", expected.message)
++        }
++    }
++
++
++    @Test fun noteRenderingMatchesGolden() {
++        val tempo = FlTempoMap(120.0)
++        val notes = listOf(FlNote(0, 96, 69, 0.8, 0, -0.5, false, false), FlNote(96, 48, 72, 0.6, 0, 0.5, false, false), FlNote(144, 96, 64, 1.0, 0, 0.0, true, false), FlNote(192, 48, 76, 0.9, 0, 0.0, false, true))
++        assertEquals(65.40639132514966, flNoteFreq(36), 1e-9)
++        assertEquals(261.6255653005986, flNoteFreq(60), 1e-9)
++        assertEquals(440.0, flNoteFreq(69), 1e-9)
++        assertEquals(2093.004522404789, flNoteFreq(96), 1e-9)
++        run {
++            val buf = flRenderNotesToBuffer(notes, tempo, 8000, "sine", 0.05)
++            assertEquals(10400, buf.size / 2)
++            var peak = 0.0
++            var sum = 0.0
++            for (v in buf) { peak = maxOf(peak, abs(v)); sum += v }
++            assertEquals(0.36955181300451473, peak, 1e-9)
++            assertEquals(-1.952129029769867, sum, 1e-6)
++            assertEquals(0.0, buf[0], 1e-9)
++            assertEquals(0.0, buf[1], 1e-9)
++            assertEquals(0.31808877660848844, buf[194], 1e-9)
++            assertEquals(0.13175668530990164, buf[195], 1e-9)
++            assertEquals(-0.32384072235817674, buf[388], 1e-9)
++            assertEquals(-0.1341392192494568, buf[389], 1e-9)
++            assertEquals(0.011607902965169474, buf[582], 1e-9)
++            assertEquals(0.004808150838884061, buf[583], 1e-9)
++            assertEquals(0.31202291563961115, buf[776], 1e-9)
++            assertEquals(0.12924412342912306, buf[777], 1e-9)
++            assertEquals(-0.32927307641266407, buf[970], 1e-9)
++            assertEquals(-0.13638937397443793, buf[971], 1e-9)
++            assertEquals(0.02320435033155143, buf[1164], 1e-9)
++            assertEquals(0.009611556613385228, buf[1165], 1e-9)
++            assertEquals(0.3056491257239777, buf[1358], 1e-9)
++            assertEquals(0.1266040132023508, buf[1359], 1e-9)
++            assertEquals(-0.3343804776943477, buf[1552], 1e-9)
++            assertEquals(-0.138504928853793, buf[1553], 1e-9)
++            assertEquals(0.03477789780565655, buf[1746], 1e-9)
++            assertEquals(0.014405476941928445, buf[1747], 1e-9)
++            assertEquals(0.29897369702272064, buf[1940], 1e-9)
++            assertEquals(0.12383896009963552, buf[1941], 1e-9)
++            assertEquals(-0.33915788581479167, buf[2134], 1e-9)
++            assertEquals(-0.14048379609027226, buf[2135], 1e-9)
++            assertEquals(0.04631712369340353, buf[2328], 1e-9)
++            assertEquals(0.01918518080391996, buf[2329], 1e-9)
++            assertEquals(0.29200321737805307, buf[2522], 1e-9)
++            assertEquals(0.12095169289456863, buf[2523], 1e-9)
++            assertEquals(-0.34360058604897226, buf[2716], 1e-9)
++            assertEquals(-0.142324022780828, buf[2717], 1e-9)
++            assertEquals(0.05781064017202002, buf[2910], 1e-9)
++            assertEquals(0.023945951208721568, buf[2911], 1e-9)
++            assertEquals(0.2847445658117836, buf[3104], 1e-9)
++            assertEquals(0.1179450609712791, buf[3105], 1e-9)
++            assertEquals(-0.3477041939881161, buf[3298], 1e-9)
++            assertEquals(-0.14402379284388328, buf[3299], 1e-9)
++            assertEquals(0.06924710452832912, buf[3492], 1e-9)
++            assertEquals(0.02868308985070129, buf[3493], 1e-9)
++            assertEquals(0.27720490573668527, buf[3686], 1e-9)
++            assertEquals(0.11482203151249043, buf[3687], 1e-9)
++            assertEquals(-0.35146465986663655, buf[3880], 1e-9)
++            assertEquals(-0.1455814288116077, buf[3881], 1e-9)
++            assertEquals(0.08061523035275257, buf[4074], 1e-9)
++            assertEquals(0.03339192174594131, buf[4075], 1e-9)
++            assertEquals(0.26939167788700674, buf[4268], 1e-9)
++            assertEquals(0.1115856865712424, buf[4269], 1e-9)
++            assertEquals(-0.35487827255869864, buf[4462], 1e-9)
++            assertEquals(-0.14699539348534874, buf[4463], 1e-9)
++            assertEquals(0.09190379867765364, buf[4656], 1e-9)
++            assertEquals(0.038067799845890656, buf[4657], 1e-9)
++            assertEquals(0.26131259297527665, buf[4850], 1e-9)
++            assertEquals(0.10823922002923995, buf[4851], 1e-9)
++            assertEquals(-0.35794166324071996, buf[5044], 1e-9)
++            assertEquals(-0.14826429145268935, buf[5045], 1e-9)
++            assertEquals(0.10310166904898004, buf[5238], 1e-9)
++            assertEquals(0.0427061096233899, buf[5239], 1e-9)
++            assertEquals(0.252975624082931, buf[5432], 1e-9)
++            assertEquals(0.1047859344449478, buf[5433], 1e-9)
++            assertEquals(-0.3606518087159634, buf[5626], 1e-9)
++            assertEquals(-0.14938687046453925, buf[5627], 1e-9)
++            assertEquals(0.11419779052048956, buf[5820], 1e-9)
++            assertEquals(0.04730227362662845, buf[5821], 1e-9)
++            assertEquals(0.24438899879176362, buf[6014], 1e-9)
++            assertEquals(0.10122923779433043, buf[6015], 1e-9)
++            assertEquals(-0.3630060343980055, buf[6208], 1e-9)
++            assertEquals(-0.15036202267092816, buf[6209], 1e-9)
++            assertEquals(0.1251812125600222, buf[6402], 1e-9)
++            assertEquals(0.051851755996670426, buf[6403], 1e-9)
++            assertEquals(0.2355611910641989, buf[6596], 1e-9)
++            assertEquals(0.09757264010755111, buf[6597], 1e-9)
++            assertEquals(-0.3650020169503547, buf[6790], 1e-9)
++            assertEquals(-0.15118878571437125, buf[6791], 1e-9)
++            assertEquals(0.13604109585610868, buf[6984], 1e-9)
++            assertEquals(0.05635006694369848, buf[6985], 1e-9)
++            assertEquals(0.22650091288070043, buf[7178], 1e-9)
++            assertEquals(0.09381975000507298, buf[7179], 1e-9)
++            assertEquals(-0.3666377865792005, buf[7372], 1e-9)
++            assertEquals(-0.15186634367955718, buf[7373], 1e-9)
++            assertEquals(0.1467667230150254, buf[7566], 1e-9)
++            assertEquals(0.060792767177879, buf[7567], 1e-9)
++            assertEquals(0.2172171056419748, buf[7760], 1e-9)
++            assertEquals(0.08997427113633531, buf[7761], 1e-9)
++            assertEquals(-0.3679117289774081, buf[7954], 1e-9)
++            assertEquals(-0.15239402789857687, buf[7955], 1e-9)
++            assertEquals(-0.08949394673497545, buf[8148], 1e-9)
++            assertEquals(-0.23087937264248437, buf[8149], 1e-9)
++            assertEquals(0.11431396351767459, buf[8342], 1e-9)
++            assertEquals(0.2577844814645256, buf[8343], 1e-9)
++            assertEquals(-0.035760518633113025, buf[8536], 1e-9)
++            assertEquals(-0.05629553905605503, buf[8537], 1e-9)
++            assertEquals(-0.07567272354827394, buf[8730], 1e-9)
++            assertEquals(-0.19539528716488125, buf[8731], 1e-9)
++            assertEquals(0.11245654019672, buf[8924], 1e-9)
++            assertEquals(0.2714941045204765, buf[8925], 1e-9)
++            assertEquals(-0.0437158005924908, buf[9118], 1e-9)
++            assertEquals(-0.10553927868038904, buf[9119], 1e-9)
++            assertEquals(-0.06357656149181473, buf[9312], 1e-9)
++            assertEquals(-0.15348739700258612, buf[9313], 1e-9)
++            assertEquals(0.11480270577854866, buf[9506], 1e-9)
++            assertEquals(0.2771582492877002, buf[9507], 1e-9)
++            assertEquals(-0.06478786824905661, buf[9700], 1e-9)
++            assertEquals(-0.15641175020411366, buf[9701], 1e-9)
++            assertEquals(-0.04236140132045746, buf[9894], 1e-9)
++            assertEquals(-0.10226946958897792, buf[9895], 1e-9)
++            assertEquals(0.11215345154822848, buf[10088], 1e-9)
++            assertEquals(0.2707623837946869, buf[10089], 1e-9)
++            assertEquals(-0.08304081593416081, buf[10282], 1e-9)
++            assertEquals(-0.2004782640587788, buf[10283], 1e-9)
++            assertEquals(-0.01930296592320002, buf[10476], 1e-9)
++            assertEquals(-0.04660148212581517, buf[10477], 1e-9)
++            assertEquals(0.10462405472836471, buf[10670], 1e-9)
++            assertEquals(0.252584811875683, buf[10671], 1e-9)
++            assertEquals(-0.09768040159681429, buf[10864], 1e-9)
++            assertEquals(-0.23582135031307955, buf[10865], 1e-9)
++            assertEquals(0.0045954010571206275, buf[11058], 1e-9)
++            assertEquals(0.011094279556644274, buf[11059], 1e-9)
++            assertEquals(0.09254214259736365, buf[11252], 1e-9)
++            assertEquals(0.2234164957496202, buf[11253], 1e-9)
++            assertEquals(-0.10806961171226401, buf[11446], 1e-9)
++            assertEquals(-0.260903122276142, buf[11447], 1e-9)
++            assertEquals(0.028293807963953803, buf[11640], 1e-9)
++            assertEquals(0.06830729491775715, buf[11641], 1e-9)
++            assertEquals(0.07643343641603723, buf[11834], 1e-9)
++            assertEquals(0.18452663881437867, buf[11835], 1e-9)
++            assertEquals(-0.005545901250935839, buf[12028], 1e-9)
++            assertEquals(-0.013388990015591212, buf[12029], 1e-9)
++            assertEquals(0.0021396229125372882, buf[12222], 1e-9)
++            assertEquals(0.005165506653811743, buf[12223], 1e-9)
++            assertEquals(0.0020772222461756316, buf[12416], 1e-9)
++            assertEquals(0.0050148581187803125, buf[12417], 1e-9)
++            assertEquals(-0.00360750330689735, buf[12610], 1e-9)
++            assertEquals(-0.008709283409817371, buf[12611], 1e-9)
++            assertEquals(0.0, buf[12804], 1e-9)
++            assertEquals(0.0, buf[12805], 1e-9)
++            assertEquals(0.0, buf[12998], 1e-9)
++            assertEquals(0.0, buf[12999], 1e-9)
++            assertEquals(0.0, buf[13192], 1e-9)
++            assertEquals(0.0, buf[13193], 1e-9)
++            assertEquals(0.0, buf[13386], 1e-9)
++            assertEquals(0.0, buf[13387], 1e-9)
++            assertEquals(0.0, buf[13580], 1e-9)
++            assertEquals(0.0, buf[13581], 1e-9)
++            assertEquals(0.0, buf[13774], 1e-9)
++            assertEquals(0.0, buf[13775], 1e-9)
++            assertEquals(0.0, buf[13968], 1e-9)
++            assertEquals(0.0, buf[13969], 1e-9)
++            assertEquals(0.0, buf[14162], 1e-9)
++            assertEquals(0.0, buf[14163], 1e-9)
++            assertEquals(0.0, buf[14356], 1e-9)
++            assertEquals(0.0, buf[14357], 1e-9)
++            assertEquals(0.0, buf[14550], 1e-9)
++            assertEquals(0.0, buf[14551], 1e-9)
++            assertEquals(0.0, buf[14744], 1e-9)
++            assertEquals(0.0, buf[14745], 1e-9)
++            assertEquals(0.0, buf[14938], 1e-9)
++            assertEquals(0.0, buf[14939], 1e-9)
++            assertEquals(0.0, buf[15132], 1e-9)
++            assertEquals(0.0, buf[15133], 1e-9)
++            assertEquals(0.0, buf[15326], 1e-9)
++            assertEquals(0.0, buf[15327], 1e-9)
++            assertEquals(0.0, buf[15520], 1e-9)
++            assertEquals(0.0, buf[15521], 1e-9)
++            assertEquals(0.0, buf[15714], 1e-9)
++            assertEquals(0.0, buf[15715], 1e-9)
++            assertEquals(0.0, buf[15908], 1e-9)
++            assertEquals(0.0, buf[15909], 1e-9)
++            assertEquals(0.0, buf[16102], 1e-9)
++            assertEquals(0.0, buf[16103], 1e-9)
++            assertEquals(0.0, buf[16296], 1e-9)
++            assertEquals(0.0, buf[16297], 1e-9)
++            assertEquals(0.0, buf[16490], 1e-9)
++            assertEquals(0.0, buf[16491], 1e-9)
++            assertEquals(0.0, buf[16684], 1e-9)
++            assertEquals(0.0, buf[16685], 1e-9)
++            assertEquals(0.0, buf[16878], 1e-9)
++            assertEquals(0.0, buf[16879], 1e-9)
++            assertEquals(0.0, buf[17072], 1e-9)
++            assertEquals(0.0, buf[17073], 1e-9)
++            assertEquals(0.0, buf[17266], 1e-9)
++            assertEquals(0.0, buf[17267], 1e-9)
++            assertEquals(0.0, buf[17460], 1e-9)
++            assertEquals(0.0, buf[17461], 1e-9)
++            assertEquals(0.0, buf[17654], 1e-9)
++            assertEquals(0.0, buf[17655], 1e-9)
++            assertEquals(0.0, buf[17848], 1e-9)
++            assertEquals(0.0, buf[17849], 1e-9)
++            assertEquals(0.0, buf[18042], 1e-9)
++            assertEquals(0.0, buf[18043], 1e-9)
++            assertEquals(0.0, buf[18236], 1e-9)
++            assertEquals(0.0, buf[18237], 1e-9)
++            assertEquals(0.0, buf[18430], 1e-9)
++            assertEquals(0.0, buf[18431], 1e-9)
++            assertEquals(0.0, buf[18624], 1e-9)
++            assertEquals(0.0, buf[18625], 1e-9)
++            assertEquals(0.0, buf[18818], 1e-9)
++            assertEquals(0.0, buf[18819], 1e-9)
++            assertEquals(0.0, buf[19012], 1e-9)
++            assertEquals(0.0, buf[19013], 1e-9)
++            assertEquals(0.0, buf[19206], 1e-9)
++            assertEquals(0.0, buf[19207], 1e-9)
++            assertEquals(0.0, buf[19400], 1e-9)
++            assertEquals(0.0, buf[19401], 1e-9)
++            assertEquals(0.0, buf[19594], 1e-9)
++            assertEquals(0.0, buf[19595], 1e-9)
++            assertEquals(0.0, buf[19788], 1e-9)
++            assertEquals(0.0, buf[19789], 1e-9)
++            assertEquals(0.0, buf[19982], 1e-9)
++            assertEquals(0.0, buf[19983], 1e-9)
++            assertEquals(0.0, buf[20176], 1e-9)
++            assertEquals(0.0, buf[20177], 1e-9)
++            assertEquals(0.0, buf[20370], 1e-9)
++            assertEquals(0.0, buf[20371], 1e-9)
++            assertEquals(0.0, buf[20564], 1e-9)
++            assertEquals(0.0, buf[20565], 1e-9)
++            assertEquals(0.0, buf[20758], 1e-9)
++            assertEquals(0.0, buf[20759], 1e-9)
++        }
++        run {
++            val buf = flRenderNotesToBuffer(notes, tempo, 8000, "triangle", 0.05)
++            assertEquals(10400, buf.size / 2)
++            var peak = 0.0
++            var sum = 0.0
++            for (v in buf) { peak = maxOf(peak, abs(v)); sum += v }
++            assertEquals(0.36955181300451473, peak, 1e-9)
++            assertEquals(-0.5451253039482034, sum, 1e-6)
++            assertEquals(0.0, buf[0], 1e-9)
++            assertEquals(0.0, buf[1], 1e-9)
++            assertEquals(-0.12564761642153496, buf[194], 1e-9)
++            assertEquals(-0.05204494680165219, buf[195], 1e-9)
++            assertEquals(-0.1182565801614448, buf[388], 1e-9)
++            assertEquals(-0.048983479342731534, buf[389], 1e-9)
++            assertEquals(0.3621607767444259, buf[582], 1e-9)
++            assertEquals(0.15001190548711582, buf[583], 1e-9)
++            assertEquals(-0.13303865268162507, buf[776], 1e-9)
++            assertEquals(-0.05510641426057284, buf[777], 1e-9)
++            assertEquals(-0.11086554390135336, buf[970], 1e-9)
++            assertEquals(-0.04592201188381034, buf[971], 1e-9)
++            assertEquals(0.35476974048433707, buf[1164], 1e-9)
++            assertEquals(0.1469504380281957, buf[1165], 1e-9)
++            assertEquals(-0.14042968894172442, buf[1358], 1e-9)
++            assertEquals(-0.05816788171949731, buf[1359], 1e-9)
++            assertEquals(-0.10347450764126453, buf[1552], 1e-9)
++            assertEquals(-0.042860544424890235, buf[1553], 1e-9)
++            assertEquals(0.347378704224243, buf[1746], 1e-9)
++            assertEquals(0.1438889705692734, buf[1747], 1e-9)
++            assertEquals(-0.14782072520180797, buf[1940], 1e-9)
++            assertEquals(-0.061229349178415236, buf[1941], 1e-9)
++            assertEquals(-0.09608347138118097, buf[2134], 1e-9)
++            assertEquals(-0.0397990769659723, buf[2135], 1e-9)
++            assertEquals(0.3399876679641594, buf[2328], 1e-9)
++            assertEquals(0.14082750311035547, buf[2329], 1e-9)
++            assertEquals(-0.15521176146188106, buf[2522], 1e-9)
++            assertEquals(-0.06429081663732882, buf[2523], 1e-9)
++            assertEquals(-0.08869243512106588, buf[2716], 1e-9)
++            assertEquals(-0.03673760950704131, buf[2717], 1e-9)
++            assertEquals(0.33259663170405485, buf[2910], 1e-9)
++            assertEquals(0.13776603565142886, buf[2911], 1e-9)
++            assertEquals(-0.16260279772198563, buf[3104], 1e-9)
++            assertEquals(-0.06735228409625546, buf[3105], 1e-9)
++            assertEquals(-0.08130139886098232, buf[3298], 1e-9)
++            assertEquals(-0.03367614204812338, buf[3299], 1e-9)
++            assertEquals(0.32520559544397126, buf[3492], 1e-9)
++            assertEquals(0.13470456819251092, buf[3493], 1e-9)
++            assertEquals(-0.16999383398206921, buf[3686], 1e-9)
++            assertEquals(-0.07041375155517339, buf[3687], 1e-9)
++            assertEquals(-0.07391036260089875, buf[3880], 1e-9)
++            assertEquals(-0.030614674589205446, buf[3881], 1e-9)
++            assertEquals(0.3178145591838877, buf[4074], 1e-9)
++            assertEquals(0.13164310073359298, buf[4075], 1e-9)
++            assertEquals(-0.17738487024215277, buf[4268], 1e-9)
++            assertEquals(-0.07347521901409132, buf[4269], 1e-9)
++            assertEquals(-0.06651932634081517, buf[4462], 1e-9)
++            assertEquals(-0.02755320713028751, buf[4463], 1e-9)
++            assertEquals(0.3104235229238041, buf[4656], 1e-9)
++            assertEquals(0.12858163327467503, buf[4657], 1e-9)
++            assertEquals(-0.18477590650225736, buf[4850], 1e-9)
++            assertEquals(-0.07653668647301796, buf[4851], 1e-9)
++            assertEquals(-0.0591282900807526, buf[5044], 1e-9)
++            assertEquals(-0.024491739671378274, buf[5045], 1e-9)
++            assertEquals(0.30303248666367855, buf[5238], 1e-9)
++            assertEquals(0.12552016581573971, buf[5239], 1e-9)
++            assertEquals(-0.19216694276238294, buf[5432], 1e-9)
++            assertEquals(-0.0795981539319533, buf[5433], 1e-9)
++            assertEquals(-0.05173725382062702, buf[5626], 1e-9)
++            assertEquals(-0.021430272212442942, buf[5627], 1e-9)
++            assertEquals(0.295641450403595, buf[5820], 1e-9)
++            assertEquals(0.12245869835682179, buf[5821], 1e-9)
++            assertEquals(-0.19955797902246653, buf[6014], 1e-9)
++            assertEquals(-0.08265962139087124, buf[6015], 1e-9)
++            assertEquals(-0.044346217560543445, buf[6208], 1e-9)
++            assertEquals(-0.018368804753525005, buf[6209], 1e-9)
++            assertEquals(0.28825041414351144, buf[6402], 1e-9)
++            assertEquals(0.11939723089790384, buf[6403], 1e-9)
++            assertEquals(-0.20694901528255008, buf[6596], 1e-9)
++            assertEquals(-0.08572108884978916, buf[6597], 1e-9)
++            assertEquals(-0.036955181300459876, buf[6790], 1e-9)
++            assertEquals(-0.015307337294607072, buf[6791], 1e-9)
++            assertEquals(0.28085937788342785, buf[6984], 1e-9)
++            assertEquals(0.11633576343898591, buf[6985], 1e-9)
++            assertEquals(-0.21434005154263366, buf[7178], 1e-9)
++            assertEquals(-0.0887825563087071, buf[7179], 1e-9)
++            assertEquals(-0.0295641450403763, buf[7372], 1e-9)
++            assertEquals(-0.012245869835689137, buf[7373], 1e-9)
++            assertEquals(0.27346834162334427, buf[7566], 1e-9)
++            assertEquals(0.11327429598006797, buf[7567], 1e-9)
++            assertEquals(-0.22173108780271722, buf[7760], 1e-9)
++            assertEquals(-0.09184402376762503, buf[7761], 1e-9)
++            assertEquals(-0.02217310878029273, buf[7954], 1e-9)
++            assertEquals(-0.009184402376771204, buf[7955], 1e-9)
++            assertEquals(0.05389533349260325, buf[8148], 1e-9)
++            assertEquals(0.10505080709106993, buf[8149], 1e-9)
++            assertEquals(0.020047911459981395, buf[8342], 1e-9)
++            assertEquals(0.06846845807080768, buf[8343], 1e-9)
++            assertEquals(-0.10212960335834619, buf[8536], 1e-9)
++            assertEquals(-0.24535877833428213, buf[8537], 1e-9)
++            assertEquals(0.06643185937602837, buf[8730], 1e-9)
++            assertEquals(0.14079081420520698, buf[8731], 1e-9)
++            assertEquals(0.01480856658932327, buf[8924], 1e-9)
++            assertEquals(0.03575104229924932, buf[8925], 1e-9)
++            assertEquals(-0.08625405171764182, buf[9118], 1e-9)
++            assertEquals(-0.20823570146636117, buf[9119], 1e-9)
++            assertEquals(0.07191052257308865, buf[9312], 1e-9)
++            assertEquals(0.17360735887328718, buf[9313], 1e-9)
++            assertEquals(-0.0004650374447684726, buf[9506], 1e-9)
++            assertEquals(-0.0011226997061713755, buf[9507], 1e-9)
++            assertEquals(-0.07098044768355496, buf[9700], 1e-9)
++            assertEquals(-0.17136195946095228, buf[9701], 1e-9)
++            assertEquals(0.08718412660717875, buf[9894], 1e-9)
++            assertEquals(0.21048110087870392, buf[9895], 1e-9)
++            assertEquals(-0.015738641478858586, buf[10088], 1e-9)
++            assertEquals(-0.037996441711588134, buf[10089], 1e-9)
++            assertEquals(-0.05570684364946159, buf[10282], 1e-9)
++            assertEquals(-0.13448821745552766, buf[10283], 1e-9)
++            assertEquals(0.10245773064127213, buf[10476], 1e-9)
++            assertEquals(0.24735484288412857, buf[10477], 1e-9)
++            assertEquals(-0.031012245512951956, buf[10670], 1e-9)
++            assertEquals(-0.07487018371701276, buf[10671], 1e-9)
++            assertEquals(-0.04043323961537475, buf[10864], 1e-9)
++            assertEquals(-0.0976144754501188, buf[10865], 1e-9)
++            assertEquals(0.11187872474369492, buf[11058], 1e-9)
++            assertEquals(0.2700991346172346, buf[11059], 1e-9)
++            assertEquals(-0.04628584954703881, buf[11252], 1e-9)
++            assertEquals(-0.11174392572242164, buf[11253], 1e-9)
++            assertEquals(-0.02515963558127484, buf[11446], 1e-9)
++            assertEquals(-0.060740733444678396, buf[11447], 1e-9)
++            assertEquals(0.09660512070960155, buf[11640], 1e-9)
++            assertEquals(0.23322539261180994, buf[11641], 1e-9)
++            assertEquals(-0.06155945358113218, buf[11834], 1e-9)
++            assertEquals(-0.14861766772784626, buf[11835], 1e-9)
++            assertEquals(-0.0004819681750289241, buf[12028], 1e-9)
++            assertEquals(-0.001163574104787038, buf[12029], 1e-9)
++            assertEquals(0.0034281940292050935, buf[12222], 1e-9)
++            assertEquals(0.008276392519753402, buf[12223], 1e-9)
++            assertEquals(-0.002800043590904711, buf[12416], 1e-9)
++            assertEquals(-0.006759903212398014, buf[12417], 1e-9)
++            assertEquals(0.00016975397602080996, buf[12610], 1e-9)
++            assertEquals(0.0004098223511761965, buf[12611], 1e-9)
++            assertEquals(0.0, buf[12804], 1e-9)
++            assertEquals(0.0, buf[12805], 1e-9)
++            assertEquals(0.0, buf[12998], 1e-9)
++            assertEquals(0.0, buf[12999], 1e-9)
++            assertEquals(0.0, buf[13192], 1e-9)
++            assertEquals(0.0, buf[13193], 1e-9)
++            assertEquals(0.0, buf[13386], 1e-9)
++            assertEquals(0.0, buf[13387], 1e-9)
++            assertEquals(0.0, buf[13580], 1e-9)
++            assertEquals(0.0, buf[13581], 1e-9)
++            assertEquals(0.0, buf[13774], 1e-9)
++            assertEquals(0.0, buf[13775], 1e-9)
++            assertEquals(0.0, buf[13968], 1e-9)
++            assertEquals(0.0, buf[13969], 1e-9)
++            assertEquals(0.0, buf[14162], 1e-9)
++            assertEquals(0.0, buf[14163], 1e-9)
++            assertEquals(0.0, buf[14356], 1e-9)
++            assertEquals(0.0, buf[14357], 1e-9)
++            assertEquals(0.0, buf[14550], 1e-9)
++            assertEquals(0.0, buf[14551], 1e-9)
++            assertEquals(0.0, buf[14744], 1e-9)
++            assertEquals(0.0, buf[14745], 1e-9)
++            assertEquals(0.0, buf[14938], 1e-9)
++            assertEquals(0.0, buf[14939], 1e-9)
++            assertEquals(0.0, buf[15132], 1e-9)
++            assertEquals(0.0, buf[15133], 1e-9)
++            assertEquals(0.0, buf[15326], 1e-9)
++            assertEquals(0.0, buf[15327], 1e-9)
++            assertEquals(0.0, buf[15520], 1e-9)
++            assertEquals(0.0, buf[15521], 1e-9)
++            assertEquals(0.0, buf[15714], 1e-9)
++            assertEquals(0.0, buf[15715], 1e-9)
++            assertEquals(0.0, buf[15908], 1e-9)
++            assertEquals(0.0, buf[15909], 1e-9)
++            assertEquals(0.0, buf[16102], 1e-9)
++            assertEquals(0.0, buf[16103], 1e-9)
++            assertEquals(0.0, buf[16296], 1e-9)
++            assertEquals(0.0, buf[16297], 1e-9)
++            assertEquals(0.0, buf[16490], 1e-9)
++            assertEquals(0.0, buf[16491], 1e-9)
++            assertEquals(0.0, buf[16684], 1e-9)
++            assertEquals(0.0, buf[16685], 1e-9)
++            assertEquals(0.0, buf[16878], 1e-9)
++            assertEquals(0.0, buf[16879], 1e-9)
++            assertEquals(0.0, buf[17072], 1e-9)
++            assertEquals(0.0, buf[17073], 1e-9)
++            assertEquals(0.0, buf[17266], 1e-9)
++            assertEquals(0.0, buf[17267], 1e-9)
++            assertEquals(0.0, buf[17460], 1e-9)
++            assertEquals(0.0, buf[17461], 1e-9)
++            assertEquals(0.0, buf[17654], 1e-9)
++            assertEquals(0.0, buf[17655], 1e-9)
++            assertEquals(0.0, buf[17848], 1e-9)
++            assertEquals(0.0, buf[17849], 1e-9)
++            assertEquals(0.0, buf[18042], 1e-9)
++            assertEquals(0.0, buf[18043], 1e-9)
++            assertEquals(0.0, buf[18236], 1e-9)
++            assertEquals(0.0, buf[18237], 1e-9)
++            assertEquals(0.0, buf[18430], 1e-9)
++            assertEquals(0.0, buf[18431], 1e-9)
++            assertEquals(0.0, buf[18624], 1e-9)
++            assertEquals(0.0, buf[18625], 1e-9)
++            assertEquals(0.0, buf[18818], 1e-9)
++            assertEquals(0.0, buf[18819], 1e-9)
++            assertEquals(0.0, buf[19012], 1e-9)
++            assertEquals(0.0, buf[19013], 1e-9)
++            assertEquals(0.0, buf[19206], 1e-9)
++            assertEquals(0.0, buf[19207], 1e-9)
++            assertEquals(0.0, buf[19400], 1e-9)
++            assertEquals(0.0, buf[19401], 1e-9)
++            assertEquals(0.0, buf[19594], 1e-9)
++            assertEquals(0.0, buf[19595], 1e-9)
++            assertEquals(0.0, buf[19788], 1e-9)
++            assertEquals(0.0, buf[19789], 1e-9)
++            assertEquals(0.0, buf[19982], 1e-9)
++            assertEquals(0.0, buf[19983], 1e-9)
++            assertEquals(0.0, buf[20176], 1e-9)
++            assertEquals(0.0, buf[20177], 1e-9)
++            assertEquals(0.0, buf[20370], 1e-9)
++            assertEquals(0.0, buf[20371], 1e-9)
++            assertEquals(0.0, buf[20564], 1e-9)
++            assertEquals(0.0, buf[20565], 1e-9)
++            assertEquals(0.0, buf[20758], 1e-9)
++            assertEquals(0.0, buf[20759], 1e-9)
++        }
++        run {
++            val buf = flRenderNotesToBuffer(notes, tempo, 8000, "saw", 0.05)
++            assertEquals(10400, buf.size / 2)
++            var peak = 0.0
++            var sum = 0.0
++            for (v in buf) { peak = maxOf(peak, abs(v)); sum += v }
++            assertEquals(0.36955181300451473, peak, 1e-9)
++            assertEquals(-9.293592769808473, sum, 1e-6)
++            assertEquals(0.0, buf[0], 1e-9)
++            assertEquals(0.0, buf[1], 1e-9)
++            assertEquals(-0.12195209829148988, buf[194], 1e-9)
++            assertEquals(-0.050514213072191866, buf[195], 1e-9)
++            assertEquals(0.12564761642153496, buf[388], 1e-9)
++            assertEquals(0.05204494680165219, buf[389], 1e-9)
++            assertEquals(-0.3658562948744703, buf[582], 1e-9)
++            assertEquals(-0.15154263921657585, buf[583], 1e-9)
++            assertEquals(-0.1182565801614448, buf[776], 1e-9)
++            assertEquals(-0.048983479342731534, buf[777], 1e-9)
++            assertEquals(0.12934313455158067, buf[970], 1e-9)
++            assertEquals(0.053575680531112786, buf[971], 1e-9)
++            assertEquals(-0.3621607767444259, buf[1164], 1e-9)
++            assertEquals(-0.15001190548711582, buf[1165], 1e-9)
++            assertEquals(-0.11456106203139514, buf[1358], 1e-9)
++            assertEquals(-0.04745274561326931, buf[1359], 1e-9)
++            assertEquals(0.13303865268162507, buf[1552], 1e-9)
++            assertEquals(0.05510641426057284, buf[1553], 1e-9)
++            assertEquals(-0.35846525861437883, buf[1746], 1e-9)
++            assertEquals(-0.14848117175765466, buf[1747], 1e-9)
++            assertEquals(-0.11086554390135336, buf[1940], 1e-9)
++            assertEquals(-0.04592201188381034, buf[1941], 1e-9)
++            assertEquals(0.13673417081166686, buf[2134], 1e-9)
++            assertEquals(0.056637147990031805, buf[2135], 1e-9)
++            assertEquals(-0.35476974048433707, buf[2328], 1e-9)
++            assertEquals(-0.1469504380281957, buf[2329], 1e-9)
++            assertEquals(-0.10717002577131683, buf[2522], 1e-9)
++            assertEquals(-0.04439127815435355, buf[2523], 1e-9)
++            assertEquals(0.14042968894172442, buf[2716], 1e-9)
++            assertEquals(0.05816788171949731, buf[2717], 1e-9)
++            assertEquals(-0.35107422235428476, buf[2910], 1e-9)
++            assertEquals(-0.14541970429873238, buf[2911], 1e-9)
++            assertEquals(-0.10347450764126453, buf[3104], 1e-9)
++            assertEquals(-0.042860544424890235, buf[3105], 1e-9)
++            assertEquals(0.14412520707176618, buf[3298], 1e-9)
++            assertEquals(0.05969861544895627, buf[3299], 1e-9)
++            assertEquals(-0.347378704224243, buf[3492], 1e-9)
++            assertEquals(-0.1438889705692734, buf[3493], 1e-9)
++            assertEquals(-0.09977898951122274, buf[3686], 1e-9)
++            assertEquals(-0.04132981069543126, buf[3687], 1e-9)
++            assertEquals(0.14782072520180797, buf[3880], 1e-9)
++            assertEquals(0.061229349178415236, buf[3881], 1e-9)
++            assertEquals(-0.34368318609420123, buf[4074], 1e-9)
++            assertEquals(-0.14235823683981447, buf[4075], 1e-9)
++            assertEquals(-0.09608347138118097, buf[4268], 1e-9)
++            assertEquals(-0.0397990769659723, buf[4269], 1e-9)
++            assertEquals(0.15151624333184976, buf[4462], 1e-9)
++            assertEquals(0.0627600829078742, buf[4463], 1e-9)
++            assertEquals(-0.3399876679641594, buf[4656], 1e-9)
++            assertEquals(-0.14082750311035547, buf[4657], 1e-9)
++            assertEquals(-0.09238795325112868, buf[4850], 1e-9)
++            assertEquals(-0.03826834323650898, buf[4851], 1e-9)
++            assertEquals(0.15521176146188106, buf[5044], 1e-9)
++            assertEquals(0.06429081663732882, buf[5045], 1e-9)
++            assertEquals(-0.3362921498340966, buf[5238], 1e-9)
++            assertEquals(-0.1392967693808878, buf[5239], 1e-9)
++            assertEquals(-0.08869243512106588, buf[5432], 1e-9)
++            assertEquals(-0.03673760950704131, buf[5433], 1e-9)
++            assertEquals(0.15890727959194384, buf[5626], 1e-9)
++            assertEquals(0.06582155036679649, buf[5627], 1e-9)
++            assertEquals(-0.33259663170405485, buf[5820], 1e-9)
++            assertEquals(-0.13776603565142886, buf[5821], 1e-9)
++            assertEquals(-0.0849969169910241, buf[6014], 1e-9)
++            assertEquals(-0.035206875777582344, buf[6015], 1e-9)
++            assertEquals(0.16260279772198563, buf[6208], 1e-9)
++            assertEquals(0.06735228409625546, buf[6209], 1e-9)
++            assertEquals(-0.328901113574013, buf[6402], 1e-9)
++            assertEquals(-0.13623530192196986, buf[6403], 1e-9)
++            assertEquals(-0.08130139886098232, buf[6596], 1e-9)
++            assertEquals(-0.03367614204812338, buf[6597], 1e-9)
++            assertEquals(0.16629831585202742, buf[6790], 1e-9)
++            assertEquals(0.06888301782571443, buf[6791], 1e-9)
++            assertEquals(-0.32520559544397126, buf[6984], 1e-9)
++            assertEquals(-0.13470456819251092, buf[6985], 1e-9)
++            assertEquals(-0.07760588073094053, buf[7178], 1e-9)
++            assertEquals(-0.03214540831866441, buf[7179], 1e-9)
++            assertEquals(0.16999383398206921, buf[7372], 1e-9)
++            assertEquals(0.07041375155517339, buf[7373], 1e-9)
++            assertEquals(-0.3215100773139295, buf[7566], 1e-9)
++            assertEquals(-0.13317383446305195, buf[7567], 1e-9)
++            assertEquals(-0.07391036260089875, buf[7760], 1e-9)
++            assertEquals(-0.030614674589205446, buf[7761], 1e-9)
++            assertEquals(0.17368935211211098, buf[7954], 1e-9)
++            assertEquals(0.07194448528463235, buf[7955], 1e-9)
++            assertEquals(0.06311537164969018, buf[8148], 1e-9)
++            assertEquals(0.18231158714595333, buf[8149], 1e-9)
++            assertEquals(-0.07551861507139347, buf[8342], 1e-9)
++            assertEquals(-0.1761680349071455, buf[8343], 1e-9)
++            assertEquals(0.013862058258213385, buf[8536], 1e-9)
++            assertEquals(0.019019226490749705, buf[8537], 1e-9)
++            assertEquals(0.07382711739358017, buf[8730], 1e-9)
++            assertEquals(0.20202214154385534, buf[8731], 1e-9)
++            assertEquals(-0.06480679814942511, buf[8924], 1e-9)
++            assertEquals(-0.15645745102631767, buf[8925], 1e-9)
++            assertEquals(0.014275488995942567, buf[9118], 1e-9)
++            assertEquals(0.03446407914351242, buf[9119], 1e-9)
++            assertEquals(0.09335777614130779, buf[9312], 1e-9)
++            assertEquals(0.22538560931333657, buf[9313], 1e-9)
++            assertEquals(-0.05716999613237924, buf[9506], 1e-9)
++            assertEquals(-0.13802058002360731, buf[9507], 1e-9)
++            assertEquals(0.02191229101298599, buf[9700], 1e-9)
++            assertEquals(0.05290095014621686, buf[9701], 1e-9)
++            assertEquals(0.10099457815835285, buf[9894], 1e-9)
++            assertEquals(0.24382248031604495, buf[9895], 1e-9)
++            assertEquals(-0.04953319411533418, buf[10088], 1e-9)
++            assertEquals(-0.11958370902089895, buf[10089], 1e-9)
++            assertEquals(0.02954909303003268, buf[10282], 1e-9)
++            assertEquals(0.07133782114892917, buf[10283], 1e-9)
++            assertEquals(0.10863138017539954, buf[10476], 1e-9)
++            assertEquals(0.26225935131875727, buf[10477], 1e-9)
++            assertEquals(-0.041896392098287494, buf[10670], 1e-9)
++            assertEquals(-0.10114683801818662, buf[10671], 1e-9)
++            assertEquals(0.037185895047076103, buf[10864], 1e-9)
++            assertEquals(0.08977469215163361, buf[10865], 1e-9)
++            assertEquals(-0.11334187722661093, buf[11058], 1e-9)
++            assertEquals(-0.2736314971853103, buf[11059], 1e-9)
++            assertEquals(-0.034259590081244067, buf[11252], 1e-9)
++            assertEquals(-0.08270996701548218, buf[11253], 1e-9)
++            assertEquals(0.04482269706412605, buf[11446], 1e-9)
++            assertEquals(0.1082115631543538, buf[11447], 1e-9)
++            assertEquals(-0.10570507520956425, buf[11640], 1e-9)
++            assertEquals(-0.255194626182598, buf[11641], 1e-9)
++            assertEquals(-0.026622788064197385, buf[11834], 1e-9)
++            assertEquals(-0.06427309601276987, buf[11835], 1e-9)
++            assertEquals(0.002557528661969149, buf[12028], 1e-9)
++            assertEquals(0.0061744203818838335, buf[12029], 1e-9)
++            assertEquals(-0.004133662845049139, buf[12222], 1e-9)
++            assertEquals(-0.009979544902795384, buf[12223], 1e-9)
++            assertEquals(-0.0006919103599201577, buf[12416], 1e-9)
++            assertEquals(-0.0016704193748656939, buf[12417], 1e-9)
++            assertEquals(0.0018935403802660942, buf[12610], 1e-9)
++            assertEquals(0.004571410866939511, buf[12611], 1e-9)
++            assertEquals(0.0, buf[12804], 1e-9)
++            assertEquals(0.0, buf[12805], 1e-9)
++            assertEquals(0.0, buf[12998], 1e-9)
++            assertEquals(0.0, buf[12999], 1e-9)
++            assertEquals(0.0, buf[13192], 1e-9)
++            assertEquals(0.0, buf[13193], 1e-9)
++            assertEquals(0.0, buf[13386], 1e-9)
++            assertEquals(0.0, buf[13387], 1e-9)
++            assertEquals(0.0, buf[13580], 1e-9)
++            assertEquals(0.0, buf[13581], 1e-9)
++            assertEquals(0.0, buf[13774], 1e-9)
++            assertEquals(0.0, buf[13775], 1e-9)
++            assertEquals(0.0, buf[13968], 1e-9)
++            assertEquals(0.0, buf[13969], 1e-9)
++            assertEquals(0.0, buf[14162], 1e-9)
++            assertEquals(0.0, buf[14163], 1e-9)
++            assertEquals(0.0, buf[14356], 1e-9)
++            assertEquals(0.0, buf[14357], 1e-9)
++            assertEquals(0.0, buf[14550], 1e-9)
++            assertEquals(0.0, buf[14551], 1e-9)
++            assertEquals(0.0, buf[14744], 1e-9)
++            assertEquals(0.0, buf[14745], 1e-9)
++            assertEquals(0.0, buf[14938], 1e-9)
++            assertEquals(0.0, buf[14939], 1e-9)
++            assertEquals(0.0, buf[15132], 1e-9)
++            assertEquals(0.0, buf[15133], 1e-9)
++            assertEquals(0.0, buf[15326], 1e-9)
++            assertEquals(0.0, buf[15327], 1e-9)
++            assertEquals(0.0, buf[15520], 1e-9)
++            assertEquals(0.0, buf[15521], 1e-9)
++            assertEquals(0.0, buf[15714], 1e-9)
++            assertEquals(0.0, buf[15715], 1e-9)
++            assertEquals(0.0, buf[15908], 1e-9)
++            assertEquals(0.0, buf[15909], 1e-9)
++            assertEquals(0.0, buf[16102], 1e-9)
++            assertEquals(0.0, buf[16103], 1e-9)
++            assertEquals(0.0, buf[16296], 1e-9)
++            assertEquals(0.0, buf[16297], 1e-9)
++            assertEquals(0.0, buf[16490], 1e-9)
++            assertEquals(0.0, buf[16491], 1e-9)
++            assertEquals(0.0, buf[16684], 1e-9)
++            assertEquals(0.0, buf[16685], 1e-9)
++            assertEquals(0.0, buf[16878], 1e-9)
++            assertEquals(0.0, buf[16879], 1e-9)
++            assertEquals(0.0, buf[17072], 1e-9)
++            assertEquals(0.0, buf[17073], 1e-9)
++            assertEquals(0.0, buf[17266], 1e-9)
++            assertEquals(0.0, buf[17267], 1e-9)
++            assertEquals(0.0, buf[17460], 1e-9)
++            assertEquals(0.0, buf[17461], 1e-9)
++            assertEquals(0.0, buf[17654], 1e-9)
++            assertEquals(0.0, buf[17655], 1e-9)
++            assertEquals(0.0, buf[17848], 1e-9)
++            assertEquals(0.0, buf[17849], 1e-9)
++            assertEquals(0.0, buf[18042], 1e-9)
++            assertEquals(0.0, buf[18043], 1e-9)
++            assertEquals(0.0, buf[18236], 1e-9)
++            assertEquals(0.0, buf[18237], 1e-9)
++            assertEquals(0.0, buf[18430], 1e-9)
++            assertEquals(0.0, buf[18431], 1e-9)
++            assertEquals(0.0, buf[18624], 1e-9)
++            assertEquals(0.0, buf[18625], 1e-9)
++            assertEquals(0.0, buf[18818], 1e-9)
++            assertEquals(0.0, buf[18819], 1e-9)
++            assertEquals(0.0, buf[19012], 1e-9)
++            assertEquals(0.0, buf[19013], 1e-9)
++            assertEquals(0.0, buf[19206], 1e-9)
++            assertEquals(0.0, buf[19207], 1e-9)
++            assertEquals(0.0, buf[19400], 1e-9)
++            assertEquals(0.0, buf[19401], 1e-9)
++            assertEquals(0.0, buf[19594], 1e-9)
++            assertEquals(0.0, buf[19595], 1e-9)
++            assertEquals(0.0, buf[19788], 1e-9)
++            assertEquals(0.0, buf[19789], 1e-9)
++            assertEquals(0.0, buf[19982], 1e-9)
++            assertEquals(0.0, buf[19983], 1e-9)
++            assertEquals(0.0, buf[20176], 1e-9)
++            assertEquals(0.0, buf[20177], 1e-9)
++            assertEquals(0.0, buf[20370], 1e-9)
++            assertEquals(0.0, buf[20371], 1e-9)
++            assertEquals(0.0, buf[20564], 1e-9)
++            assertEquals(0.0, buf[20565], 1e-9)
++            assertEquals(0.0, buf[20758], 1e-9)
++            assertEquals(0.0, buf[20759], 1e-9)
++        }
++        assertEquals(0, flRenderNotesToBuffer(
++            emptyList(), tempo, 8000, "sine", 0.05).size)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/Patch0025WireTest.kt b/android/src/test/kotlin/app/absentmotion/audio/Patch0025WireTest.kt
+new file mode 100644
+index 0000000..87acbff
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/Patch0025WireTest.kt
+@@ -0,0 +1,163 @@
++package app.absentmotion.audio
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0025): wiring
++// tests for the FL sequencer -- spec JSON round-trip, render
++// pipeline (playlist -> synth -> mixer sends -> master automation),
++// fldelay graph node, and the cache-WAV clip handed to the mixer.
++// AbsentMotion is Apache-2.0; this test file is new work.
++
++import app.absentmotion.model.Layer
++import app.absentmotion.model.XmlNode
++import org.json.JSONObject
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.ByteArrayOutputStream
++import java.io.File
++import java.nio.file.Files
++import kotlin.math.abs
++
++class Patch0025WireTest {
++    private fun peak(buf: DoubleArray): Double =
++        buf.maxOfOrNull { abs(it) } ?: 0.0
++
++    @Test fun defaultSpecRoundTripsAndRendersAudibly() {
++        val spec = FlSequenceSpec.default()
++        val parsed = FlSequenceSpec.parse(spec.toJson())
++        assertNotNull(parsed)
++        assertEquals(spec.toJson(), parsed!!.toJson())
++        // 4 bars at 130 BPM, 4/4: 16 beats * 60/130 + tail.
++        assertEquals(16.0 * 60.0 / 130.0 + 0.1, spec.durationSeconds(), 1e-9)
++        val buf = spec.render(8000)
++        assertEquals(
++            kotlin.math.ceil(spec.durationSeconds() * 8000).toInt(),
++            buf.size / 2)
++        assertTrue("default groove must be audible", peak(buf) > 0.05)
++        // Deterministic: same spec renders identical samples.
++        assertTrue(buf.contentEquals(spec.render(8000)))
++    }
++
++    @Test fun stepToggleAndTempoChangeTheRender() {
++        val spec = FlSequenceSpec.default()
++        val before = spec.render(8000)
++        val toggled = spec.withStep(0, 0, 1) // add a kick hit
++        assertTrue(!before.contentEquals(toggled.render(8000)))
++        assertEquals(0.0, toggled.withStep(0, 0, 1)
++            .patterns[0].channels[0].steps[1], 0.0)
++        val faster = spec.withBpm(260.0)
++        assertTrue(faster.durationSeconds() < spec.durationSeconds())
++        assertEquals(2, spec.withBars(2).bars())
++        assertTrue(spec.withBars(2).durationSeconds() <
++            spec.durationSeconds())
++    }
++
++    @Test fun masterGainAutomationScalesRender() {
++        val base = FlSequenceSpec.default().copy(mixerChannels = emptyList())
++        val silenced = base.copy(
++            playlistClips = base.playlistClips + FlPlaylistClip(
++                track = 1, start = 0, length = 4 * 384,
++                automation = FlSequenceSpec.MASTER_GAIN),
++            automations = mapOf(
++                FlSequenceSpec.MASTER_GAIN to FlAutomationClip(
++                    listOf(FlAutomationPoint(0, 0.0),
++                           FlAutomationPoint(4 * 384, 0.0)),
++                    minValue = 0.0, maxValue = 1.0)),
++        )
++        assertTrue(peak(base.render(8000)) > 0.05)
++        assertEquals(0.0, peak(silenced.render(8000)), 1e-12)
++    }
++
++    @Test fun invalidSpecsAreRejected() {
++        assertNull(FlSequenceSpec.parse("not json"))
++        assertNull(FlSequenceSpec.parse(
++            """{"patterns":[],"playlist":[{"track":0,"start":0,
++                "length":96,"pattern":"missing"}]}"""))
++        assertNull(FlSequenceSpec.parse("""{"waveform":"square"}"""))
++        assertNull(FlSequenceSpec.parse("""{"ppq":2}"""))
++    }
++
++    @Test fun layerStorageRoundTrips() {
++        val layer = Layer(XmlNode(
++            "audio",
++            mapOf("id" to "7", "startTime" to "0", "endTime" to "1000")))
++        assertNull(layer.flSequenceSpec())
++        val withSpec = layer.withFlSequence(FlSequenceSpec.default())
++        assertEquals(
++            FlSequenceSpec.default().toJson(),
++            withSpec.flSequenceSpec()!!.toJson())
++    }
++
++    @Test fun cacheWavClipIsBuiltForMixer() {
++        val dir = Files.createTempDirectory("flseq-test").toFile()
++        val previous = FlSequenceAudio.dir
++        try {
++            FlSequenceAudio.dir = dir
++            val layer = Layer(XmlNode(
++                "audio",
++                mapOf("id" to "9", "startTime" to "0",
++                      "endTime" to "8000")))
++                .withFlSequence(FlSequenceSpec.default())
++            val clip = FlSequenceAudio.clip(layer, null, wait = true)
++            assertNotNull(clip)
++            val file = File(dir, clip!!.uri.substringAfterLast('/'))
++            assertTrue(file.isFile)
++            val bytes = file.readBytes()
++            assertEquals("RIFF", String(bytes.copyOfRange(0, 4)))
++            assertEquals("WAVE", String(bytes.copyOfRange(8, 12)))
++            // 44-byte header + stereo 16-bit frames.
++            val frames = kotlin.math.ceil(
++                FlSequenceSpec.default().durationSeconds() *
++                    FlSequenceSpec.RATE).toInt()
++            assertEquals(44 + frames * 4, bytes.size)
++            // Second call hits the cache and returns the same file.
++            val again = FlSequenceAudio.clip(layer, null, wait = true)
++            assertEquals(clip.uri, again!!.uri)
++            // A layer without a sequence makes no clip.
++            assertNull(FlSequenceAudio.clip(
++                Layer(XmlNode("audio", mapOf("id" to "10"))),
++                null, wait = true))
++        } finally {
++            FlSequenceAudio.dir = previous
++            dir.deleteRecursively()
++        }
++    }
++
++    @Test fun wavWriterEmitsStereoHeader() {
++        val out = ByteArrayOutputStream()
++        FlSequenceAudio.writeWav(out, doubleArrayOf(0.5, -0.5, 1.0, -1.0))
++        val bytes = out.toByteArray()
++        assertEquals(44 + 8, bytes.size)
++        assertEquals(2, bytes[22].toInt()) // channel count, little endian
++    }
++
++    @Test fun flDelayGraphNodeMatchesCoreGolden() {
++        // Golden delay case (verify/golden_fl_seq.json): 4-sample
++        // delay, feedback 0.5, mix 0.3; at 8 kHz that is 0.5 ms.
++        val json = """
++            {"id":"test.fldelay","kind":"audio","params":[],"presets":[],
++             "audio":{"tailMs":0,"output":"out","nodes":[
++               {"id":"dry","type":"input","inputs":[],"controls":{}},
++               {"id":"d","type":"fldelay","inputs":["dry"],
++                "controls":{"timeMs":0.5,"feedback":0.5,"mix":0.3}},
++               {"id":"out","type":"mix","inputs":["d"],
++                "controls":{"gains":[1]}}
++             ]},
++             "x-audio":{"status":"reference"}}
++        """.trimIndent()
++        val effect = GraphEffect.parse(JSONObject(json))!!
++        val processor = GraphProcessor(
++            GraphFxInstance(effect, emptyMap(), 1f, false), 8000)
++        val buf = floatArrayOf(
++            1f, 0f, 0f, 0f, 0f, 0.5f, 0f, 0f,
++            0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
++        processor.process(buf, 8)
++        val expected = floatArrayOf(
++            0.7f, 0f, 0f, 0f, 0f, 0.35f, 0f, 0f,
++            0.3f, 0f, 0f, 0f, 0f, 0.15f, 0f, 0f)
++        for (i in expected.indices) {
++            assertEquals(expected[i].toDouble(), buf[i].toDouble(), 1e-6)
++        }
++    }
++}
+diff --git a/pc/src/standins/kotlin/app/absentmotion/audio/DeskAudioEngine.kt b/pc/src/standins/kotlin/app/absentmotion/audio/DeskAudioEngine.kt
+index 2eaaf7e..96d9303 100644
+--- a/pc/src/standins/kotlin/app/absentmotion/audio/DeskAudioEngine.kt
++++ b/pc/src/standins/kotlin/app/absentmotion/audio/DeskAudioEngine.kt
+@@ -45,6 +45,8 @@ class AudioEngine(context: Context) {
+         TextBlips.dir = java.io.File(this.context.cacheDir, "text-blips")
+         TextBlips.context = this.context
+         TextBlips.listeners += blipsReady
++        FlSequenceAudio.dir = java.io.File(this.context.cacheDir, "fl-sequence")
++        FlSequenceAudio.listeners += blipsReady
+         ExportAudio.mixFor = { scene, rate -> OfflineMix.of(this.context, scene, Resampler.ULTRA, rate) }
+         DeskOutput.warm()
+     }
+@@ -105,6 +107,7 @@ class AudioEngine(context: Context) {
+     fun close() {
+         closed = true
+         TextBlips.listeners -= blipsReady
++        FlSequenceAudio.listeners -= blipsReady
+         lastScene = null
+         clips = emptyList()
+         release()
+diff --git a/shared/kotlin/app/absentmotion/audio/AudioClip.kt b/shared/kotlin/app/absentmotion/audio/AudioClip.kt
+index d41f1b0..e46c8d6 100644
+--- a/shared/kotlin/app/absentmotion/audio/AudioClip.kt
++++ b/shared/kotlin/app/absentmotion/audio/AudioClip.kt
+@@ -162,10 +162,13 @@ internal class AudioClip(layer: Layer, val uri: String, private val track: Layer
+                 val instance = track.parents.fold(layer.id) { key, (parent, _) -> key * 31 + parent.id }
+                 val key = unique(instance)
+                 val blipKey = unique(instance or (1L shl 62))
++                val sequenceKey = unique(instance or (1L shl 61))
+                 listOfNotNull(
+                     if (uri == null || layer.hidden || layer.remapped || layer.element(GainRef)?.mutes == true || media?.node?.get("audio") == "none") null
+                     else AudioClip(layer, uri, track.takeIf { it.parents.isNotEmpty() }, media?.duration?.takeIf { it > 0 }?.div(1000.0) ?: Double.POSITIVE_INFINITY, key),
+                     TextBlips.clip(layer, track.takeIf { it.parents.isNotEmpty() }, wait, blipKey),
++                    // Patch 0025: FL sequencer layer rendered to cache WAV.
++                    FlSequenceAudio.clip(layer, track.takeIf { it.parents.isNotEmpty() }, wait, sequenceKey),
+                 )
+             }
+         }
+diff --git a/shared/kotlin/app/absentmotion/audio/FlDspCore.kt b/shared/kotlin/app/absentmotion/audio/FlDspCore.kt
+index cf95335..0c83f37 100644
+--- a/shared/kotlin/app/absentmotion/audio/FlDspCore.kt
++++ b/shared/kotlin/app/absentmotion/audio/FlDspCore.kt
+@@ -10,7 +10,8 @@
+ // graph nodes run through FlBiquad/FlCompressor, and lowshelf/
+ // highshelf/notch/pan/gainDb nodes are new graph node types backed by
+ // this core.  TempoMap/Pattern/Playlist/Mixer/Delay/note rendering
+-// remain Python-only until the host grows a sequencer entry point.
++// followed in FlSequencerCore.kt (patch 0025), whose mixer reuses
++// these inserts through the FlInsert interface below.
+ //
+ // One deliberate deviation from the Python original: Biquad
+ // coefficients are cached keyed by (sampleRate, kind, freq, q, gainDb)
+@@ -39,17 +40,32 @@ fun flDbToGain(db: Double): Double = 10.0.pow(db / 20.0)
+ fun flGainToDb(gain: Double): Double =
+     if (gain <= 0.0) Double.NEGATIVE_INFINITY else 20.0 * log10(gain)
+ 
++/**
++ * One mixer insert effect, processed frame by frame (patch 0025:
++ * the Python original's process(buf, sample_rate) list interface,
++ * adapted to the host's interleaved buffers; every insert in
++ * flstudio.py is causal per-frame, so results are identical).
++ */
++interface FlInsert {
++    fun processFrame(left: Double, right: Double,
++                     sampleRate: Int, out: DoubleArray)
++}
++
+ /** FL mixer gain insert (flstudio.GainEffect). */
+-class FlGain(var gainDb: Double = 0.0) {
++class FlGain(var gainDb: Double = 0.0) : FlInsert {
+     fun processFrame(left: Double, right: Double, out: DoubleArray) {
+         val g = flDbToGain(gainDb)
+         out[0] = left * g
+         out[1] = right * g
+     }
++
++    override fun processFrame(left: Double, right: Double,
++                              sampleRate: Int, out: DoubleArray) =
++        processFrame(left, right, out)
+ }
+ 
+ /** Constant-power pan law (flstudio.PanEffect); centre is unity. */
+-class FlPan(pan: Double = 0.0) {
++class FlPan(pan: Double = 0.0) : FlInsert {
+     var pan: Double = pan.coerceIn(-1.0, 1.0)
+         set(value) {
+             field = value.coerceIn(-1.0, 1.0)
+@@ -66,6 +82,10 @@ class FlPan(pan: Double = 0.0) {
+         out[0] = left * g[0] * sqrt(2.0)
+         out[1] = right * g[1] * sqrt(2.0)
+     }
++
++    override fun processFrame(left: Double, right: Double,
++                              sampleRate: Int, out: DoubleArray) =
++        processFrame(left, right, out)
+ }
+ 
+ /**
+@@ -79,7 +99,7 @@ class FlBiquad(
+     var freq: Double = 1000.0,
+     var q: Double = 0.7071,
+     var gainDb: Double = 0.0,
+-) {
++) : FlInsert {
+     // Per channel: x1, x2, y1, y2.
+     private val state = Array(2) { DoubleArray(4) }
+     private var coeffs: DoubleArray? = null
+@@ -167,7 +187,7 @@ class FlBiquad(
+         return sqrt(hr * hr + hi * hi)
+     }
+ 
+-    fun processFrame(left: Double, right: Double, sampleRate: Int,
++    override fun processFrame(left: Double, right: Double, sampleRate: Int,
+                      out: DoubleArray) {
+         val c = coefficients(sampleRate)
+         out[0] = processChannel(0, left, c)
+@@ -201,7 +221,7 @@ class FlCompressor(
+     var releaseMs: Double = 100.0,
+     var kneeDb: Double = 0.0,
+     var makeupDb: Double = 0.0,
+-) {
++) : FlInsert {
+     private var envelope = 0.0
+ 
+     /** Gain reduction (dB, <= 0) of the most recent frame. */
+@@ -219,7 +239,7 @@ class FlCompressor(
+         return slope * over
+     }
+ 
+-    fun processFrame(left: Double, right: Double, sampleRate: Int,
++    override fun processFrame(left: Double, right: Double, sampleRate: Int,
+                      out: DoubleArray) {
+         val att = exp(-1.0 / (attackMs / 1000.0 * sampleRate))
+         val rel = exp(-1.0 / (releaseMs / 1000.0 * sampleRate))
+diff --git a/shared/kotlin/app/absentmotion/audio/FlSequence.kt b/shared/kotlin/app/absentmotion/audio/FlSequence.kt
+new file mode 100644
+index 0000000..2d8a1e0
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/FlSequence.kt
+@@ -0,0 +1,622 @@
++// FL Studio sequence spec: the editable document behind a sequencer
++// audio layer, plus the render pipeline that turns it into samples
++// through FlSequencerCore (patch 0025).
++//
++// Storage: the spec JSON lives in the layer's <flSequence> child
++// text (same pattern as graph audio effects in GraphFx.kt), so
++// projects are self-contained and the rendered WAV is only a cache
++// (FlSequenceAudio.kt).  Format (all ticks at [ppq], FL default 96):
++//
++//   {"ppq":96,"swing":0.0,"waveform":"sine",
++//    "tempo":[{"tick":0,"bpm":130.0,"ramp":false}],
++//    "patterns":[{"name":"Pattern 1","lengthSteps":16,
++//      "channels":[{"name":"Kick","pitch":36,"mixerTrack":1,
++//                   "muted":false,"steps":[1,0,...]}],
++//      "notes":[{"start":0,"duration":24,"pitch":60,"velocity":0.8,
++//                "channel":0,"pan":0.0,"slide":false,"muted":false}]}],
++//    "playlist":[{"track":0,"start":0,"length":1536,
++//                 "pattern":"Pattern 1","offset":0,"muted":false},
++//                {"track":1,"start":0,"length":1536,
++//                 "automation":"masterGain"}],
++//    "trackMuted":{"2":true},
++//    "automations":[{"name":"masterGain","min":0.0,"max":1.5,
++//      "points":[{"tick":0,"value":0.7,"tension":0.0,
++//                 "curve":"linear"}]}],
++//    "mixer":{"masterGainDb":0.0,"masterMuted":false,
++//      "channels":[{"name":"1","gainDb":0.0,"pan":0.0,"muted":false,
++//                   "solo":false,"sends":{"Echo":0.3},
++//                   "delay":{"timeMs":375.0,"feedback":0.35,
++//                            "mix":1.0}}]}}
++//
++// Render: playlist.flattenNotes -> notes grouped by note channel
++// (step hits carry their channel-row index, as in the Python
++// original) -> each group synth-rendered -> FlMixer channel named
++// (index+1) (created at unity if the spec does not define it) ->
++// master.  A placed automation named "masterGain" scales the
++// master (block-rate, 64 frames, linear between blocks; 1.0 where
++// no clip is active).  Other automation names are stored and
++// queryable through the playlist but drive nothing yet.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.audio
++
++import app.absentmotion.model.Layer
++import app.absentmotion.model.XmlNode
++import org.json.JSONObject
++import kotlin.math.ceil
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.roundToInt
++
++const val FL_SEQUENCE_TAG = "flSequence"
++
++/** Delay insert settings in a mixer channel spec. */
++data class FlDelaySpec(
++    val timeMs: Double,
++    val feedback: Double = 0.3,
++    val mix: Double = 1.0,
++)
++
++/** One mixer channel in a sequence spec (see file header). */
++data class FlMixerChannelSpec(
++    val name: String,
++    val gainDb: Double = 0.0,
++    val pan: Double = 0.0,
++    val muted: Boolean = false,
++    val solo: Boolean = false,
++    val sends: Map<String, Double> = emptyMap(),
++    val delay: FlDelaySpec? = null,
++)
++
++data class FlSequenceSpec(
++    val ppq: Int = FL_DEFAULT_PPQ,
++    val swing: Double = 0.0,
++    val waveform: String = "sine",
++    val tempo: List<FlTempoPoint> = listOf(FlTempoPoint(0, 130.0)),
++    val patterns: List<FlPattern> = emptyList(),
++    val playlistClips: List<FlPlaylistClip> = emptyList(),
++    val trackMuted: Map<Int, Boolean> = emptyMap(),
++    val automations: Map<String, FlAutomationClip> = emptyMap(),
++    val mixerChannels: List<FlMixerChannelSpec> = emptyList(),
++    val masterGainDb: Double = 0.0,
++    val masterMuted: Boolean = false,
++) {
++    fun tempoMap(): FlTempoMap = FlTempoMap(tempo, ppq)
++
++    fun playlist(): FlPlaylist {
++        val playlist = FlPlaylist(
++            patterns.associateBy { it.name }, automations)
++        playlist.trackMuted.putAll(trackMuted)
++        for (clip in playlistClips) playlist.addClip(clip)
++        return playlist
++    }
++
++    /** Playlist length in seconds plus the synth tail. */
++    fun durationSeconds(): Double {
++        val ticks = playlistClips.maxOfOrNull { it.end } ?: 0
++        return tempoMap().tickToSeconds(ticks) + TAIL_SECONDS
++    }
++
++    /**
++     * Render to interleaved stereo at [sampleRate].  Length is the
++     * playlist duration (capped at [MAX_SECONDS] as a safety bound
++     * against hostile/huge specs; notes past the cap are dropped
++     * and over-long notes clipped, at this wiring layer only).
++     */
++    fun render(sampleRate: Int = RATE): DoubleArray {
++        val tempoMap = tempoMap()
++        val playlist = playlist()
++        val seconds = min(durationSeconds(), MAX_SECONDS)
++        val frames = ceil(seconds * sampleRate).toInt().coerceAtLeast(0)
++        if (frames == 0) return DoubleArray(0)
++        val capTick = tempoMap.secondsToTick(MAX_SECONDS)
++        val notes = playlist.flattenNotes(swing)
++            .filter { it.start <= capTick }
++            .map { note ->
++                val maxDur = (capTick - note.start).toInt()
++                if (note.duration > maxDur && maxDur > 0) {
++                    note.copy(duration = maxDur)
++                } else {
++                    note
++                }
++            }
++        val mixer = FlMixer(sampleRate)
++        for (spec in mixerChannels) {
++            val channel = FlMixerChannel(
++                spec.name, spec.gainDb, spec.pan, spec.muted, spec.solo,
++                sends = spec.sends)
++            spec.delay?.let { delay ->
++                val samples = (delay.timeMs * sampleRate / 1000.0)
++                    .roundToInt().coerceAtLeast(0)
++                channel.effects += FlDelay(samples, delay.feedback, delay.mix)
++            }
++            mixer.addChannel(channel)
++        }
++        val inputs = HashMap<String, DoubleArray>()
++        for ((index, group) in notes.groupBy { it.channel }) {
++            val name = (index + 1).toString()
++            if (name !in mixer.channels) {
++                mixer.addChannel(FlMixerChannel(name))
++            }
++            inputs[name] = flRenderNotesToBuffer(
++                group, tempoMap, sampleRate, waveform, TAIL_SECONDS)
++        }
++        mixer.master.gainDb = masterGainDb
++        mixer.master.muted = masterMuted
++        val out = mixer.render(inputs, frames)
++        applyMasterGainAutomation(out, playlist, tempoMap, sampleRate)
++        return out
++    }
++
++    private fun applyMasterGainAutomation(
++        out: DoubleArray, playlist: FlPlaylist,
++        tempoMap: FlTempoMap, sampleRate: Int,
++    ) {
++        if (playlistClips.none { it.automation == MASTER_GAIN }) return
++        val frames = out.size / 2
++        fun gainAt(frame: Int): Double {
++            val tick = tempoMap.secondsToTick(frame.toDouble() / sampleRate)
++            return playlist.automationValue(MASTER_GAIN, tick, 1.0) ?: 1.0
++        }
++        var frame = 0
++        var g0 = gainAt(0)
++        while (frame < frames) {
++            val next = min(frames, frame + AUTOMATION_BLOCK)
++            val g1 = gainAt(next)
++            val span = max(1, next - frame)
++            for (i in frame until next) {
++                val g = g0 + (g1 - g0) * (i - frame).toDouble() / span
++                out[2 * i] *= g
++                out[2 * i + 1] *= g
++            }
++            frame = next
++            g0 = g1
++        }
++    }
++
++    // ------------------------------------------------------------ editing
++
++    /** Toggle one step (on-velocity: row maximum, else 0.9). */
++    fun withStep(patternIndex: Int, channelIndex: Int, step: Int):
++        FlSequenceSpec {
++        val pattern = patterns.getOrNull(patternIndex) ?: return this
++        val channel = pattern.channels.getOrNull(channelIndex) ?: return this
++        if (step !in 0 until pattern.lengthSteps) return this
++        val steps = MutableList(pattern.lengthSteps) {
++            channel.steps.getOrElse(it) { 0.0 }
++        }
++        steps[step] = if (steps[step] > 0.0) {
++            0.0
++        } else {
++            channel.steps.maxOrNull()?.takeIf { it > 0.0 } ?: 0.9
++        }
++        return withPattern(patternIndex, pattern.copy(
++            channels = pattern.channels.mapIndexed { i, ch ->
++                if (i == channelIndex) ch.copy(steps = steps) else ch
++            }))
++    }
++
++    fun withChannelPitch(patternIndex: Int, channelIndex: Int, pitch: Int):
++        FlSequenceSpec {
++        val pattern = patterns.getOrNull(patternIndex) ?: return this
++        if (channelIndex !in pattern.channels.indices) return this
++        return withPattern(patternIndex, pattern.copy(
++            channels = pattern.channels.mapIndexed { i, ch ->
++                if (i == channelIndex) {
++                    ch.copy(pitch = pitch.coerceIn(0, 127))
++                } else {
++                    ch
++                }
++            }))
++    }
++
++    private fun withPattern(index: Int, pattern: FlPattern): FlSequenceSpec =
++        copy(patterns = patterns.mapIndexed { i, p ->
++            if (i == index) pattern else p
++        })
++
++    /** Set the starting tempo (first point), keeping later points. */
++    fun withBpm(bpm: Double): FlSequenceSpec = copy(
++        tempo = tempo.mapIndexed { i, point ->
++            if (i == 0) point.copy(bpm = bpm.coerceIn(20.0, 300.0)) else point
++        })
++
++    /**
++     * Set the playlist length in bars by resizing the first pattern
++     * clip (the shape the editor UI creates); other clips are left
++     * as authored.
++     */
++    fun withBars(bars: Int): FlSequenceSpec {
++        val barTicks = tempoMap().ticksPerBar()
++        var done = false
++        return copy(playlistClips = playlistClips.map { clip ->
++            if (!done && clip.pattern != null) {
++                done = true
++                clip.copy(length = bars.coerceIn(1, 64) * barTicks)
++            } else {
++                clip
++            }
++        })
++    }
++
++    /** Bars covered by the first pattern clip, for the editor UI. */
++    fun bars(): Int {
++        val clip = playlistClips.firstOrNull { it.pattern != null }
++            ?: return 1
++        val barTicks = tempoMap().ticksPerBar().coerceAtLeast(1)
++        return max(1, clip.length / barTicks)
++    }
++
++    // --------------------------------------------------------- serialize
++
++    /** Deterministic JSON (stable key order) for storage/digest. */
++    fun toJson(): String = buildString {
++        append("{\"ppq\":").append(ppq)
++        append(",\"swing\":").append(swing)
++        append(",\"waveform\":").append(jsonString(waveform))
++        append(",\"tempo\":[")
++        tempo.joinTo(this, ",") { point ->
++            "{\"tick\":${point.tick},\"bpm\":${point.bpm}," +
++                "\"ramp\":${point.ramp}}"
++        }
++        append("],\"patterns\":[")
++        patterns.joinTo(this, ",") { pattern ->
++            buildString {
++                append("{\"name\":").append(jsonString(pattern.name))
++                append(",\"lengthSteps\":").append(pattern.lengthSteps)
++                append(",\"channels\":[")
++                pattern.channels.joinTo(this, ",") { ch ->
++                    buildString {
++                        append("{\"name\":").append(jsonString(ch.name))
++                        append(",\"pitch\":").append(ch.pitch)
++                        append(",\"mixerTrack\":").append(ch.mixerTrack)
++                        append(",\"muted\":").append(ch.muted)
++                        append(",\"steps\":[")
++                        ch.steps.joinTo(this, ",")
++                        append("]}")
++                    }
++                }
++                append("],\"notes\":[")
++                pattern.notes.joinTo(this, ",") { note ->
++                    "{\"start\":${note.start},\"duration\":${note.duration}," +
++                        "\"pitch\":${note.pitch}," +
++                        "\"velocity\":${note.velocity}," +
++                        "\"channel\":${note.channel},\"pan\":${note.pan}," +
++                        "\"slide\":${note.slide},\"muted\":${note.muted}}"
++                }
++                append("]}")
++            }
++        }
++        append("],\"playlist\":[")
++        playlistClips.joinTo(this, ",") { clip ->
++            buildString {
++                append("{\"track\":").append(clip.track)
++                append(",\"start\":").append(clip.start)
++                append(",\"length\":").append(clip.length)
++                clip.pattern?.let {
++                    append(",\"pattern\":").append(jsonString(it))
++                }
++                clip.automation?.let {
++                    append(",\"automation\":").append(jsonString(it))
++                }
++                append(",\"offset\":").append(clip.offset)
++                append(",\"muted\":").append(clip.muted)
++                append('}')
++            }
++        }
++        append("],\"trackMuted\":{")
++        trackMuted.entries.sortedBy { it.key }.joinTo(this, ",") {
++            "${jsonString(it.key.toString())}:${it.value}"
++        }
++        append("},\"automations\":[")
++        automations.entries.sortedBy { it.key }.joinTo(this, ",") { (name, clip) ->
++            buildString {
++                append("{\"name\":").append(jsonString(name))
++                append(",\"min\":").append(clip.minValue)
++                append(",\"max\":").append(clip.maxValue)
++                append(",\"points\":[")
++                clip.points.joinTo(this, ",") { point ->
++                    "{\"tick\":${point.tick},\"value\":${point.value}," +
++                        "\"tension\":${point.tension}," +
++                        "\"curve\":${jsonString(point.curve)}}"
++                }
++                append("]}")
++            }
++        }
++        append("],\"mixer\":{\"masterGainDb\":").append(masterGainDb)
++        append(",\"masterMuted\":").append(masterMuted)
++        append(",\"channels\":[")
++        mixerChannels.joinTo(this, ",") { ch ->
++            buildString {
++                append("{\"name\":").append(jsonString(ch.name))
++                append(",\"gainDb\":").append(ch.gainDb)
++                append(",\"pan\":").append(ch.pan)
++                append(",\"muted\":").append(ch.muted)
++                append(",\"solo\":").append(ch.solo)
++                append(",\"sends\":{")
++                ch.sends.entries.sortedBy { it.key }.joinTo(this, ",") {
++                    "${jsonString(it.key)}:${it.value}"
++                }
++                append('}')
++                ch.delay?.let { delay ->
++                    append(",\"delay\":{\"timeMs\":").append(delay.timeMs)
++                    append(",\"feedback\":").append(delay.feedback)
++                    append(",\"mix\":").append(delay.mix)
++                    append('}')
++                }
++                append('}')
++            }
++        }
++        append("]}}")
++    }
++
++    companion object {
++        const val RATE = 44100
++        const val TAIL_SECONDS = 0.1
++        const val MAX_SECONDS = 600.0
++        const val MASTER_GAIN = "masterGain"
++        private const val AUTOMATION_BLOCK = 64
++
++        /** Starter groove the editor UI creates (4 bars at 130 BPM). */
++        fun default(): FlSequenceSpec {
++            fun steps(vararg on: Int, velocity: Double = 0.9): List<Double> =
++                List(16) { if (it in on) velocity else 0.0 }
++            val pattern = FlPattern(
++                name = "Pattern 1",
++                lengthSteps = 16,
++                channels = listOf(
++                    FlStepChannel("Kick", steps(0, 4, 8, 12, velocity = 1.0),
++                                  pitch = 36, mixerTrack = 1),
++                    FlStepChannel("Snare", steps(4, 12), pitch = 38,
++                                  mixerTrack = 2),
++                    FlStepChannel("Hat",
++                                  List(16) { if (it % 2 == 0) 0.35 else 0.55 },
++                                  pitch = 42, mixerTrack = 3),
++                    FlStepChannel("Bass", steps(0, 3, 6, 8, 11, 14),
++                                  pitch = 45, mixerTrack = 4),
++                ),
++            )
++            return FlSequenceSpec(
++                waveform = "triangle",
++                patterns = listOf(pattern),
++                playlistClips = listOf(
++                    FlPlaylistClip(track = 0, start = 0, length = 4 * 384,
++                                   pattern = "Pattern 1"),
++                ),
++                mixerChannels = listOf(
++                    FlMixerChannelSpec("1"),
++                    FlMixerChannelSpec("2"),
++                    FlMixerChannelSpec("3", pan = 0.2,
++                                       sends = mapOf("Echo" to 0.25)),
++                    FlMixerChannelSpec("4", gainDb = -2.0),
++                    FlMixerChannelSpec(
++                        "Echo", gainDb = -9.0,
++                        delay = FlDelaySpec(
++                            timeMs = 375.0, feedback = 0.35, mix = 1.0)),
++                ),
++            )
++        }
++
++        /**
++         * Parse a stored spec; null when malformed or outside the
++         * safety bounds (counts/ticks capped so a hostile project
++         * file cannot make rendering allocate unboundedly).
++         */
++        fun parse(text: String): FlSequenceSpec? = runCatching {
++            val json = JSONObject(text)
++            val ppq = json.optInt("ppq", FL_DEFAULT_PPQ)
++            require(ppq in 4..960)
++            val tempoJson = json.optJSONArray("tempo")
++            val tempo = ArrayList<FlTempoPoint>()
++            if (tempoJson != null) {
++                require(tempoJson.length() <= 64)
++                for (i in 0 until tempoJson.length()) {
++                    val p = tempoJson.getJSONObject(i)
++                    val bpm = p.getDouble("bpm")
++                    require(bpm in 1.0..999.0)
++                    tempo += FlTempoPoint(
++                        p.getInt("tick").also { require(it in 0..10_000_000) },
++                        bpm, p.optBoolean("ramp", false))
++                }
++            }
++            if (tempo.isEmpty()) tempo += FlTempoPoint(0, 130.0)
++
++            val patterns = ArrayList<FlPattern>()
++            val patternsJson = json.optJSONArray("patterns")
++            if (patternsJson != null) {
++                require(patternsJson.length() <= 64)
++                for (i in 0 until patternsJson.length()) {
++                    val p = patternsJson.getJSONObject(i)
++                    val lengthSteps = p.optInt("lengthSteps", 16)
++                    require(lengthSteps in 1..256)
++                    val channels = ArrayList<FlStepChannel>()
++                    val channelsJson = p.optJSONArray("channels")
++                    if (channelsJson != null) {
++                        require(channelsJson.length() <= 64)
++                        for (j in 0 until channelsJson.length()) {
++                            val ch = channelsJson.getJSONObject(j)
++                            val stepsJson = ch.optJSONArray("steps")
++                            val steps = ArrayList<Double>()
++                            if (stepsJson != null) {
++                                require(stepsJson.length() <= 256)
++                                for (k in 0 until stepsJson.length()) {
++                                    steps += stepsJson.optDouble(k, 0.0)
++                                }
++                            }
++                            channels += FlStepChannel(
++                                ch.optString("name", "Channel"),
++                                steps,
++                                ch.optInt("pitch", 60).coerceIn(0, 127),
++                                ch.optInt("mixerTrack", 1),
++                                ch.optBoolean("muted", false))
++                        }
++                    }
++                    val notes = ArrayList<FlNote>()
++                    val notesJson = p.optJSONArray("notes")
++                    if (notesJson != null) {
++                        require(notesJson.length() <= 4096)
++                        for (j in 0 until notesJson.length()) {
++                            val n = notesJson.getJSONObject(j)
++                            notes += FlNote(
++                                n.getInt("start")
++                                    .also { require(it in 0..10_000_000) },
++                                n.getInt("duration")
++                                    .also { require(it in 1..10_000_000) },
++                                n.getInt("pitch"),
++                                n.optDouble("velocity", 0.8),
++                                n.optInt("channel", 0),
++                                n.optDouble("pan", 0.0),
++                                n.optBoolean("slide", false),
++                                n.optBoolean("muted", false))
++                        }
++                    }
++                    patterns += FlPattern(
++                        p.optString("name", "Pattern"), lengthSteps,
++                        channels, notes, ppq)
++                }
++            }
++
++            val clips = ArrayList<FlPlaylistClip>()
++            val playlistJson = json.optJSONArray("playlist")
++            if (playlistJson != null) {
++                require(playlistJson.length() <= 512)
++                for (i in 0 until playlistJson.length()) {
++                    val c = playlistJson.getJSONObject(i)
++                    clips += FlPlaylistClip(
++                        c.optInt("track", 0),
++                        c.getInt("start").also { require(it in 0..10_000_000) },
++                        c.getInt("length").also { require(it in 0..10_000_000) },
++                        c.optString("pattern").ifEmpty { null },
++                        c.optString("automation").ifEmpty { null },
++                        c.optInt("offset", 0),
++                        c.optBoolean("muted", false))
++                }
++            }
++
++            val trackMuted = HashMap<Int, Boolean>()
++            json.optJSONObject("trackMuted")?.let { muted ->
++                val keys = muted.keys()
++                while (keys.hasNext()) {
++                    val key = keys.next()
++                    key.toIntOrNull()?.let { trackMuted[it] = muted.optBoolean(key) }
++                }
++            }
++
++            val automations = LinkedHashMap<String, FlAutomationClip>()
++            val automationsJson = json.optJSONArray("automations")
++            if (automationsJson != null) {
++                require(automationsJson.length() <= 64)
++                for (i in 0 until automationsJson.length()) {
++                    val a = automationsJson.getJSONObject(i)
++                    val points = ArrayList<FlAutomationPoint>()
++                    val pointsJson = a.getJSONArray("points")
++                    require(pointsJson.length() in 1..4096)
++                    for (j in 0 until pointsJson.length()) {
++                        val p = pointsJson.getJSONObject(j)
++                        val curve = p.optString("curve", "linear")
++                        require(curve in
++                            setOf("linear", "smooth", "step", "single"))
++                        points += FlAutomationPoint(
++                            p.getInt("tick"), p.getDouble("value"),
++                            p.optDouble("tension", 0.0), curve)
++                    }
++                    automations[a.getString("name")] = FlAutomationClip(
++                        points, a.optDouble("min", 0.0),
++                        a.optDouble("max", 1.0))
++                }
++            }
++
++            val mixerChannels = ArrayList<FlMixerChannelSpec>()
++            var masterGainDb = 0.0
++            var masterMuted = false
++            json.optJSONObject("mixer")?.let { mixer ->
++                masterGainDb = mixer.optDouble("masterGainDb", 0.0)
++                masterMuted = mixer.optBoolean("masterMuted", false)
++                val channelsJson = mixer.optJSONArray("channels")
++                if (channelsJson != null) {
++                    require(channelsJson.length() <= 128)
++                    for (i in 0 until channelsJson.length()) {
++                        val ch = channelsJson.getJSONObject(i)
++                        val sends = LinkedHashMap<String, Double>()
++                        ch.optJSONObject("sends")?.let { sendsJson ->
++                            val keys = sendsJson.keys()
++                            while (keys.hasNext()) {
++                                val key = keys.next()
++                                sends[key] = sendsJson.optDouble(key, 0.0)
++                            }
++                        }
++                        val delay = ch.optJSONObject("delay")?.let { d ->
++                            FlDelaySpec(
++                                d.optDouble("timeMs", 375.0)
++                                    .coerceIn(0.0, 10_000.0),
++                                d.optDouble("feedback", 0.3)
++                                    .coerceIn(-0.98, 0.98),
++                                d.optDouble("mix", 1.0))
++                        }
++                        mixerChannels += FlMixerChannelSpec(
++                            ch.getString("name"),
++                            ch.optDouble("gainDb", 0.0),
++                            ch.optDouble("pan", 0.0),
++                            ch.optBoolean("muted", false),
++                            ch.optBoolean("solo", false),
++                            sends, delay)
++                    }
++                }
++            }
++
++            val waveform = json.optString("waveform", "sine")
++            require(waveform in setOf("sine", "triangle", "saw"))
++            FlSequenceSpec(
++                ppq = ppq,
++                swing = json.optDouble("swing", 0.0).coerceIn(0.0, 1.0),
++                waveform = waveform,
++                tempo = tempo,
++                patterns = patterns,
++                playlistClips = clips,
++                trackMuted = trackMuted,
++                automations = automations,
++                mixerChannels = mixerChannels,
++                masterGainDb = masterGainDb,
++                masterMuted = masterMuted,
++            ).also { spec ->
++                // Reject specs whose tempo/playlist/patterns do not
++                // resolve or whose flattening would explode.
++                spec.tempoMap()
++                spec.playlist()
++                require(spec.patterns.map { it.name }.distinct().size ==
++                    spec.patterns.size)
++                require(spec.mixerChannels.map { it.name }
++                    .distinct().size == spec.mixerChannels.size)
++                require(spec.mixerChannels.none { it.name == "Master" })
++                val totalTicks = clips.maxOfOrNull { it.end } ?: 0
++                require(totalTicks <= ppq * 4 * 1024)
++            }
++        }.getOrNull()
++    }
++}
++
++private fun jsonString(value: String): String = buildString {
++    append('"')
++    for (ch in value) {
++        when {
++            ch == '"' -> append("\\\"")
++            ch == '\\' -> append("\\\\")
++            ch < ' ' -> append("\\u%04x".format(ch.code))
++            else -> append(ch)
++        }
++    }
++    append('"')
++}
++
++// ------------------------------------------------------------ layer glue
++
++/** Stored sequence spec text on this layer, if any. */
++fun Layer.flSequenceText(): String? =
++    node.child(FL_SEQUENCE_TAG)?.text?.takeIf { it.isNotBlank() }
++
++/** Parsed sequence spec on this layer, if present and valid. */
++fun Layer.flSequenceSpec(): FlSequenceSpec? =
++    flSequenceText()?.let { FlSequenceSpec.parse(it) }
++
++fun Layer.withFlSequence(spec: FlSequenceSpec): Layer = copy(
++    node = node.withChild(
++        FL_SEQUENCE_TAG, XmlNode(FL_SEQUENCE_TAG, text = spec.toJson())))
+diff --git a/shared/kotlin/app/absentmotion/audio/FlSequenceAudio.kt b/shared/kotlin/app/absentmotion/audio/FlSequenceAudio.kt
+new file mode 100644
+index 0000000..d8fd7ca
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/FlSequenceAudio.kt
+@@ -0,0 +1,146 @@
++// Sequencer layer -> audible clip (patch 0025).
++//
++// Mirrors TextBlips: the sequence spec stored on the layer is
++// rendered through FlSequencerCore to a content-addressed cache
++// WAV (digest of the stored spec text), and an AudioClip over that
++// file is handed to the same live mixer / offline export path as
++// recorded audio.  Live scene rebuilds (wait=false) build the WAV
++// on a worker and notify listeners to rebuild; export (wait=true)
++// builds synchronously.  The synthetic clip layer carries the real
++// layer's gain and audio-effects children, so volume keyframes and
++// graph DSP effects (including the fldelay node) apply to the
++// sequence exactly as they do to a recorded clip.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.audio
++
++import android.net.Uri
++import app.absentmotion.model.Layer
++import app.absentmotion.model.LayerTrack
++import app.absentmotion.model.XmlNode
++import java.io.File
++import java.io.OutputStream
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.math.roundToInt
++
++internal object FlSequenceAudio {
++    private const val KEEP = 200
++    private const val GRACE_MS = 3_600_000L
++    private const val RETRY_MS = 30_000L
++    private val lock = Any()
++    @Volatile var dir: File? = null
++    val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
++    private val pending = LinkedHashMap<Long, () -> Boolean>()
++    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
++    private val worker = java.util.concurrent.Executors
++        .newSingleThreadExecutor {
++            Thread(it, "fl-sequence").apply { isDaemon = true }
++        }
++
++    private fun drain() {
++        val jobs = synchronized(pending) {
++            pending.values.toList().also { pending.clear() }
++        }
++        if (jobs.isEmpty()) return
++        if (jobs.map { it() }.any { it }) listeners.forEach { it() }
++    }
++
++    fun clip(layer: Layer, track: LayerTrack?, wait: Boolean = true,
++             id: Long = layer.id or (1L shl 61)): AudioClip? {
++        if (layer.kind != "audio" || layer.hidden ||
++            layer.element(GainRef)?.mutes == true) return null
++        val text = layer.flSequenceText() ?: return null
++        val folder = dir ?: return null
++        val spec = FlSequenceSpec.parse(text) ?: return null
++        val digest = java.security.MessageDigest.getInstance("SHA-256")
++            .digest(text.toByteArray(Charsets.UTF_8))
++            .joinToString("") { "%02x".format(it) }
++        val file = File(folder, "flseq-$digest.wav")
++        fun build(): Boolean {
++            if (file.isFile) {
++                file.setLastModified(System.currentTimeMillis())
++                return true
++            }
++            failed[file.path]?.let {
++                if (System.currentTimeMillis() - it < RETRY_MS) return false
++            }
++            return synchronized(lock) {
++                if (!file.isFile) runCatching {
++                    folder.mkdirs()
++                    sweep(folder)
++                    val temp = File.createTempFile("flseq", ".part", folder)
++                    try {
++                        temp.outputStream().buffered().use { out ->
++                            writeWav(out, spec.render())
++                        }
++                        temp.renameTo(file)
++                    } finally {
++                        temp.delete()
++                    }
++                }
++                file.isFile.also {
++                    if (it) failed.remove(file.path)
++                    else failed[file.path] = System.currentTimeMillis()
++                }
++            }
++        }
++        if (!file.isFile && !wait) {
++            synchronized(pending) { pending[layer.id] = { build() } }
++            worker.execute(::drain)
++            return null
++        }
++        if (!build()) return null
++        val plain = XmlNode(
++            "audio",
++            mapOf(
++                "id" to "${layer.id or (1L shl 61)}",
++                "startTime" to "${layer.startTime}",
++                "endTime" to "${layer.endTime}",
++            ),
++            listOfNotNull(
++                layer.node.child("gain"),
++                layer.node.child(AUDIO_FX_TAG),
++            ),
++        )
++        return AudioClip(
++            Layer(plain), Uri.fromFile(file).toString(), track,
++            spec.durationSeconds() * 1000.0, id)
++    }
++
++    private fun sweep(folder: File) {
++        val stale = System.currentTimeMillis() - GRACE_MS
++        folder.listFiles { f -> f.extension == "wav" || f.extension == "part" }
++            ?.sortedByDescending { it.lastModified() }?.drop(KEEP)
++            ?.forEach { if (it.lastModified() < stale) it.delete() }
++    }
++
++    /** Stereo 16-bit PCM WAV of interleaved samples at the spec rate. */
++    fun writeWav(out: OutputStream, samples: DoubleArray) {
++        val frames = samples.size / 2
++        val data = frames * 4
++        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
++        header.put("RIFF".toByteArray()).putInt(36 + data)
++            .put("WAVE".toByteArray())
++        header.put("fmt ".toByteArray()).putInt(16).putShort(2)
++            .putShort(2).putInt(FlSequenceSpec.RATE)
++            .putInt(FlSequenceSpec.RATE * 4).putShort(4).putShort(16)
++        header.put("data".toByteArray()).putInt(data)
++        out.write(header.array())
++        val blockFrames = 8192
++        val bytes = ByteBuffer.allocate(blockFrames * 4)
++            .order(ByteOrder.LITTLE_ENDIAN)
++        var frame = 0
++        while (frame < frames) {
++            val take = minOf(blockFrames, frames - frame)
++            bytes.clear()
++            for (i in 0 until take * 2) {
++                val sample = samples[2 * frame + i]
++                bytes.putShort(
++                    (sample * 32767.0).roundToInt()
++                        .coerceIn(-32768, 32767).toShort())
++            }
++            out.write(bytes.array(), 0, take * 4)
++            frame += take
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/audio/FlSequencerCore.kt b/shared/kotlin/app/absentmotion/audio/FlSequencerCore.kt
+new file mode 100644
+index 0000000..043ccb4
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/FlSequencerCore.kt
+@@ -0,0 +1,713 @@
++// FL Studio sequencer core: tempo map, piano-roll notes / MIDI
++// conversion, pattern step sequencer, playlist, automation clips,
++// feedback delay, mixer (channels/sends/solo/master) and note
++// rendering (tiny synth).
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/foundation/flstudio.py in the aurea-plugins repository; the
++// numeric oracle for this port is the golden-vector set generated
++// from that original (see FlSequencerCoreTest).  The mixer DSP
++// inserts (gain/pan/biquad/compressor) were ported earlier in
++// FlDspCore.kt (patch 0019) and are reused here through FlInsert.
++// Wired into the host in FlSequence.kt / FlSequenceAudio.kt: a
++// sequence stored on an audio layer is rendered through this core
++// to a cached WAV that the live mixer and offline export play like
++// any other audio clip, and FlDelay backs the "fldelay" graph node
++// in GraphFx.kt.
++//
++// Python semantics preserved deliberately: banker's rounding
++// (Math.rint) where the original uses round(), truncation where it
++// uses int(), stable sorts, insertion-ordered maps, and the Delay
++// quirk that changing delaySamples after construction does not
++// resize the delay line (only <= 0 switches to passthrough).
++// Buffers are interleaved stereo DoubleArray (the original's list
++// of [L, R] frames).  Original code for this editor; base
++// AbsentMotion is Apache-2.0.
++package app.absentmotion.audio
++
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.exp
++import kotlin.math.ln
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++const val FL_DEFAULT_PPQ = 96
++
++/** MIDI pitch -> frequency (flstudio.note_freq). */
++fun flNoteFreq(midiPitch: Int): Double =
++    440.0 * 2.0.pow((midiPitch - 69) / 12.0)
++
++/** Python round(): banker's rounding to nearest integer. */
++private fun pyRound(value: Double): Double = Math.rint(value)
++
++// ------------------------------------------------------------------ tempo
++
++/** flstudio.TempoPoint; [ramp] ramps linearly to the next point. */
++data class FlTempoPoint(val tick: Int, val bpm: Double, val ramp: Boolean = false)
++
++/**
++ * Piecewise tempo: constant segments and linear BPM ramps.
++ * tick->seconds integrates 60/(ppq*bpm(tick)) analytically
++ * (log form for ramps).  flstudio.TempoMap.
++ */
++class FlTempoMap(points: List<FlTempoPoint>, val ppq: Int = FL_DEFAULT_PPQ) {
++    val points: List<FlTempoPoint> = points.sortedBy { it.tick }
++
++    init {
++        require(this.points.isNotEmpty() && this.points[0].tick == 0) {
++            "tempo map must start at tick 0"
++        }
++        require(this.points.all { it.bpm > 0.0 }) { "bpm must be positive" }
++    }
++
++    constructor(bpm: Double = 130.0, ppq: Int = FL_DEFAULT_PPQ) :
++        this(listOf(FlTempoPoint(0, bpm)), ppq)
++
++    fun bpmAt(tick: Double): Double {
++        val pts = points
++        for (i in 0 until pts.size - 1) {
++            val a = pts[i]
++            val b = pts[i + 1]
++            if (a.tick <= tick && tick < b.tick) {
++                if (a.ramp) {
++                    val u = (tick - a.tick) / (b.tick - a.tick)
++                    return a.bpm + (b.bpm - a.bpm) * u
++                }
++                return a.bpm
++            }
++        }
++        return pts.last().bpm
++    }
++
++    fun bpmAt(tick: Int): Double = bpmAt(tick.toDouble())
++
++    fun tickToSeconds(tick: Double): Double {
++        require(tick >= 0.0) { "tick must be >= 0" }
++        var total = 0.0
++        val pts = points
++        for (i in pts.indices) {
++            val a = pts[i]
++            val segEnd: Int? = if (i + 1 < pts.size) pts[i + 1].tick else null
++            if (segEnd == null || tick <= segEnd) {
++                // For a ramp segment the slope is defined by the next point.
++                if (a.ramp && i + 1 < pts.size) {
++                    val nxt = pts[i + 1]
++                    val k = (nxt.bpm - a.bpm) / (nxt.tick - a.tick)
++                    val dt = tick - a.tick
++                    total += if (k == 0.0) {
++                        dt * 60.0 / (ppq * a.bpm)
++                    } else {
++                        (60.0 / (ppq * k)) * ln((a.bpm + k * dt) / a.bpm)
++                    }
++                } else {
++                    total += (tick - a.tick) * 60.0 / (ppq * a.bpm)
++                }
++                return total
++            }
++            // Whole segment.
++            val nxt = pts[i + 1]
++            total += if (a.ramp && nxt.bpm != a.bpm) {
++                val k = (nxt.bpm - a.bpm) / (nxt.tick - a.tick)
++                (60.0 / (ppq * k)) * ln(nxt.bpm / a.bpm)
++            } else {
++                (nxt.tick - a.tick) * 60.0 / (ppq * a.bpm)
++            }
++        }
++        return total
++    }
++
++    fun tickToSeconds(tick: Int): Double = tickToSeconds(tick.toDouble())
++
++    fun secondsToTick(seconds: Double): Double {
++        require(seconds >= 0.0) { "seconds must be >= 0" }
++        var lo = 0.0
++        var hi = (ppq * 4).toDouble()
++        while (tickToSeconds(hi) < seconds) {
++            hi *= 2
++            require(hi <= 1e12) { "seconds out of range" }
++        }
++        repeat(80) {
++            val mid = (lo + hi) / 2
++            if (tickToSeconds(mid) < seconds) lo = mid else hi = mid
++        }
++        return (lo + hi) / 2
++    }
++
++    fun ticksPerBar(numerator: Int = 4, denominator: Int = 4): Int =
++        ppq * 4 * numerator / denominator
++
++    /** (bar, beat, tick-in-beat), all zero-based. */
++    fun barBeatTick(tick: Int, numerator: Int = 4, denominator: Int = 4): IntArray {
++        val barLen = ticksPerBar(numerator, denominator)
++        val beatLen = ppq * 4 / denominator
++        val bar = tick / barLen
++        val rem = tick - bar * barLen
++        return intArrayOf(bar, rem / beatLen, rem % beatLen)
++    }
++}
++
++// ------------------------------------------------------------------ notes
++
++/** Piano-roll note (flstudio.Note); ticks are pattern-local. */
++data class FlNote(
++    val start: Int,
++    val duration: Int,
++    val pitch: Int,
++    val velocity: Double = 0.8,
++    val channel: Int = 0,
++    val pan: Double = 0.0,
++    val slide: Boolean = false,
++    val muted: Boolean = false,
++) {
++    init {
++        require(pitch in 0..127) { "pitch out of MIDI range" }
++        require(duration > 0 && start >= 0) { "note start/duration invalid" }
++    }
++
++    val end: Int get() = start + duration
++}
++
++/** flstudio.MidiEvent; kind is note_on | note_off | slide. */
++data class FlMidiEvent(
++    val tick: Int,
++    val kind: String,
++    val pitch: Int,
++    val velocity: Int,
++    val channel: Int = 0,
++)
++
++/**
++ * Sorted MIDI events (flstudio.notes_to_midi).  Note-offs precede
++ * note-ons at the same tick; an overlapping same pitch/channel
++ * forces an early note-off so the stream is always well-formed.
++ * Slide notes emit no note-on but a 'slide' marker event.
++ * (The original's unused tempo_map parameter is not carried over.)
++ */
++fun flNotesToMidi(notes: List<FlNote>): List<FlMidiEvent> {
++    val events = ArrayList<FlMidiEvent>()
++    val sounding = HashMap<Pair<Int, Int>, Int>() // (channel, pitch) -> end
++    val sorted = notes.filter { !it.muted }
++        .sortedWith(compareBy({ it.start }, { it.pitch }))
++    for (n in sorted) {
++        val key = n.channel to n.pitch
++        if (n.slide) {
++            events += FlMidiEvent(
++                n.start, "slide", n.pitch,
++                pyRound(n.velocity * 127).toInt(), n.channel)
++            continue
++        }
++        val until = sounding[key]
++        if (until != null && until > n.start) {
++            events += FlMidiEvent(n.start, "note_off", n.pitch, 0, n.channel)
++        }
++        events += FlMidiEvent(
++            n.start, "note_on", n.pitch,
++            max(1, pyRound(n.velocity * 127).toInt()), n.channel)
++        events += FlMidiEvent(n.end, "note_off", n.pitch, 0, n.channel)
++        sounding[key] = n.end
++    }
++    val order = mapOf("note_off" to 0, "slide" to 1, "note_on" to 2)
++    events.sortWith(compareBy({ it.tick }, { order[it.kind] ?: 3 }, { it.pitch }))
++    // Drop duplicate note-offs created by forced retrigger at same tick.
++    val deduped = ArrayList<FlMidiEvent>()
++    val seen = HashSet<List<Any>>()
++    for (e in events) {
++        val sig = listOf<Any>(e.tick, e.kind, e.pitch, e.channel)
++        if (e.kind == "note_off" && sig in seen) continue
++        seen += sig
++        deduped += e
++    }
++    return deduped
++}
++
++/** Pull note starts toward the grid by [strength] (flstudio.quantize_notes). */
++fun flQuantizeNotes(notes: List<FlNote>, gridTicks: Int,
++                    strength: Double = 1.0): List<FlNote> =
++    notes.map { n ->
++        val snapped = pyRound(n.start.toDouble() / gridTicks) * gridTicks
++        val newStart = pyRound(n.start + (snapped - n.start) * strength).toInt()
++        n.copy(start = newStart)
++    }
++
++/**
++ * Transpose (flstudio.transpose_notes); with a scale (pitch classes)
++ * snap results into the scale, searching in the transpose direction.
++ */
++fun flTransposeNotes(notes: List<FlNote>, semitones: Int,
++                     scale: List<Int>? = null, root: Int = 0): List<FlNote> =
++    notes.map { n ->
++        var p = n.pitch + semitones
++        if (!scale.isNullOrEmpty()) {
++            val pcs = scale.map { Math.floorMod(root + it, 12) }.toSet()
++            while (Math.floorMod(p, 12) !in pcs) {
++                p += if (semitones >= 0) 1 else -1
++            }
++        }
++        n.copy(pitch = p.coerceIn(0, 127))
++    }
++
++/** flstudio.arpeggiate; pattern is up | down | updown. */
++fun flArpeggiate(chordPitches: List<Int>, start: Int, stepTicks: Int,
++                 count: Int, pattern: String = "up",
++                 velocity: Double = 0.8, gate: Double = 0.9): List<FlNote> {
++    if (chordPitches.isEmpty()) return emptyList()
++    val seq = when (pattern) {
++        "down" -> chordPitches.reversed()
++        "updown" -> if (chordPitches.size > 2) {
++            chordPitches + chordPitches.subList(1, chordPitches.size - 1).reversed()
++        } else {
++            chordPitches + chordPitches.reversed()
++        }
++        "up" -> chordPitches
++        else -> throw IllegalArgumentException("unknown arp pattern '$pattern'")
++    }
++    return (0 until count).map { i ->
++        FlNote(start + i * stepTicks, max(1, (stepTicks * gate).toInt()),
++               seq[i % seq.size], velocity)
++    }
++}
++
++// ---------------------------------------------------------------- pattern
++
++/** One step-sequencer channel row (flstudio.StepChannel). */
++data class FlStepChannel(
++    val name: String,
++    val steps: List<Double> = emptyList(), // velocity 0..1, 0 = off
++    val pitch: Int = 60,
++    val mixerTrack: Int = 1,
++    val muted: Boolean = false,
++)
++
++/** FL pattern: step channels plus piano-roll notes (flstudio.Pattern). */
++data class FlPattern(
++    val name: String,
++    val lengthSteps: Int = 16,
++    val channels: List<FlStepChannel> = emptyList(),
++    val notes: List<FlNote> = emptyList(),
++    val ppq: Int = FL_DEFAULT_PPQ,
++) {
++    /** 16th notes. */
++    val stepTicks: Int get() = ppq / 4
++    val lengthTicks: Int get() = lengthSteps * stepTicks
++
++    /**
++     * Step-sequencer hits as notes; [swing] 0..1 delays odd 16ths by
++     * up to half a step (FL swing knob approximation).
++     */
++    fun stepNotes(swing: Double = 0.0): List<FlNote> {
++        val out = ArrayList<FlNote>()
++        for ((ci, ch) in channels.withIndex()) {
++            if (ch.muted) continue
++            for (i in 0 until lengthSteps) {
++                val vel = if (i < ch.steps.size) ch.steps[i] else 0.0
++                if (vel <= 0.0) continue
++                val delay = if (i % 2 == 1) (swing * 0.5 * stepTicks).toInt() else 0
++                out += FlNote(i * stepTicks + delay, stepTicks, ch.pitch, vel,
++                              channel = ci)
++            }
++        }
++        return out
++    }
++
++    fun allNotes(swing: Double = 0.0): List<FlNote> =
++        stepNotes(swing) + notes.filter { !it.muted }
++}
++
++// ------------------------------------------------------------- automation
++
++/** flstudio.AutomationPoint; curve is linear | smooth | step | single. */
++data class FlAutomationPoint(
++    val tick: Int,
++    val value: Double, // 0..1 normalized
++    val tension: Double = 0.0,
++    val curve: String = "linear",
++)
++
++/** FL automation clip with tension curves (flstudio.AutomationClip). */
++class FlAutomationClip(
++    points: List<FlAutomationPoint>,
++    val minValue: Double = 0.0,
++    val maxValue: Double = 1.0,
++) {
++    val points: List<FlAutomationPoint> = points.sortedBy { it.tick }
++
++    init {
++        require(this.points.isNotEmpty()) { "automation needs at least one point" }
++    }
++
++    fun normalizedAt(tick: Double): Double {
++        val pts = points
++        if (tick <= pts.first().tick) return pts.first().value
++        if (tick >= pts.last().tick) return pts.last().value
++        for (i in 0 until pts.size - 1) {
++            val a = pts[i]
++            val b = pts[i + 1]
++            if (a.tick <= tick && tick < b.tick) {
++                if (a.curve == "step") return a.value
++                var u = (tick - a.tick) / (b.tick - a.tick)
++                when (a.curve) {
++                    "smooth" -> u = u * u * (3 - 2 * u)
++                    "single" -> u = u.pow(2.0.pow(a.tension * 3))
++                    "linear" -> if (a.tension != 0.0) {
++                        u = u.pow(2.0.pow(a.tension * 2))
++                    }
++                    else -> throw IllegalArgumentException(
++                        "unknown automation curve '${a.curve}'")
++                }
++                return a.value + (b.value - a.value) * u
++            }
++        }
++        return pts.last().value
++    }
++
++    fun normalizedAt(tick: Int): Double = normalizedAt(tick.toDouble())
++
++    fun valueAt(tick: Double): Double =
++        minValue + normalizedAt(tick) * (maxValue - minValue)
++
++    fun valueAt(tick: Int): Double = valueAt(tick.toDouble())
++
++    fun sample(startTick: Double, endTick: Double, count: Int): List<Double> {
++        if (count < 2) return listOf(valueAt(startTick))
++        return (0 until count).map { i ->
++            valueAt(startTick + (endTick - startTick) * i / (count - 1))
++        }
++    }
++}
++
++// --------------------------------------------------------------- playlist
++
++/** One playlist placement (flstudio.PlaylistClip), ticks absolute. */
++data class FlPlaylistClip(
++    val track: Int,
++    val start: Int,
++    val length: Int,
++    val pattern: String? = null,
++    val automation: String? = null,
++    val offset: Int = 0,
++    val muted: Boolean = false,
++) {
++    val end: Int get() = start + length
++}
++
++/**
++ * FL playlist: pattern/automation clips on tracks
++ * (flstudio.Playlist).
++ */
++class FlPlaylist(
++    val patterns: Map<String, FlPattern> = emptyMap(),
++    val automations: Map<String, FlAutomationClip> = emptyMap(),
++) {
++    val clips = ArrayList<FlPlaylistClip>()
++    val trackMuted = HashMap<Int, Boolean>()
++
++    fun addClip(clip: FlPlaylistClip): FlPlaylistClip {
++        if (clip.pattern != null && clip.pattern !in patterns) {
++            throw NoSuchElementException("unknown pattern '${clip.pattern}'")
++        }
++        if (clip.automation != null && clip.automation !in automations) {
++            throw NoSuchElementException("unknown automation '${clip.automation}'")
++        }
++        clips += clip
++        return clip
++    }
++
++    fun activeClips(tick: Int): List<FlPlaylistClip> = clips.filter {
++        !it.muted && trackMuted[it.track] != true &&
++            it.start <= tick && tick < it.end
++    }
++
++    /** Pairs of clips overlapping on the same track. */
++    fun overlaps(): List<Pair<FlPlaylistClip, FlPlaylistClip>> {
++        val out = ArrayList<Pair<FlPlaylistClip, FlPlaylistClip>>()
++        val sorted = clips.sortedWith(compareBy({ it.track }, { it.start }))
++        for (i in 0 until sorted.size - 1) {
++            val a = sorted[i]
++            val b = sorted[i + 1]
++            if (a.track == b.track && b.start < a.end) out += a to b
++        }
++        return out
++    }
++
++    /**
++     * All pattern clips expanded to absolute-tick notes, honouring
++     * clip offset/length (pattern loops inside long clips, notes
++     * clipped at clip boundaries).
++     */
++    fun flattenNotes(swing: Double = 0.0): List<FlNote> {
++        val out = ArrayList<FlNote>()
++        for (clip in clips) {
++            if (clip.muted || clip.pattern == null) continue
++            if (trackMuted[clip.track] == true) continue
++            val pat = patterns.getValue(clip.pattern)
++            val baseNotes = pat.allNotes(swing)
++            val plen = pat.lengthTicks
++            val firstLoop = Math.floorDiv(clip.offset, plen)
++            val lastLoop = Math.floorDiv(clip.offset + clip.length, plen) + 1
++            for (loop in firstLoop..lastLoop) {
++                for (n in baseNotes) {
++                    val src = loop * plen + n.start
++                    val rel = src - clip.offset
++                    if (rel < 0 || rel >= clip.length) continue
++                    val dur = min(n.duration, clip.length - rel)
++                    out += n.copy(start = clip.start + rel, duration = dur)
++                }
++            }
++        }
++        out.sortWith(compareBy({ it.start }, { it.pitch }))
++        return out
++    }
++
++    /**
++     * Value of a named automation as placed on the playlist; the
++     * latest-starting active clip wins.
++     */
++    fun automationValue(name: String, tick: Double,
++                        default: Double? = null): Double? {
++        var best = default
++        var bestStart: Int? = null
++        for (clip in clips) {
++            if (clip.automation != name || clip.muted) continue
++            if (clip.start <= tick && tick < clip.end) {
++                if (bestStart == null || clip.start > bestStart) {
++                    bestStart = clip.start
++                    best = automations.getValue(name)
++                        .valueAt(clip.offset + tick - clip.start)
++                }
++            }
++        }
++        return best
++    }
++
++    val lengthTicks: Int get() = clips.maxOfOrNull { it.end } ?: 0
++}
++
++// ------------------------------------------------------------------ delay
++
++/**
++ * Feedback delay insert (flstudio.Delay).  The line is sized at
++ * construction; changing [delaySamples] afterwards does not resize
++ * it (original quirk, preserved), only <= 0 passes through.
++ * [reset] is a host addition for graph-executor reuse.
++ */
++class FlDelay(
++    var delaySamples: Int = 0,
++    var feedback: Double = 0.3,
++    var mix: Double = 0.3,
++) : FlInsert {
++    private val line = Array(max(1, delaySamples)) { DoubleArray(2) }
++    private var pos = 0
++
++    override fun processFrame(left: Double, right: Double,
++                              sampleRate: Int, out: DoubleArray) {
++        if (delaySamples <= 0) {
++            out[0] = left
++            out[1] = right
++            return
++        }
++        val dl = line[pos][0]
++        val dr = line[pos][1]
++        line[pos][0] = left + dl * feedback
++        line[pos][1] = right + dr * feedback
++        pos = (pos + 1) % line.size
++        out[0] = left * (1 - mix) + dl * mix
++        out[1] = right * (1 - mix) + dr * mix
++    }
++
++    fun reset() {
++        for (frame in line) frame.fill(0.0)
++        pos = 0
++    }
++}
++
++// ------------------------------------------------------------------ mixer
++
++/** flstudio.MixerChannel; sends map target name -> level 0..1.25. */
++class FlMixerChannel(
++    val name: String,
++    var gainDb: Double = 0.0,
++    var pan: Double = 0.0,
++    var muted: Boolean = false,
++    var solo: Boolean = false,
++    val effects: MutableList<FlInsert> = ArrayList(),
++    val sends: Map<String, Double> = emptyMap(),
++)
++
++/**
++ * Channels + sends + master (flstudio.Mixer).  Signal flow per
++ * channel: input (+ send returns from other channels) -> insert
++ * effects -> fader gain -> pan -> master sum; sends tap
++ * post-fader/post-pan and land pre-insert on the target (FL
++ * behaviour).  Send graph must be acyclic; evaluation is
++ * topological.  Every channel also sums to master (send returns
++ * included), exactly like the original.
++ */
++class FlMixer(val sampleRate: Int = 44100) {
++    val channels = LinkedHashMap<String, FlMixerChannel>()
++    val master = FlMixerChannel("Master")
++
++    fun addChannel(channel: FlMixerChannel): FlMixerChannel {
++        require(channel.name !in channels && channel.name != "Master") {
++            "duplicate mixer channel '${channel.name}'"
++        }
++        channels[channel.name] = channel
++        return channel
++    }
++
++    private fun order(): List<String> {
++        // A channel depends on channels that send INTO it.
++        val deps = LinkedHashMap<String, LinkedHashSet<String>>()
++        for (name in channels.keys) deps[name] = LinkedHashSet()
++        for ((name, ch) in channels) {
++            for (target in ch.sends.keys) {
++                if (target !in channels) {
++                    throw NoSuchElementException(
++                        "send target '$target' not in mixer")
++                }
++                deps.getValue(target) += name
++            }
++        }
++        val order = ArrayList<String>()
++        val state = HashMap<String, Int>()
++        fun visit(name: String, stack: List<String>) {
++            when (state[name]) {
++                2 -> return
++                1 -> throw IllegalArgumentException(
++                    "send cycle: " + (stack + name).joinToString(" -> "))
++            }
++            state[name] = 1
++            for (dep in deps.getValue(name)) visit(dep, stack + name)
++            state[name] = 2
++            order += name
++        }
++        for (name in channels.keys) visit(name, emptyList())
++        return order
++    }
++
++    /**
++     * Render [inputs] (channel name -> interleaved stereo buffer)
++     * to the master buffer of [frames] frames (default: longest
++     * input).  Buffers shorter than [frames] are zero-padded.
++     */
++    fun render(inputs: Map<String, DoubleArray>,
++               frames: Int = inputs.values.maxOfOrNull { it.size / 2 } ?: 0):
++        DoubleArray {
++        val soloActive = channels.values.any { it.solo }
++        val post = LinkedHashMap<String, DoubleArray>()
++        val sendSums = LinkedHashMap<String, DoubleArray>()
++        for (name in channels.keys) sendSums[name] = DoubleArray(frames * 2)
++        val frame = DoubleArray(2)
++        val processed = DoubleArray(2)
++        for (name in order()) {
++            val ch = channels.getValue(name)
++            val buf = DoubleArray(frames * 2)
++            val src = inputs[name]
++            if (src != null) {
++                val take = min(frames, src.size / 2)
++                System.arraycopy(src, 0, buf, 0, take * 2)
++            }
++            val returns = sendSums.getValue(name)
++            for (i in buf.indices) buf[i] += returns[i]
++            if (ch.muted || (soloActive && !ch.solo)) {
++                post[name] = DoubleArray(frames * 2)
++                continue
++            }
++            for (fx in ch.effects) {
++                for (i in 0 until frames) {
++                    fx.processFrame(buf[2 * i], buf[2 * i + 1],
++                                    sampleRate, processed)
++                    buf[2 * i] = processed[0]
++                    buf[2 * i + 1] = processed[1]
++                }
++            }
++            val g = flDbToGain(ch.gainDb)
++            val gains = FlPan(ch.pan).gains()
++            val gl = gains[0] * sqrt(2.0)
++            val gr = gains[1] * sqrt(2.0)
++            for (i in 0 until frames) {
++                buf[2 * i] *= g * gl
++                buf[2 * i + 1] *= g * gr
++            }
++            post[name] = buf
++            for ((target, level) in ch.sends) {
++                val acc = sendSums.getValue(target)
++                for (i in buf.indices) acc[i] += buf[i] * level
++            }
++        }
++        val masterBuf = DoubleArray(frames * 2)
++        for (buf in post.values) {
++            for (i in masterBuf.indices) masterBuf[i] += buf[i]
++        }
++        if (master.muted) return DoubleArray(frames * 2)
++        for (fx in master.effects) {
++            for (i in 0 until frames) {
++                frame[0] = masterBuf[2 * i]
++                frame[1] = masterBuf[2 * i + 1]
++                fx.processFrame(frame[0], frame[1], sampleRate, processed)
++                masterBuf[2 * i] = processed[0]
++                masterBuf[2 * i + 1] = processed[1]
++            }
++        }
++        val g = flDbToGain(master.gainDb)
++        for (i in masterBuf.indices) masterBuf[i] *= g
++        return masterBuf
++    }
++}
++
++// ------------------------------------------------------------ note render
++
++/**
++ * Tiny synth rendering notes (flstudio.render_notes_to_buffer):
++ * sine/triangle/saw with exponential decay envelope, velocity and
++ * per-note pan.  Returns interleaved stereo.  Slide and muted
++ * notes make no sound but still extend the buffer length, as in
++ * the original.
++ */
++fun flRenderNotesToBuffer(
++    notes: List<FlNote>,
++    tempoMap: FlTempoMap,
++    sampleRate: Int = 44100,
++    waveform: String = "sine",
++    tailSeconds: Double = 0.1,
++): DoubleArray {
++    if (notes.isEmpty()) return DoubleArray(0)
++    val endTick = notes.maxOf { it.end }
++    val total = ((tempoMap.tickToSeconds(endTick) + tailSeconds) *
++        sampleRate).toInt()
++    val buf = DoubleArray(total * 2)
++    for (n in notes) {
++        if (n.muted || n.slide) continue
++        val startS = tempoMap.tickToSeconds(n.start)
++        val durS = tempoMap.tickToSeconds(n.end) - startS
++        val startI = (startS * sampleRate).toInt()
++        val count = ((durS + tailSeconds) * sampleRate).toInt()
++        val freq = flNoteFreq(n.pitch)
++        val gains = FlPan(n.pan).gains()
++        for (i in 0 until count) {
++            val idx = startI + i
++            if (idx >= total) break
++            val t = i.toDouble() / sampleRate
++            val phase = (freq * t) % 1.0
++            val s = when (waveform) {
++                "sine" -> sin(2 * PI * freq * t)
++                "triangle" -> 2 * abs(2 * phase - 1) - 1
++                "saw" -> 2 * phase - 1
++                else -> throw IllegalArgumentException(
++                    "unknown waveform '$waveform'")
++            }
++            val env = if (t > durS) {
++                exp(-3.0 * t / max(durS, 1e-6))
++            } else {
++                min(1.0, t / 0.005)
++            }
++            val amp = s * env * n.velocity * 0.5
++            buf[2 * idx] += amp * gains[0]
++            buf[2 * idx + 1] += amp * gains[1]
++        }
++    }
++    return buf
++}
+diff --git a/shared/kotlin/app/absentmotion/audio/GraphFx.kt b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+index 3438c85..a311ecb 100644
+--- a/shared/kotlin/app/absentmotion/audio/GraphFx.kt
++++ b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+@@ -24,6 +24,7 @@ import kotlin.math.log10
+ import kotlin.math.max
+ import kotlin.math.min
+ import kotlin.math.pow
++import kotlin.math.roundToInt
+ import kotlin.math.sin
+ import kotlin.math.sqrt
+ import kotlin.math.tan
+@@ -238,6 +239,10 @@ internal class GraphProcessor(
+         val flCompressor = FlCompressor()
+         val flPan = FlPan()
+         val flGain = FlGain()
++        // Patch 0025: FL delay insert; recreated when the delay
++        // length changes (the core line is fixed at construction).
++        var flDelay: FlDelay? = null
++        var flDelaySamples = -1
+         val xHist = Array(2) { DoubleArray(2) }
+         val yHist = Array(2) { DoubleArray(2) }
+         var ring: Array<DoubleArray>? = null
+@@ -408,6 +413,25 @@ internal class GraphProcessor(
+                         st.flGain.processFrame(ins[0][0], ins[0][1], out)
+                         out
+                     }
++                    // Patch 0025: FL feedback delay insert
++                    // (flstudio.Delay via FlDelay).  Unlike the
++                    // existing "delay" node (wet tap only, damped),
++                    // this is the FL dry/wet mix insert.
++                    "fldelay" -> {
++                        val samples = (rate * (c["timeMs"] ?: 375.0) / 1000.0)
++                            .roundToInt().coerceAtLeast(0)
++                        if (st.flDelay == null || st.flDelaySamples != samples) {
++                            st.flDelay = FlDelay(samples)
++                            st.flDelaySamples = samples
++                        }
++                        val delay = st.flDelay!!
++                        delay.feedback = (c["feedback"] ?: 0.3)
++                            .coerceIn(-0.98, 0.98)
++                        delay.mix = (c["mix"] ?: 0.3).coerceIn(0.0, 1.0)
++                        val out = DoubleArray(2)
++                        delay.processFrame(ins[0][0], ins[0][1], rate, out)
++                        out
++                    }
+                     "compressor" -> {
+                         val ratio = max(1.0, c["ratio"] ?: 1.0)
+                         val makeup = c["makeupDb"] ?: 0.0
+diff --git a/shared/kotlin/app/absentmotion/editor/EditorState.kt b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+index 0db703c..1444e5c 100644
+--- a/shared/kotlin/app/absentmotion/editor/EditorState.kt
++++ b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+@@ -326,6 +326,8 @@ class EditorState(
+     var cameraOpen by mutableStateOf(false)
+     var captionsOpen by mutableStateOf(false)
+     internal var recordOpen by mutableStateOf(false)
++    // Patch 0025: FL sequencer sheet for the selected sequence layer.
++    var sequencerOpen by mutableStateOf(false)
+     var bodyShown = false
+     var sourcePick by mutableStateOf<SourcePick?>(null)
+     var missingMedia by mutableStateOf<Set<String>>(emptySet())
+diff --git a/shared/kotlin/app/absentmotion/editor/FlSequenceActions.kt b/shared/kotlin/app/absentmotion/editor/FlSequenceActions.kt
+new file mode 100644
+index 0000000..6d76f00
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/FlSequenceActions.kt
+@@ -0,0 +1,51 @@
++// FL sequencer layer actions (patch 0025): create a sequencer
++// audio layer at the playhead and apply spec edits to the selected
++// one.  The layer length always follows the sequence duration, so
++// tempo/bar edits resize the clip in the same undo step.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.editor
++
++import app.absentmotion.audio.FlSequenceSpec
++import app.absentmotion.audio.flSequenceSpec
++import app.absentmotion.audio.withFlSequence
++import app.absentmotion.model.Layer
++import app.absentmotion.model.XmlNode
++import kotlin.math.roundToInt
++
++/** Create a sequencer layer with the starter groove and select it. */
++fun EditorState.addFlSequence() {
++    val spec = FlSequenceSpec.default()
++    val durationMs = (spec.durationSeconds() * 1000).roundToInt()
++    val layer = Layer(
++        XmlNode(
++            "audio",
++            linkedMapOf(
++                "id" to "${Layer.newId()}",
++                "label" to "Sequencer",
++                "startTime" to "${scene.frameStart(frame)}",
++                "endTime" to "${scene.endTimeFor(frame, durationMs)}",
++                "mediaFillMode" to "fill",
++            ),
++        ),
++    ).withFlSequence(spec)
++    edit { it.add(layer) }
++    selectedId = layer.id
++    panel = EditorPanel.Tools
++    addOpen = false
++    sequencerOpen = true
++}
++
++/** Apply an edited spec to the selected sequencer layer. */
++fun EditorState.updateFlSequence(spec: FlSequenceSpec) {
++    val durationMs = (spec.durationSeconds() * 1000).roundToInt()
++    editSelected("fl-sequence") { layer ->
++        val end = scene.endTimeFor(scene.frameAt(layer.startTime), durationMs)
++        layer.withFlSequence(spec).let {
++            it.copy(node = it.node.with("endTime", "$end"))
++        }
++    }
++}
++
++/** Spec of the selected layer, when it is a sequencer layer. */
++fun EditorState.selectedFlSequence(): FlSequenceSpec? =
++    selectedLayer?.flSequenceSpec()
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/AudioTab.kt b/shared/kotlin/app/absentmotion/ui/editor/AudioTab.kt
+index 47fa52e..62a723a 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/AudioTab.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/AudioTab.kt
+@@ -73,6 +73,7 @@ import app.absentmotion.audio.showsShelfGrid
+ import app.absentmotion.audio.sortedSounds
+ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.addAudio
++import app.absentmotion.editor.addFlSequence
+ import app.absentmotion.platform.BackHandler
+ import app.absentmotion.ui.export.ExportIcons
+ import app.absentmotion.ui.theme.Am
+@@ -156,6 +157,7 @@ internal fun AudioTab(state: EditorState, modifier: Modifier, library: AddLibrar
+             MusicLibrary.open?.let { open -> item(key = "music") { ActionTile(cell, stringResource(R.string.sounds_tab_songs), { Icon(ChromeIcons.AudioTab, null, Modifier.size(20.dp), tint = Am.OnDark) }) { preview.stop(); open() } } }
+             if (app.absentmotion.platform.PlatformFeatures.linkFolders) item(key = "folder") { ActionTile(cell, app.absentmotion.platform.linkFolderLabel(), { Icon(app.absentmotion.ui.home.HomeIcons.Folder, null, Modifier.size(20.dp), tint = Am.OnDark) }) { app.absentmotion.platform.linkMediaFolder() } }
+             item(key = "record") { ActionTile(cell, stringResource(R.string.audio_record), { Icon(PanelIcons.Mic, null, Modifier.size(20.dp), tint = Am.OnDark) }) { preview.stop(); state.recordOpen = true } }
++            item(key = "sequencer") { ActionTile(cell, stringResource(R.string.audio_sequencer), { Icon(AudioIcons.Beat, null, Modifier.size(20.dp), tint = Am.OnDark) }) { preview.stop(); state.addFlSequence() } }
+             if (!allowed) item(key = "access", span = { GridItemSpan(maxLineSpan) }) {
+                 AccessNotice((if (tall) Modifier.fillMaxWidth().height(120.dp) else Modifier.width(168.dp).fillMaxHeight()).padding(6.dp), blocked, ::ask)
+             }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt b/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
+index 051673e..c4ae63e 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
+@@ -127,6 +127,7 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
+             if (state.cameraOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { EditorCamera(state, scope) }
+             if (state.captionsOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { CaptionsSheet(state) { state.captionsOpen = false } }
+             if (state.recordOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { RecordSheet(state, { state.recordOpen = false }) }
++            if (state.sequencerOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { FlSequencerSheet(state) { state.sequencerOpen = false } }
+             if (deskLayout) SourcePickBar(state, Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+         }
+     }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt b/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt
+new file mode 100644
+index 0000000..b5103eb
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/editor/FlSequencerSheet.kt
+@@ -0,0 +1,223 @@
++// FL step-sequencer editor sheet (patch 0025): step grid, channel
++// pitch, tempo, bars, waveform and swing for the selected sequencer
++// layer.  Every edit writes the spec back through
++// EditorState.updateFlSequence, so the layer re-renders (cache WAV)
++// and the timeline clip resizes in the same undo step; playback and
++// export pick the new render up through AudioClip.of.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.ui.editor
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.window.Dialog
++import app.absentmotion.R
++import app.absentmotion.audio.FlSequenceSpec
++import app.absentmotion.editor.EditorState
++import app.absentmotion.editor.selectedFlSequence
++import app.absentmotion.editor.updateFlSequence
++import app.absentmotion.ui.theme.Am
++import kotlin.math.roundToInt
++
++@Composable
++internal fun FlSequencerSheet(state: EditorState, onClose: () -> Unit) {
++    var spec by remember(state.selectedId) {
++        mutableStateOf(state.selectedFlSequence())
++    }
++    var patternIndex by remember(state.selectedId) { mutableIntStateOf(0) }
++    DisposableEffect(Unit) {
++        onDispose { state.endGesture() }
++    }
++    fun apply(next: FlSequenceSpec) {
++        spec = next
++        state.updateFlSequence(next)
++    }
++    Dialog(onDismissRequest = onClose) {
++        Column(
++            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
++                .background(Am.Panel).padding(16.dp)
++                .verticalScroll(rememberScrollState()),
++        ) {
++            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                Text(
++                    stringResource(R.string.sequencer_title),
++                    color = Am.OnDark, fontSize = 17.sp,
++                    fontWeight = FontWeight.SemiBold,
++                    modifier = Modifier.weight(1f),
++                )
++                Chip(stringResource(R.string.sequencer_close), false) { onClose() }
++            }
++            val current = spec
++            if (current == null) {
++                Spacer(Modifier.height(12.dp))
++                Text(stringResource(R.string.sequencer_none),
++                     color = Am.OnDarkDim, fontSize = 13.sp)
++                return@Column
++            }
++            val pattern = current.patterns.getOrNull(patternIndex)
++                ?: current.patterns.firstOrNull()
++            Spacer(Modifier.height(12.dp))
++            // Tempo / bars / waveform / swing.
++            LabelRow(stringResource(R.string.sequencer_bpm)) {
++                val bpm = current.tempo.firstOrNull()?.bpm ?: 130.0
++                Chip("-5", false) { apply(current.withBpm(bpm - 5)) }
++                Chip("-1", false) { apply(current.withBpm(bpm - 1)) }
++                Text(bpm.roundToInt().toString(), color = Am.OnDark,
++                     fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
++                Chip("+1", false) { apply(current.withBpm(bpm + 1)) }
++                Chip("+5", false) { apply(current.withBpm(bpm + 5)) }
++            }
++            LabelRow(stringResource(R.string.sequencer_bars)) {
++                for (bars in listOf(1, 2, 4, 8)) {
++                    Chip(bars.toString(), current.bars() == bars) {
++                        apply(current.withBars(bars))
++                    }
++                }
++            }
++            LabelRow(stringResource(R.string.sequencer_waveform)) {
++                for (wave in listOf("sine", "triangle", "saw")) {
++                    Chip(wave, current.waveform == wave) {
++                        apply(current.copy(waveform = wave))
++                    }
++                }
++            }
++            LabelRow(stringResource(R.string.sequencer_swing)) {
++                for ((label, swing) in listOf(
++                    "0%" to 0.0, "25%" to 0.25, "50%" to 0.5)) {
++                    Chip(label, current.swing == swing) {
++                        apply(current.copy(swing = swing))
++                    }
++                }
++            }
++            if (current.patterns.size > 1) {
++                Spacer(Modifier.height(8.dp))
++                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                    current.patterns.forEachIndexed { index, candidate ->
++                        Chip(candidate.name, index == patternIndex) {
++                            patternIndex = index
++                        }
++                    }
++                }
++            }
++            Spacer(Modifier.height(12.dp))
++            if (pattern != null) {
++                val activePattern = current.patterns.indexOf(pattern)
++                pattern.channels.forEachIndexed { channelIndex, channel ->
++                    Row(
++                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                        horizontalArrangement = Arrangement.spacedBy(2.dp),
++                    ) {
++                        Text(
++                            channel.name, color = Am.OnDark, fontSize = 11.sp,
++                            maxLines = 1, overflow = TextOverflow.Ellipsis,
++                            modifier = Modifier.width(52.dp),
++                        )
++                        Chip("-", false) {
++                            apply(current.withChannelPitch(
++                                activePattern, channelIndex, channel.pitch - 1))
++                        }
++                        Text(channel.pitch.toString(), color = Am.OnDarkDim,
++                             fontSize = 11.sp, modifier = Modifier.width(24.dp))
++                        Chip("+", false) {
++                            apply(current.withChannelPitch(
++                                activePattern, channelIndex, channel.pitch + 1))
++                        }
++                        for (step in 0 until pattern.lengthSteps) {
++                            val velocity = channel.steps.getOrElse(step) { 0.0 }
++                            val on = velocity > 0.0 && !channel.muted
++                            Box(
++                                Modifier.weight(1f).height(28.dp)
++                                    .clip(RoundedCornerShape(3.dp))
++                                    .background(
++                                        if (on) {
++                                            Am.Accent.copy(
++                                                alpha = 0.35f +
++                                                    0.65f * velocity.toFloat()
++                                                        .coerceIn(0f, 1f))
++                                        } else {
++                                            Am.Well
++                                        })
++                                    .then(
++                                        if (step % 4 == 0) {
++                                            Modifier.border(
++                                                1.dp, Am.OnDarkDim.copy(alpha = 0.4f),
++                                                RoundedCornerShape(3.dp))
++                                        } else {
++                                            Modifier
++                                        })
++                                    .clickable {
++                                        apply(current.withStep(
++                                            activePattern, channelIndex, step))
++                                    },
++                            )
++                        }
++                    }
++                }
++                if (pattern.notes.isNotEmpty()) {
++                    Spacer(Modifier.height(6.dp))
++                    Text(
++                        "+ ${pattern.notes.size} piano-roll notes",
++                        color = Am.OnDarkDim, fontSize = 11.sp)
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun LabelRow(label: String, content: @Composable () -> Unit) {
++    Row(
++        Modifier.fillMaxWidth().padding(vertical = 3.dp),
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(6.dp),
++    ) {
++        Text(label, color = Am.OnDarkDim, fontSize = 12.sp,
++             modifier = Modifier.width(92.dp))
++        content()
++    }
++}
++
++@Composable
++private fun Chip(label: String, active: Boolean, onClick: () -> Unit) {
++    Box(
++        Modifier.clip(RoundedCornerShape(14.dp))
++            .background(if (active) Am.Accent else Am.Button)
++            .clickable(onClick = onClick)
++            .padding(horizontal = 10.dp, vertical = 5.dp),
++        Alignment.Center,
++    ) {
++        Text(
++            label,
++            color = if (active) Am.OnAccent else Am.OnDark,
++            fontSize = 12.sp, maxLines = 1)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/VolumePanel.kt b/shared/kotlin/app/absentmotion/ui/editor/VolumePanel.kt
+index 30fe7fa..b35995b 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/VolumePanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/VolumePanel.kt
+@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
+ import app.absentmotion.audio.GainRef
+ import app.absentmotion.audio.MAX_GAIN
+ import app.absentmotion.audio.audioEffects
++import app.absentmotion.audio.flSequenceText
+ import app.absentmotion.audio.gain
+ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.KeyTarget
+@@ -122,6 +123,16 @@ private fun VolumeMain(state: EditorState, layer: Layer, modifier: Modifier, ope
+                 }
+             }
+         }
++        // Patch 0025: sequencer layers edit their pattern from here.
++        if (layer.flSequenceText() != null) {
++            Row(Modifier.fillMaxWidth().height(90.px).clip(BarShape).background(Am.Button)
++                .clickable { state.sequencerOpen = true }.padding(start = 14.dp),
++                verticalAlignment = Alignment.CenterVertically) {
++                Icon(AudioIcons.Beat, null, Modifier.size(20.dp), tint = VolumeGreen)
++                Spacer(Modifier.width(10.dp))
++                Text(stringResource(R.string.sequencer_edit), color = Am.OnDark, fontSize = 14.sp, maxLines = 1)
++            }
++        }
+         Row(Modifier.fillMaxWidth().height(365.px).clip(BarShape).background(Am.TimelineBg)) {
+             Column(Modifier.width(140.px).fillMaxHeight().padding(top = 11.px)) {
+                 RecordingKeyframeButton(state, Modifier.fillMaxWidth().height(118.px), onClick = { state.toggleKeyframe() }) {
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 73c6bc1..e74cf42 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -1677,6 +1677,15 @@
+     <string name="audio_record_retake">Retake</string>
+     <string name="audio_record_permission">Allow microphone access to record audio.</string>
+     <string name="audio_record_failed">Could not record audio.</string>
++    <string name="audio_sequencer">Sequencer</string>
++    <string name="sequencer_title">Step Sequencer</string>
++    <string name="sequencer_bpm">Tempo (BPM)</string>
++    <string name="sequencer_bars">Bars</string>
++    <string name="sequencer_waveform">Waveform</string>
++    <string name="sequencer_swing">Swing</string>
++    <string name="sequencer_edit">Edit Sequence</string>
++    <string name="sequencer_none">Select a sequencer layer to edit its pattern.</string>
++    <string name="sequencer_close">Close</string>
+     <string name="volume_audio_effects">Audio Effects</string>
+     <string name="volume_audio_effects_count">Audio Effects (%1$s)</string>
+     <string name="volume_volume">Volume</string>

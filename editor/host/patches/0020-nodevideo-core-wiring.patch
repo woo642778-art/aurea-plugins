@@ -1,0 +1,1111 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/AudioReactWireTest.kt b/android/src/test/kotlin/app/absentmotion/AudioReactWireTest.kt
+new file mode 100644
+index 0000000..73e6823
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/AudioReactWireTest.kt
+@@ -0,0 +1,67 @@
++package app.absentmotion
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0020): audio-reactive
++// binding storage/wiring tests.  The binding is evaluated by the
++// native Anim::get (shared/cpp/scene.cpp) from SpectrumTap bands;
++// that path is not exercised here (no native library in unit tests),
++// only the Kotlin storage contract the renderer parses.
++
++import app.absentmotion.model.*
++import org.junit.Assert.*
++import org.junit.Test
++
++class AudioReactWireTest {
++    private val amount = NumberRef(PropRef(PropRef.Kind.Effect, "amount", 0), 0)
++    private fun layer() = Layer(XmlNode(
++        "shape", mapOf("id" to "1", "startTime" to "0", "endTime" to "2000"),
++        listOf(XmlNode("effect", mapOf("id" to "test.fx"), listOf(
++            XmlNode("property", mapOf(
++                "name" to "amount", "type" to "float", "value" to "0.5")),
++            XmlNode("property", mapOf(
++                "name" to "point", "type" to "vec2", "value" to "1,2")),
++        ))),
++    ))
++    private val binding = AudioReactBinding(
++        preset = "bass_pulse_scale", bandLo = 0, bandHi = 6,
++        gate = 0.08f, attack = 0.9f, release = 0.25f,
++        outMin = 0f, outMax = 2f,
++    )
++
++    @Test fun bindingRoundTripsThroughXml() {
++        val bound = layer().withAudioReact(amount, binding)
++        assertEquals(binding, bound.element(amount.ref)!!.audioReact(0))
++        val loaded = Scene.parse(
++            Scene.create("React", 512, 512, 30, 0).add(bound).toXml())
++        val reloaded = loaded.layers.single().element(amount.ref)!!
++        assertEquals(binding, reloaded.audioReact(0))
++        assertEquals("0.5", reloaded["value"])
++    }
++
++    @Test fun clearingRestoresStoredValue() {
++        val bound = layer().withAudioReact(amount, binding)
++        val cleared = bound.withAudioReact(amount, null)
++        assertNull(cleared.element(amount.ref)!!.audioReact(0))
++        assertEquals(layer().node, cleared.node)
++    }
++
++    @Test fun valueEditsDoNotOverwriteReactedComponent() {
++        val bound = layer().withAudioReact(amount, binding)
++        val property = bound.element(amount.ref)!!
++        // Single-component property: fully driven, edit is a no-op
++        // (same guard as valueLink).
++        assertSame(property, property.withValueAt(0f, "9", 0f..0f))
++        // Two-component property with only component 0 reacted: the
++        // other component stays editable and the binding survives.
++        val point = NumberRef(PropRef(PropRef.Kind.Effect, "point", 0), 0)
++        val boundPoint = layer().withAudioReact(point, binding)
++        val edited = boundPoint.element(point.ref)!!
++            .withValueAt(0f, "9,7", 0f..0f)
++        assertEquals("1,7", edited["value"])
++        assertEquals(binding, edited.audioReact(0))
++    }
++
++    @Test fun nonFiniteBindingIsRefused() {
++        val bad = binding.copy(outMax = Float.NaN)
++        assertEquals(layer().node, layer().withAudioReact(amount, bad).node)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/NodeVideoCoreTest.kt b/android/src/test/kotlin/app/absentmotion/audio/NodeVideoCoreTest.kt
+new file mode 100644
+index 0000000..6dd32b2
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/NodeVideoCoreTest.kt
+@@ -0,0 +1,265 @@
++package app.absentmotion.audio
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0020): NodeVideo core
++// tests.  Expected values are golden vectors generated from the
++// Python original editor/apps/nodevideo.py by
++// editor/tools/gen_golden_nodevideo.py (oracle:
++// editor/verify/golden_nodevideo.json, drift-checked by
++// editor/tools/golden_nodevideo_check.py).  AbsentMotion is
++// Apache-2.0; this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class NodeVideoCoreTest {
++    private fun assertClose(expected: DoubleArray, actual: DoubleArray) {
++        assertEquals(expected.size, actual.size)
++        for (i in expected.indices) assertEquals(expected[i], actual[i], 1e-9)
++    }
++
++    private fun assertKeys(expected: List<CurveKey>, track: CurveTrack) {
++        assertEquals(expected.size, track.keys.size)
++        for ((e, a) in expected.zip(track.keys)) {
++            assertEquals(e.time, a.time, 1e-9)
++            assertEquals(e.value, a.value, 1e-9)
++            assertEquals(e.mode, a.mode)
++            if (e.tangentIn == null) assertNull(a.tangentIn)
++            else assertClose(e.tangentIn!!, a.tangentIn!!)
++            if (e.tangentOut == null) assertNull(a.tangentOut)
++            else assertClose(e.tangentOut!!, a.tangentOut!!)
++        }
++    }
++
++    @Test fun curveTracksMatchGolden() {
++        // auto
++        run {
++            val track = CurveTrack(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 0.5, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(3.0, 2.0, tangentIn = null, tangentOut = null, mode = "auto")))
++            val probes = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++            assertClose(doubleArrayOf(0.0, 0.0, 0.28515625, 0.59375, 0.85546875, 1.0, 0.71875, 0.5, 1.125, 1.8410000000000002, 2.0, 2.0),
++                DoubleArray(probes.size) { track.valueAt(probes[it]) })
++            assertClose(doubleArrayOf(0.0, 3.0, 0.0, 2.0), track.bounds())
++            val baked = track.bake(0.0, 3.0, 4.0)
++            assertClose(doubleArrayOf(0.0, 0.0, 0.25, 0.28515625, 0.5, 0.59375, 0.75, 0.85546875, 1.0, 1.0, 1.25, 0.93359375, 1.5, 0.71875, 1.75, 0.51953125, 2.0, 0.5, 2.25, 0.734375, 2.5, 1.125, 2.75, 1.578125, 3.0, 2.0),
++                baked.flatMap { it.asIterable() }.toDoubleArray())
++        }
++        // linear
++        run {
++            val track = CurveTrack(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "linear"), CurveKey(1.0, 2.0, tangentIn = null, tangentOut = null, mode = "linear"), CurveKey(3.0, -1.0, tangentIn = null, tangentOut = null, mode = "linear")))
++            val probes = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++            assertClose(doubleArrayOf(0.0, 0.0, 0.5, 1.0, 1.5, 2.0, 1.25, 0.5, -0.25, -0.8500000000000002, -1.0, -1.0),
++                DoubleArray(probes.size) { track.valueAt(probes[it]) })
++            assertClose(doubleArrayOf(0.0, 3.0, -1.0, 2.0), track.bounds())
++        }
++        // hold
++        run {
++            val track = CurveTrack(listOf(CurveKey(0.0, 0.25, tangentIn = null, tangentOut = null, mode = "hold"), CurveKey(1.0, 0.75, tangentIn = null, tangentOut = null, mode = "hold"), CurveKey(2.0, 0.5, tangentIn = null, tangentOut = null, mode = "auto")))
++            val probes = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++            assertClose(doubleArrayOf(0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.75, 0.5, 0.5, 0.5, 0.5, 0.5),
++                DoubleArray(probes.size) { track.valueAt(probes[it]) })
++            assertClose(doubleArrayOf(0.0, 2.0, 0.25, 0.75), track.bounds())
++        }
++        // broken
++        run {
++            val track = CurveTrack(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = doubleArrayOf(0.5, 1.5), mode = "broken"), CurveKey(1.0, 1.0, tangentIn = doubleArrayOf(-0.25, -0.5), tangentOut = doubleArrayOf(0.4, -0.8), mode = "broken"), CurveKey(2.0, 0.0, tangentIn = doubleArrayOf(-0.5, 1.0), tangentOut = null, mode = "broken")))
++            val probes = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++            assertClose(doubleArrayOf(0.0, 0.0, 0.484375, 0.625, 0.703125, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0),
++                DoubleArray(probes.size) { track.valueAt(probes[it]) })
++            assertClose(doubleArrayOf(0.0, 2.0, 0.0, 1.0), track.bounds())
++        }
++        // single
++        run {
++            val track = CurveTrack(listOf(CurveKey(1.5, 0.7, tangentIn = null, tangentOut = null, mode = "auto")))
++            val probes = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++            assertClose(doubleArrayOf(0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7),
++                DoubleArray(probes.size) { track.valueAt(probes[it]) })
++            assertClose(doubleArrayOf(1.5, 1.5, 0.7, 0.7), track.bounds())
++        }
++        // empty
++        run {
++            val track = CurveTrack(listOf())
++            val probes = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++            assertClose(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
++                DoubleArray(probes.size) { track.valueAt(probes[it]) })
++            assertClose(doubleArrayOf(0.0, 1.0, 0.0, 1.0), track.bounds())
++        }
++    }
++
++    @Test fun curveEditsMatchGolden() {
++        var track = CurveTrack(listOf(CurveKey(0.0, 0.0), CurveKey(2.0, 1.0)))
++        assertEquals(0.5, track.insert(1.0).value, 1e-9)
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 0.5, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        val probesinsert_sampled = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++        assertClose(doubleArrayOf(0.0, 0.0, 0.125, 0.25, 0.375, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0),
++            DoubleArray(probesinsert_sampled.size) { track.valueAt(probesinsert_sampled[it]) })
++        track.insert(1.0, 0.3)
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 0.3, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        track.move(1.0, 1.25, 0.9)
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.25, 0.9, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        val probesmove = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++        assertClose(doubleArrayOf(0.0, 0.0, 0.18880000000000002, 0.3864, 0.5796000000000001, 0.7552000000000001, 0.974074074074074, 1.0, 1.0, 1.0, 1.0, 1.0),
++            DoubleArray(probesmove.size) { track.valueAt(probesmove[it]) })
++        assertTrue(track.delete(1.25))
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        assertTrue(!track.delete(9.0))
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        track = CurveTrack(listOf(CurveKey(0.0, 0.0), CurveKey(1.0, 1.0), CurveKey(2.0, 0.0)))
++        track.setTangent(1.0, "out", 0.5, 0.25)
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 1.0, tangentIn = null, tangentOut = doubleArrayOf(0.5, 0.25), mode = "broken"), CurveKey(2.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        val probesset_tangent_auto_to_broken = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 2.9, 3.0, 3.5)
++        assertClose(doubleArrayOf(0.0, 0.0, 0.296875, 0.625, 0.890625, 1.0, 0.6875, 0.0, 0.0, 0.0, 0.0, 0.0),
++            DoubleArray(probesset_tangent_auto_to_broken.size) { track.valueAt(probesset_tangent_auto_to_broken[it]) })
++        track.setMode(1.0, "continuous")
++        track.setTangent(1.0, "in", -0.5, -0.5)
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 1.0, tangentIn = doubleArrayOf(-0.5, -0.5), tangentOut = doubleArrayOf(0.5, -0.5), mode = "continuous"), CurveKey(2.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++        track.setMode(1.0, "auto")
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto")), track)
++    }
++
++    @Test fun simplifyMatchesGolden() {
++        // sine_0.01
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.15, 0.8090169943749475, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.2, 0.9510565162951535, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.25, 1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.3, 0.9510565162951536, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.35, 0.8090169943749475, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.4, 0.5877852522924732, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.55, -0.30901699437494773, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.65, -0.8090169943749473, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.7, -0.9510565162951535, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.75, -1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.8, -0.9510565162951536, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.85, -0.8090169943749476, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.95, -0.3090169943749476, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.1, 0.5877852522924736, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.15, 0.8090169943749468, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.2, 0.9510565162951535, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.25, 1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.3, 0.9510565162951536, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.35, 0.8090169943749477, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.45, 0.3090169943749478, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.6, -0.5877852522924728, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.65, -0.8090169943749472, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.7, -0.9510565162951534, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.75, -1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.8, -0.9510565162951538, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.85, -0.8090169943749477, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, -4.898587196589413e-16, tangentIn = null, tangentOut = null, mode = "auto")),
++            simplifySamples(listOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.05, 0.3090169943749474), doubleArrayOf(0.1, 0.5877852522924731), doubleArrayOf(0.15, 0.8090169943749475), doubleArrayOf(0.2, 0.9510565162951535), doubleArrayOf(0.25, 1.0), doubleArrayOf(0.3, 0.9510565162951536), doubleArrayOf(0.35, 0.8090169943749475), doubleArrayOf(0.4, 0.5877852522924732), doubleArrayOf(0.45, 0.3090169943749475), doubleArrayOf(0.5, 1.2246467991473532e-16), doubleArrayOf(0.55, -0.30901699437494773), doubleArrayOf(0.6, -0.587785252292473), doubleArrayOf(0.65, -0.8090169943749473), doubleArrayOf(0.7, -0.9510565162951535), doubleArrayOf(0.75, -1.0), doubleArrayOf(0.8, -0.9510565162951536), doubleArrayOf(0.85, -0.8090169943749476), doubleArrayOf(0.9, -0.5877852522924734), doubleArrayOf(0.95, -0.3090169943749476), doubleArrayOf(1.0, -2.4492935982947064e-16), doubleArrayOf(1.05, 0.3090169943749472), doubleArrayOf(1.1, 0.5877852522924736), doubleArrayOf(1.15, 0.8090169943749468), doubleArrayOf(1.2, 0.9510565162951535), doubleArrayOf(1.25, 1.0), doubleArrayOf(1.3, 0.9510565162951536), doubleArrayOf(1.35, 0.8090169943749477), doubleArrayOf(1.4, 0.5877852522924734), doubleArrayOf(1.45, 0.3090169943749478), doubleArrayOf(1.5, 3.6739403974420594e-16), doubleArrayOf(1.55, -0.30901699437494706), doubleArrayOf(1.6, -0.5877852522924728), doubleArrayOf(1.65, -0.8090169943749472), doubleArrayOf(1.7, -0.9510565162951534), doubleArrayOf(1.75, -1.0), doubleArrayOf(1.8, -0.9510565162951538), doubleArrayOf(1.85, -0.8090169943749477), doubleArrayOf(1.9, -0.5877852522924735), doubleArrayOf(1.95, -0.3090169943749479), doubleArrayOf(2.0, -4.898587196589413e-16)), 0.01))
++        // sine_0.1
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.15, 0.8090169943749475, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.3, 0.9510565162951536, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.75, -1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.25, 1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.7, -0.9510565162951534, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.85, -0.8090169943749477, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, -4.898587196589413e-16, tangentIn = null, tangentOut = null, mode = "auto")),
++            simplifySamples(listOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.05, 0.3090169943749474), doubleArrayOf(0.1, 0.5877852522924731), doubleArrayOf(0.15, 0.8090169943749475), doubleArrayOf(0.2, 0.9510565162951535), doubleArrayOf(0.25, 1.0), doubleArrayOf(0.3, 0.9510565162951536), doubleArrayOf(0.35, 0.8090169943749475), doubleArrayOf(0.4, 0.5877852522924732), doubleArrayOf(0.45, 0.3090169943749475), doubleArrayOf(0.5, 1.2246467991473532e-16), doubleArrayOf(0.55, -0.30901699437494773), doubleArrayOf(0.6, -0.587785252292473), doubleArrayOf(0.65, -0.8090169943749473), doubleArrayOf(0.7, -0.9510565162951535), doubleArrayOf(0.75, -1.0), doubleArrayOf(0.8, -0.9510565162951536), doubleArrayOf(0.85, -0.8090169943749476), doubleArrayOf(0.9, -0.5877852522924734), doubleArrayOf(0.95, -0.3090169943749476), doubleArrayOf(1.0, -2.4492935982947064e-16), doubleArrayOf(1.05, 0.3090169943749472), doubleArrayOf(1.1, 0.5877852522924736), doubleArrayOf(1.15, 0.8090169943749468), doubleArrayOf(1.2, 0.9510565162951535), doubleArrayOf(1.25, 1.0), doubleArrayOf(1.3, 0.9510565162951536), doubleArrayOf(1.35, 0.8090169943749477), doubleArrayOf(1.4, 0.5877852522924734), doubleArrayOf(1.45, 0.3090169943749478), doubleArrayOf(1.5, 3.6739403974420594e-16), doubleArrayOf(1.55, -0.30901699437494706), doubleArrayOf(1.6, -0.5877852522924728), doubleArrayOf(1.65, -0.8090169943749472), doubleArrayOf(1.7, -0.9510565162951534), doubleArrayOf(1.75, -1.0), doubleArrayOf(1.8, -0.9510565162951538), doubleArrayOf(1.85, -0.8090169943749477), doubleArrayOf(1.9, -0.5877852522924735), doubleArrayOf(1.95, -0.3090169943749479), doubleArrayOf(2.0, -4.898587196589413e-16)), 0.1))
++        // sine_0.5
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.3, 0.9510565162951536, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.75, -1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.25, 1.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.7, -0.9510565162951534, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(2.0, -4.898587196589413e-16, tangentIn = null, tangentOut = null, mode = "auto")),
++            simplifySamples(listOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.05, 0.3090169943749474), doubleArrayOf(0.1, 0.5877852522924731), doubleArrayOf(0.15, 0.8090169943749475), doubleArrayOf(0.2, 0.9510565162951535), doubleArrayOf(0.25, 1.0), doubleArrayOf(0.3, 0.9510565162951536), doubleArrayOf(0.35, 0.8090169943749475), doubleArrayOf(0.4, 0.5877852522924732), doubleArrayOf(0.45, 0.3090169943749475), doubleArrayOf(0.5, 1.2246467991473532e-16), doubleArrayOf(0.55, -0.30901699437494773), doubleArrayOf(0.6, -0.587785252292473), doubleArrayOf(0.65, -0.8090169943749473), doubleArrayOf(0.7, -0.9510565162951535), doubleArrayOf(0.75, -1.0), doubleArrayOf(0.8, -0.9510565162951536), doubleArrayOf(0.85, -0.8090169943749476), doubleArrayOf(0.9, -0.5877852522924734), doubleArrayOf(0.95, -0.3090169943749476), doubleArrayOf(1.0, -2.4492935982947064e-16), doubleArrayOf(1.05, 0.3090169943749472), doubleArrayOf(1.1, 0.5877852522924736), doubleArrayOf(1.15, 0.8090169943749468), doubleArrayOf(1.2, 0.9510565162951535), doubleArrayOf(1.25, 1.0), doubleArrayOf(1.3, 0.9510565162951536), doubleArrayOf(1.35, 0.8090169943749477), doubleArrayOf(1.4, 0.5877852522924734), doubleArrayOf(1.45, 0.3090169943749478), doubleArrayOf(1.5, 3.6739403974420594e-16), doubleArrayOf(1.55, -0.30901699437494706), doubleArrayOf(1.6, -0.5877852522924728), doubleArrayOf(1.65, -0.8090169943749472), doubleArrayOf(1.7, -0.9510565162951534), doubleArrayOf(1.75, -1.0), doubleArrayOf(1.8, -0.9510565162951538), doubleArrayOf(1.85, -0.8090169943749477), doubleArrayOf(1.9, -0.5877852522924735), doubleArrayOf(1.95, -0.3090169943749479), doubleArrayOf(2.0, -4.898587196589413e-16)), 0.5))
++        // ramp_0.01
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(1.0, 1.0, tangentIn = null, tangentOut = null, mode = "auto")),
++            simplifySamples(listOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.1, 0.1), doubleArrayOf(0.2, 0.2), doubleArrayOf(0.3, 0.3), doubleArrayOf(0.4, 0.4), doubleArrayOf(0.5, 0.5), doubleArrayOf(0.6, 0.6), doubleArrayOf(0.7, 0.7), doubleArrayOf(0.8, 0.8), doubleArrayOf(0.9, 0.9), doubleArrayOf(1.0, 1.0)), 0.01))
++        // two_points
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.05, 0.3090169943749474, tangentIn = null, tangentOut = null, mode = "auto")),
++            simplifySamples(listOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.05, 0.3090169943749474)), 0.1))
++        // zero_tol
++        assertKeys(listOf(CurveKey(0.0, 0.0, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.05, 0.3090169943749474, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.1, 0.5877852522924731, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.15, 0.8090169943749475, tangentIn = null, tangentOut = null, mode = "auto"), CurveKey(0.2, 0.9510565162951535, tangentIn = null, tangentOut = null, mode = "auto")),
++            simplifySamples(listOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.05, 0.3090169943749474), doubleArrayOf(0.1, 0.5877852522924731), doubleArrayOf(0.15, 0.8090169943749475), doubleArrayOf(0.2, 0.9510565162951535)), 0.0))
++    }
++
++    @Test fun audioMappingsMatchGolden() {
++        // default
++        run {
++            val m = AudioMapping(0, 4, gate = 0.05, attack = 0.7, release = 0.15, exponent = 1.0, outMin = 0.0, outMax = 1.0, invert = false)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02), doubleArrayOf(0.4, 0.4, 0.4, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.9, 0.9, 0.9, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.85, 0.85, 0.85, 0.85, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.1, 0.1, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.0, 0.2578947368421053, 0.2578947368421053, 0.4, 1.0, 0.7036842105263157, 0.7036842105263157, 0.9, 1.0, 0.800578947368421, 0.800578947368421, 0.85, 0.8187307530779818, 0.688386842105263, 0.688386842105263, 0.1, 0.6703200460356392, 0.5851288157894736, 0.5851288157894736, 0.0, 0.5488116360940264, 0.8755386447368421, 0.8755386447368421, 1.0, 1.0, 0.7442078480263158, 0.7442078480263158, 0.0, 0.8187307530779818)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // bass_pulse_scale
++        run {
++            val m = AudioMapping(0, 3, gate = 0.08, attack = 0.9, release = 0.25, exponent = 1.0, outMin = 1.0, outMax = 1.25, invert = false)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.6, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.95, 0.95, 0.95, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.3, 0.3, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.1271739130434781, 0.508695652173913, 0.6, 1.0, 1.2254891304347826, 0.9019565217391303, 0.9499999999999998, 1.0, 1.1840625, 0.7362499999999998, 0.3, 0.8187307530779818, 1.138046875, 0.5521874999999998, 0.0, 0.6703200460356392, 1.10353515625, 0.4141406249999999, 0.0, 0.5488116360940264)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // vocal_glow
++        run {
++            val m = AudioMapping(4, 12, gate = 0.04, attack = 0.5, release = 0.1, exponent = 1.4, outMin = 0.2, outMax = 1.0, invert = false)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(0.2, 0.0, 0.0, 0.0, 0.3425382769561794, 0.29166666666666663, 0.6, 1.0, 0.6094812428283944, 0.6197916666666666, 0.95, 1.0, 0.5775721262191889, 0.5848958333333333, 0.3, 0.8187307530779818, 0.5257912671074318, 0.52640625, 0.0, 0.6703200460356392, 0.4811117197296746, 0.47376562499999997, 0.0, 0.5488116360940264)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // hat_flicker
++        run {
++            val m = AudioMapping(20, 32, gate = 0.1, attack = 1.0, release = 0.5, exponent = 1.0, outMin = 0.0, outMax = 1.0, invert = false)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.5555555555555556, 0.5555555555555556, 0.6, 1.0, 0.9444444444444443, 0.9444444444444443, 0.9499999999999998, 1.0, 0.5833333333333333, 0.5833333333333333, 0.3, 0.8187307530779818, 0.29166666666666663, 0.29166666666666663, 0.0, 0.6703200460356392, 0.14583333333333331, 0.14583333333333331, 0.0, 0.5488116360940264)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // full_spectrum_hue
++        run {
++            val m = AudioMapping(0, 32, gate = 0.02, attack = 0.3, release = 0.05, exponent = 1.0, outMin = 0.0, outMax = 360.0, invert = false)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6), doubleArrayOf(0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95), doubleArrayOf(0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 63.91836734693877, 0.17755102040816326, 0.6, 1.0, 147.23265306122448, 0.40897959183673466, 0.95, 1.0, 145.0138775510204, 0.4028163265306122, 0.3, 0.8187307530779818, 137.7631836734694, 0.38267551020408164, 0.0, 0.6703200460356392, 130.87502448979592, 0.36354173469387757, 0.0, 0.5488116360940264)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // invert_exponent
++        run {
++            val m = AudioMapping(2, 6, gate = 0.1, attack = 0.4, release = 0.2, exponent = 2.0, outMin = -5.0, outMax = 5.0, invert = true)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02), doubleArrayOf(0.4, 0.4, 0.4, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.9, 0.9, 0.9, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.85, 0.85, 0.85, 0.85, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.1, 0.1, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(5.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.02, 0.0, 4.980246913580247, 0.04444444444444445, 0.2, 0.0, 4.6679506172839496, 0.1822222222222222, 0.45, 0.0, 4.35596839506173, 0.25377777777777777, 0.425, 0.0, 4.587819772839506, 0.20302222222222222, 0.05, 0.0, 4.736204654617284, 0.16241777777777777, 0.0, 0.0, 2.5254283423288886, 0.4974506666666667, 1.0, 1.0, 3.416274139090488, 0.39796053333333337, 0.0, 0.8187307530779818)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // clamped_bands
++        run {
++            val m = AudioMapping(30, 99, gate = 0.05, attack = 0.7, release = 0.15, exponent = 1.0, outMin = 0.0, outMax = 1.0, invert = false)
++            val frames = listOf(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02), doubleArrayOf(0.4, 0.4, 0.4, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.9, 0.9, 0.9, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.85, 0.85, 0.85, 0.85, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.1, 0.1, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++            val expected = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.7, 1.0, 1.0, 0.595, 0.595, 0.0, 0.8187307530779818)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++        // empty_bands
++        run {
++            val m = AudioMapping(0, 4, gate = 0.05, attack = 0.7, release = 0.15, exponent = 1.0, outMin = 0.0, outMax = 1.0, invert = false)
++            val frames = listOf(doubleArrayOf(), doubleArrayOf(0.5), doubleArrayOf())
++            val expected = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.33157894736842103, 0.33157894736842103, 0.5, 1.0, 0.2818421052631579, 0.2818421052631579, 0.0, 0.8187307530779818)
++            frames.forEachIndexed { i, frame ->
++                val r = m.update(frame, 0.03333333333333333)
++                assertEquals(expected[4 * i], r.value, 1e-9)
++                assertEquals(expected[4 * i + 1], r.level, 1e-9)
++                assertEquals(expected[4 * i + 2], r.energy, 1e-9)
++                assertEquals(expected[4 * i + 3], r.pulse, 1e-9)
++            }
++        }
++    }
++
++    @Test fun bandEnergyAndPresetsMatchGolden() {
++        assertEquals(0.5, AudioMapping(0, 4).bandEnergy(doubleArrayOf(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)), 1e-9)
++        assertEquals(0.25, AudioMapping(4, 12).bandEnergy(doubleArrayOf(0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25)), 1e-9)
++        assertEquals(1.0, AudioMapping(30, 99).bandEnergy(doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)), 1e-9)
++        assertEquals(0.0, AudioMapping(0, 4).bandEnergy(doubleArrayOf()), 1e-9)
++        assertEquals(0.5, AudioMapping(0, 4).bandEnergy(doubleArrayOf(2.0, -1.0, 0.5, 0.5)), 1e-9)
++        assertEquals(0.5, AudioMapping(5, 5).bandEnergy(doubleArrayOf(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)), 1e-9)
++        assertEquals(0.5, AudioMapping(-3, 2).bandEnergy(doubleArrayOf(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)), 1e-9)
++        assertEquals(listOf("bass_pulse_scale", "vocal_glow", "hat_flicker", "full_spectrum_hue"),
++            audioMappingPresets().keys.toList())
++        // Presets are fresh copies: state does not leak between calls.
++        val a = audioMappingPreset("bass_pulse_scale")!!
++        a.update(DoubleArray(32) { 1.0 })
++        val b = audioMappingPreset("bass_pulse_scale")!!
++        assertEquals(0.0, b.update(DoubleArray(32)).level, 1e-9)
++        assertNull(audioMappingPreset("nope"))
++    }
++}
+diff --git a/shared/cpp/scene.cpp b/shared/cpp/scene.cpp
+index c958b17..2b40ba8 100644
+--- a/shared/cpp/scene.cpp
++++ b/shared/cpp/scene.cpp
+@@ -15,6 +15,7 @@
+ #include "include/pathops/SkPathOps.h"
+ #include "include/utils/SkParsePath.h"
+ #include "xml.h"
++#include "audio_spectrum.h"  // Added 2026-12-28 (patch 0020 audio-react)
+ #include "text.h"
+ #include "drawing.h"
+ #include "numbers.h"
+@@ -148,9 +149,60 @@ const Anim* LinkAnim(const Layer& l, const ValueLink& link) {
+ }
+ }
+ 
++// Added 2026-12-28 (patch 0020): one AudioMapping.update step
++// (audio/NodeVideoCore.kt) over the SpectrumTap bands.  The state
++// advances only when the evaluated layer time moves forward; a seek
++// backwards resets it, and repeated gets at one time return the
++// cached value, so draw passes and shutter samples do not
++// over-smooth.  dt for the pulse decay comes from the layer span
++// BindLinks recorded (linkStart/linkEnd, milliseconds).
++namespace {
++bool ReactValue(const Anim& anim, int component, float t, float* value) {
++    const AudioReact* found = nullptr;
++    for (const auto& react : anim.reacts) {
++        if (react.component == component) { found = &react; break; }
++    }
++    if (!found || !std::isfinite(t)) return false;
++    const AudioReact& r = *found;
++    if (r.primed && t == r.lastT) { *value = r.cached; return true; }
++    if (!r.primed || t < r.lastT) {
++        r.level = r.pulseLevel = r.prevEnergy = 0;
++    }
++    const double spanMs = (double)anim.linkEnd - anim.linkStart;
++    const double dt = r.primed && spanMs > 0
++        ? std::max(0.0, (double)(t - r.lastT) * spanMs / 1000.0)
++        : 1.0 / 30.0;
++    const auto bands = audio_spectrum::Snapshot();
++    const int lo = std::max(0, std::min(r.bandLo, (int)bands.size() - 1));
++    const int hi = std::max(lo + 1, std::min(r.bandHi, (int)bands.size()));
++    double sum = 0;
++    for (int b = lo; b < hi; b++) sum += bands[b];
++    const double energy = std::clamp(sum / (hi - lo), 0.0, 1.0);
++    const double gated = energy < r.gate
++        ? 0.0 : (energy - r.gate) / std::max(1e-9, 1.0 - (double)r.gate);
++    const double coeff = gated > r.level ? r.attack : r.release;
++    r.level += (gated - r.level) * std::clamp(coeff, 0.0, 1.0);
++    double shaped = std::pow(r.level, (double)r.exponent);
++    if (r.invert) shaped = 1.0 - shaped;
++    if (energy - r.prevEnergy > 0.25) r.pulseLevel = 1.0;
++    else r.pulseLevel *= std::exp(-6.0 * dt);
++    r.prevEnergy = energy;
++    const double drive = r.pulse ? r.pulseLevel : shaped;
++    const double out = r.outMin + (r.outMax - (double)r.outMin) * drive;
++    r.cached = (float)out;
++    r.lastT = t;
++    r.primed = true;
++    *value = r.cached;
++    return std::isfinite(*value);
++}
++}  // namespace
++
+ float Anim::get(int i, float t, float fallback) const {
+     float linked;
+     if (!links.empty() && PlacementLink(*this) && LinkedValue(*this, i, t, &linked)) return linked;
++    // Added 2026-12-28 (patch 0020): an audio-reactive binding wins
++    // over the stored value/keyframes for its component.
++    if (!reacts.empty() && ReactValue(*this, i, t, &linked)) return linked;
+     auto at = [&](const std::vector<float>& v) { return i < (int)v.size() ? v[i] : fallback; };
+     if (keys.empty()) return value.empty() ? fallback : at(value);
+     if (!std::isfinite(t)) return at(keys.front().v);
+@@ -211,7 +263,7 @@ bool PropertyNumbers(const Layer& layer, int effect, const std::string& name, do
+ }
+ 
+ bool Anim::steady(float from, float to) const {
+-    if (!links.empty()) return false;
++    if (!links.empty() || !reacts.empty()) return false;
+     if (loopMode && keys.size() > 1 && keys.back().t - keys.front().t > 1e-6f && to >= keys.front().t) return false;
+     if (keys.empty()) return true;
+     if (!std::isfinite(from) || !std::isfinite(to) || from > to) return false;
+@@ -319,6 +371,31 @@ Anim ParseAnim(const XmlNode* node) {
+         link.fallback = number("fallback", 0);
+         a.links.push_back(std::move(link));
+     }
++    // Added 2026-12-28 (patch 0020): <audioReact> bindings, at most
++    // one per component like valueLink.
++    for (const auto& c : node->children) {
++        if (c->name != "audioReact" || a.reacts.size() >= 3) continue;
++        AudioReact react;
++        auto number = [&](const char* key, float fallback) {
++            const char* text = c->attr(key);
++            const float v = text ? strtof(text, nullptr) : fallback;
++            return std::isfinite(v) ? v : fallback;
++        };
++        react.component = (int)std::clamp(number("component", 0), 0.0f, 2.0f);
++        react.bandLo = (int)std::clamp(number("bandLo", 0), 0.0f, 63.0f);
++        react.bandHi = (int)std::clamp(number("bandHi", 8), 1.0f, 64.0f);
++        react.gate = std::clamp(number("gate", 0.05f), 0.0f, 0.999f);
++        react.attack = std::clamp(number("attack", 0.7f), 0.0f, 1.0f);
++        react.release = std::clamp(number("release", 0.15f), 0.0f, 1.0f);
++        react.exponent = std::clamp(number("exponent", 1), 0.01f, 16.0f);
++        react.outMin = std::clamp(number("outMin", 0), -1000000.0f, 1000000.0f);
++        react.outMax = std::clamp(number("outMax", 1), -1000000.0f, 1000000.0f);
++        const char* invert = c->attr("invert");
++        react.invert = invert && std::strcmp(invert, "true") == 0;
++        const char* channel = c->attr("channel");
++        react.pulse = channel && std::strcmp(channel, "pulse") == 0;
++        a.reacts.push_back(react);
++    }
+     const char* loop = node->attr("loop");
+     if (loop && std::strcmp(loop, "pingpong") == 0) a.loopMode = 2;
+     else if (loop && std::strcmp(loop, "repeat") == 0) a.loopMode = 1;
+diff --git a/shared/cpp/scene.h b/shared/cpp/scene.h
+index a500c37..3152cf6 100644
+--- a/shared/cpp/scene.h
++++ b/shared/cpp/scene.h
+@@ -43,6 +43,23 @@ struct ValueLink {
+     float multiply = 1, add = 0, delay = 0, fallback = 0;
+ };
+ 
++// Added 2026-12-28 (aurea-plugins editor, patch 0020): live
++// audio-reactive binding (NodeVideo AudioMapping; Kotlin reference in
++// audio/NodeVideoCore.kt, storage in model/AudioReact.kt).  Band
++// indices address the 64 SpectrumTap bands (audio_spectrum.h).
++// State is mutable because Anim::get is const; it advances only when
++// the evaluated time moves, so repeated gets at one frame time (draw
++// passes, shutter samples) return the cached value.
++struct AudioReact {
++    int component = 0, bandLo = 0, bandHi = 8;
++    float gate = 0.05f, attack = 0.7f, release = 0.15f, exponent = 1;
++    float outMin = 0, outMax = 1;
++    bool invert = false, pulse = false;
++    mutable double level = 0, pulseLevel = 0, prevEnergy = 0;
++    mutable float lastT = 0, cached = 0;
++    mutable bool primed = false;
++};
++
+ struct Anim {
+     std::vector<float> value;
+     std::vector<Keyframe> keys;
+@@ -50,13 +67,14 @@ struct Anim {
+     bool hasLead = false;
+     bool extend = false;
+     std::vector<ValueLink> links;
++    std::vector<AudioReact> reacts;
+     std::shared_ptr<const LinkContext> linkContext;
+     int linkStart = 0, linkEnd = 0, linkRole = 0;
+     int64_t linkOwner = 0;
+     int loopMode = 0;
+     float loopPause = 0;
+ 
+-    bool empty() const { return value.empty() && keys.empty() && links.empty(); }
++    bool empty() const { return value.empty() && keys.empty() && links.empty() && reacts.empty(); }
+     float get(int i, float t, float fallback) const;
+     bool steady(float from, float to) const;
+ };
+diff --git a/shared/kotlin/app/absentmotion/audio/NodeVideoCore.kt b/shared/kotlin/app/absentmotion/audio/NodeVideoCore.kt
+new file mode 100644
+index 0000000..c36b7e5
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/NodeVideoCore.kt
+@@ -0,0 +1,326 @@
++// NodeVideo core: keyframe curve editor data (CurveKey/CurveTrack/
++// simplifySamples) and the live audio-reactive parameter mapper
++// (AudioMapping + presets).
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/apps/nodevideo.py in the aurea-plugins repository; the
++// numeric oracle for this port is the golden-vector set generated
++// from that original (see NodeVideoCoreTest).  Wired into the host
++// two ways: an <audioReact> binding on an effect/transform property
++// (model/AudioReact.kt, chips in EffectSettings) is evaluated by the
++// native Anim::get from the SpectrumTap band levels, mirroring this
++// mapper's maths in shared/cpp/scene.cpp; and the speed-curve
++// editor's Simplify chip runs simplifySamples over the curve outline
++// (ui/editor/panels/SpeedCurvePanel.kt).  The effect-node graph
++// (EffectGraph/effect_types and the frame ops) stays Python-only
++// until the host grows a node-graph entry point.
++//
++// Deliberate deviations, both to avoid shared mutable state the
++// Python original tolerates: audioMappingPreset() returns a fresh
++// copy per call (MAPPING_PRESETS instances are shared and stateful
++// in Python), and update() returns an AudioMappingResult instead of
++// a dict.  Numbers are identical for the same inputs.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.audio
++
++import kotlin.math.abs
++import kotlin.math.exp
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++
++/** Python round(): banker's rounding (half to even), as a Double. */
++private fun nvRound(x: Double): Double = Math.rint(x)
++
++// ------------------------------------------------------- curve editor data
++
++/**
++ * One key of a [CurveTrack].  Tangent handles are (dt, dv) offsets
++ * from the key; dt > 0 for out, dt < 0 for in.  Null = auto
++ * (Catmull-Rom) at evaluation time.  Mode: auto|linear|hold|broken|
++ * continuous.
++ */
++class CurveKey(
++    var time: Double,
++    var value: Double,
++    var tangentIn: DoubleArray? = null,
++    var tangentOut: DoubleArray? = null,
++    var mode: String = "auto",
++)
++
++/**
++ * Editable keyframe curve: cubic-Hermite segments from tangents.
++ * The slope at a key is dv/dt of its handle; auto keys derive the
++ * slope from neighbours (Catmull-Rom), so inserting/moving keys
++ * keeps the curve smooth without stored handles going stale.
++ * (nodevideo.CurveTrack)
++ */
++class CurveTrack(keys: List<CurveKey> = emptyList()) {
++    val keys: MutableList<CurveKey> =
++        keys.sortedBy { it.time }.toMutableList()
++
++    // -- editing ------------------------------------------------------
++    /** Insert a key; default value samples the current curve so the
++     * shape does not jump. */
++    fun insert(time: Double, value: Double? = null,
++               mode: String = "auto"): CurveKey {
++        val v = value ?: if (keys.isNotEmpty()) valueAt(time) else 0.0
++        keyAt(time)?.let { it.value = v; return it }
++        val key = CurveKey(time, v, mode = mode)
++        keys.add(key)
++        keys.sortBy { it.time }
++        return key
++    }
++
++    fun keyAt(time: Double, eps: Double = 1e-9): CurveKey? =
++        keys.firstOrNull { abs(it.time - time) <= eps }
++
++    fun delete(time: Double): Boolean {
++        val key = keyAt(time) ?: return false
++        keys.remove(key)
++        return true
++    }
++
++    fun move(time: Double, newTime: Double,
++             newValue: Double? = null): CurveKey {
++        val key = keyAt(time)
++            ?: throw NoSuchElementException("no key at $time")
++        val clash = keyAt(newTime)
++        if (clash != null && clash !== key)
++            throw IllegalArgumentException("key already exists at $newTime")
++        key.time = newTime
++        if (newValue != null) key.value = newValue
++        keys.sortBy { it.time }
++        return key
++    }
++
++    fun setTangent(time: Double, side: String,
++                   dt: Double, dv: Double): CurveKey {
++        val key = keyAt(time)
++            ?: throw NoSuchElementException("no key at $time")
++        when (side) {
++            "out" -> {
++                if (dt <= 0) throw IllegalArgumentException(
++                    "out tangent dt must be > 0")
++                key.tangentOut = doubleArrayOf(dt, dv)
++                val tin = key.tangentIn
++                if (key.mode == "continuous" && tin != null)
++                    key.tangentIn = doubleArrayOf(-tin[0], -tin[0] * dv / dt)
++            }
++            "in" -> {
++                if (dt >= 0) throw IllegalArgumentException(
++                    "in tangent dt must be < 0")
++                key.tangentIn = doubleArrayOf(dt, dv)
++                val tout = key.tangentOut
++                if (key.mode == "continuous" && tout != null)
++                    key.tangentOut =
++                        doubleArrayOf(tout[0], -tout[0] * dv / dt)
++            }
++            else -> throw IllegalArgumentException(
++                "side must be 'in' or 'out'")
++        }
++        if (key.mode == "auto") key.mode = "broken"
++        return key
++    }
++
++    fun setMode(time: Double, mode: String): CurveKey {
++        if (mode !in setOf("auto", "linear", "hold", "broken",
++                           "continuous"))
++            throw IllegalArgumentException("unknown tangent mode $mode")
++        val key = keyAt(time)
++            ?: throw NoSuchElementException("no key at $time")
++        key.mode = mode
++        if (mode == "auto") { key.tangentIn = null; key.tangentOut = null }
++        return key
++    }
++
++    // -- evaluation ---------------------------------------------------
++    private fun slope(idx: Int, side: String): Double {
++        val key = keys[idx]
++        val handle = if (side == "out") key.tangentOut else key.tangentIn
++        if (handle != null && key.mode in setOf("broken", "continuous"))
++            return handle[1] / handle[0]
++        if (key.mode == "linear") {
++            val other = when {
++                side == "out" && idx + 1 < keys.size -> keys[idx + 1]
++                idx > 0 -> keys[idx - 1]
++                else -> null
++            }
++            if (other == null || other.time == key.time) return 0.0
++            return (other.value - key.value) / (other.time - key.time)
++        }
++        // auto: Catmull-Rom slope from neighbours
++        val prev = if (idx > 0) keys[idx - 1] else key
++        val next = if (idx + 1 < keys.size) keys[idx + 1] else key
++        if (next.time == prev.time) return 0.0
++        return (next.value - prev.value) / (next.time - prev.time)
++    }
++
++    fun valueAt(time: Double): Double {
++        if (keys.isEmpty()) return 0.0
++        if (time <= keys.first().time) return keys.first().value
++        if (time >= keys.last().time) return keys.last().value
++        for (i in 0 until keys.size - 1) {
++            val a = keys[i]
++            val b = keys[i + 1]
++            if (time in a.time..b.time) {
++                if (a.mode == "hold") return a.value
++                val span = b.time - a.time
++                val u = (time - a.time) / span
++                val m0 = slope(i, "out") * span
++                val m1 = slope(i + 1, "in") * span
++                val u2 = u * u
++                val u3 = u2 * u
++                return ((2 * u3 - 3 * u2 + 1) * a.value
++                    + (u3 - 2 * u2 + u) * m0
++                    + (-2 * u3 + 3 * u2) * b.value
++                    + (u3 - u2) * m1)
++            }
++        }
++        return keys.last().value
++    }
++
++    fun bake(start: Double, end: Double,
++             fps: Double): List<DoubleArray> {
++        if (fps <= 0 || end < start) throw IllegalArgumentException(
++            "need fps > 0 and end >= start")
++        val n = max(1, nvRound((end - start) * fps).toInt())
++        return (0..n).map { i ->
++            val t = start + i / fps
++            doubleArrayOf(t, valueAt(t))
++        }
++    }
++
++    /** (tMin, tMax, vMin, vMax) incl. sampled overshoot. */
++    fun bounds(): DoubleArray {
++        if (keys.isEmpty()) return doubleArrayOf(0.0, 1.0, 0.0, 1.0)
++        val samples = bake(keys.first().time, keys.last().time, 240.0)
++        val values = samples.map { it[1] }
++            .ifEmpty { listOf(keys.first().value) }
++        return doubleArrayOf(keys.first().time, keys.last().time,
++                             values.min(), values.max())
++    }
++}
++
++/** RDP-simplify baked samples back into an editable curve.
++ * (nodevideo.simplify_samples) */
++fun simplifySamples(samples: List<DoubleArray>,
++                    tolerance: Double): CurveTrack {
++    if (samples.size < 3 || tolerance <= 0)
++        return CurveTrack(samples.map { CurveKey(it[0], it[1]) })
++
++    fun rdp(pts: List<DoubleArray>): List<DoubleArray> {
++        if (pts.size < 3) return pts
++        val x0 = pts.first()[0]; val y0 = pts.first()[1]
++        val x1 = pts.last()[0]; val y1 = pts.last()[1]
++        val dx = x1 - x0; val dy = y1 - y0
++        val norm = hypot(dx, dy).let { if (it == 0.0) 1.0 else it }
++        var worstI = -1
++        var worstD = 0.0
++        for (i in 1 until pts.size - 1) {
++            val d = abs(dy * pts[i][0] - dx * pts[i][1]
++                        + x1 * y0 - y1 * x0) / norm
++            if (d > worstD) { worstI = i; worstD = d }
++        }
++        if (worstD <= tolerance) return listOf(pts.first(), pts.last())
++        return rdp(pts.subList(0, worstI + 1)).dropLast(1) +
++            rdp(pts.subList(worstI, pts.size))
++    }
++
++    return CurveTrack(rdp(samples).map { CurveKey(it[0], it[1]) })
++}
++
++// -------------------------------------------------- audio-reactive mapping
++
++/** One [AudioMapping.update] result (the Python original's dict). */
++data class AudioMappingResult(
++    val value: Double,
++    val level: Double,
++    val energy: Double,
++    val pulse: Double,
++)
++
++/**
++ * Live spectrum -> parameter mapping state machine.
++ *
++ * Per frame the host pushes band energies (0..1 each); the mapper
++ * selects a band range, applies a noise gate, attack/release
++ * smoothing (fast rise, slow fall by default), a shaping exponent,
++ * and maps into [outMin, outMax].  A separate beat-pulse channel
++ * decays exponentially and re-triggers on onsets, for scale-flash
++ * style reactions.  (nodevideo.AudioMapping)
++ */
++class AudioMapping(
++    var bandLo: Int = 0,
++    var bandHi: Int = 4,                // exclusive
++    var gate: Double = 0.05,
++    var attack: Double = 0.7,           // smoothing coeff when rising
++    var release: Double = 0.15,         // ... when falling
++    var exponent: Double = 1.0,
++    var outMin: Double = 0.0,
++    var outMax: Double = 1.0,
++    var invert: Boolean = false,
++) {
++    private var level = 0.0
++    private var pulse = 0.0
++    private var prevEnergy = 0.0
++
++    fun copy(): AudioMapping = AudioMapping(
++        bandLo, bandHi, gate, attack, release, exponent,
++        outMin, outMax, invert)
++
++    fun bandEnergy(bands: DoubleArray): Double {
++        if (bands.isEmpty()) return 0.0
++        val lo = max(0, min(bandLo, bands.size - 1))
++        val hi = max(lo + 1, min(bandHi, bands.size))
++        var sum = 0.0
++        for (i in lo until hi) sum += bands[i]
++        return max(0.0, min(1.0, sum / (hi - lo)))
++    }
++
++    fun update(bands: DoubleArray, dt: Double = 1.0 / 30,
++               pulseDecay: Double = 6.0,
++               onsetThreshold: Double = 0.25): AudioMappingResult {
++        val energy = bandEnergy(bands)
++        val gated = if (energy < gate) 0.0
++            else (energy - gate) / max(1e-9, 1.0 - gate)
++        val coeff = if (gated > level) attack else release
++        level += (gated - level) * min(1.0, max(0.0, coeff))
++        var shaped = level.pow(exponent)
++        if (invert) shaped = 1.0 - shaped
++        val value = outMin + (outMax - outMin) * shaped
++        // beat pulse: onset = sharp energy rise
++        if (energy - prevEnergy > onsetThreshold) pulse = 1.0
++        else pulse *= exp(-pulseDecay * max(0.0, dt))
++        prevEnergy = energy
++        return AudioMappingResult(value, level, energy, pulse)
++    }
++
++    fun reset() {
++        level = 0.0
++        pulse = 0.0
++        prevEnergy = 0.0
++    }
++}
++
++/** nodevideo.MAPPING_PRESETS, in the original order.  Each call
++ * returns fresh instances (see the file header). */
++fun audioMappingPresets(): Map<String, AudioMapping> = linkedMapOf(
++    "bass_pulse_scale" to AudioMapping(0, 3, gate = 0.08, attack = 0.9,
++                                       release = 0.25, outMin = 1.0,
++                                       outMax = 1.25),
++    "vocal_glow" to AudioMapping(4, 12, gate = 0.04, attack = 0.5,
++                                 release = 0.1, exponent = 1.4,
++                                 outMin = 0.2, outMax = 1.0),
++    "hat_flicker" to AudioMapping(20, 32, gate = 0.1, attack = 1.0,
++                                  release = 0.5, outMin = 0.0,
++                                  outMax = 1.0),
++    "full_spectrum_hue" to AudioMapping(0, 32, gate = 0.02, attack = 0.3,
++                                        release = 0.05, outMin = 0.0,
++                                        outMax = 360.0),
++)
++
++/** One preset by name, fresh state; null for an unknown name. */
++fun audioMappingPreset(name: String): AudioMapping? =
++    audioMappingPresets()[name]
+diff --git a/shared/kotlin/app/absentmotion/model/AudioReact.kt b/shared/kotlin/app/absentmotion/model/AudioReact.kt
+new file mode 100644
+index 0000000..836f16b
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/model/AudioReact.kt
+@@ -0,0 +1,87 @@
++package app.absentmotion.model
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0020): live
++// audio-reactive parameter binding (NodeVideo AudioMapping port,
++// audio/NodeVideoCore.kt).  A binding lives on the property element
++// it drives, next to any <kf>/<valueLink> children:
++//
++//   <property name="amount" type="float" value="0.5">
++//     <audioReact component="0" preset="bass_pulse_scale"
++//       bandLo="0" bandHi="6" gate="0.08" attack="0.9" release="0.25"
++//       exponent="1" outMin="0" outMax="1" invert="false"
++//       channel="value"/>
++//   </property>
++//
++// The native renderer evaluates it in Anim::get (shared/cpp/scene.cpp)
++// from the SpectrumTap band levels, mirroring AudioMapping's maths;
++// while a binding is present it wins over the stored value/keyframes
++// for that component, exactly like a valueLink.  Band indices address
++// the host's 64 log-spaced SpectrumTap bands; the NodeVideo presets
++// were authored over 32 bands, so the UI scales their indices x2 when
++// writing a binding (see EffectSettings).  channel="pulse" drives the
++// parameter from the beat-pulse channel mapped into [outMin, outMax]
++// instead of the smoothed level.
++
++data class AudioReactBinding(
++    val component: Int = 0,
++    val preset: String = "",
++    val bandLo: Int = 0,
++    val bandHi: Int = 8,
++    val gate: Float = 0.05f,
++    val attack: Float = 0.7f,
++    val release: Float = 0.15f,
++    val exponent: Float = 1f,
++    val outMin: Float = 0f,
++    val outMax: Float = 1f,
++    val invert: Boolean = false,
++    val pulse: Boolean = false,
++) {
++    fun node() = XmlNode("audioReact", mapOf(
++        "component" to "$component", "preset" to preset,
++        "bandLo" to "$bandLo", "bandHi" to "$bandHi",
++        "gate" to "$gate", "attack" to "$attack", "release" to "$release",
++        "exponent" to "$exponent", "outMin" to "$outMin",
++        "outMax" to "$outMax", "invert" to "$invert",
++        "channel" to if (pulse) "pulse" else "value",
++    ))
++
++    val finite: Boolean
++        get() = gate.isFinite() && attack.isFinite() && release.isFinite() &&
++            exponent.isFinite() && outMin.isFinite() && outMax.isFinite()
++}
++
++fun XmlNode.audioReact(component: Int): AudioReactBinding? {
++    val n = children.firstOrNull {
++        it.name == "audioReact" &&
++            (it["component"]?.toIntOrNull() ?: 0) == component
++    } ?: return null
++    return AudioReactBinding(
++        component = component,
++        preset = n["preset"] ?: "",
++        bandLo = n["bandLo"]?.toIntOrNull() ?: 0,
++        bandHi = n["bandHi"]?.toIntOrNull() ?: 8,
++        gate = n["gate"]?.finiteFloat() ?: 0.05f,
++        attack = n["attack"]?.finiteFloat() ?: 0.7f,
++        release = n["release"]?.finiteFloat() ?: 0.15f,
++        exponent = n["exponent"]?.finiteFloat() ?: 1f,
++        outMin = n["outMin"]?.finiteFloat() ?: 0f,
++        outMax = n["outMax"]?.finiteFloat() ?: 1f,
++        invert = n["invert"] == "true",
++        pulse = n["channel"] == "pulse",
++    )
++}
++
++/** Set or clear the audio-reactive binding on one property component.
++ * The stored value/keyframes are left untouched, so clearing the
++ * binding restores the previous animation. */
++fun Layer.withAudioReact(target: NumberRef, binding: AudioReactBinding?,
++                         fallback: String = "0"): Layer {
++    if (binding != null && (!binding.finite || target.component !in 0..2))
++        return this
++    val old = element(target.ref)
++        ?: XmlNode(target.ref.name, mapOf("value" to fallback))
++    return withElement(target.ref, old.copy(children = old.children.filterNot {
++        it.name == "audioReact" &&
++            (it["component"]?.toIntOrNull() ?: 0) == target.component
++    } + listOfNotNull(binding?.copy(component = target.component)?.node())))
++}
+diff --git a/shared/kotlin/app/absentmotion/model/Keyframes.kt b/shared/kotlin/app/absentmotion/model/Keyframes.kt
+index 1bbcb9e..eef1016 100644
+--- a/shared/kotlin/app/absentmotion/model/Keyframes.kt
++++ b/shared/kotlin/app/absentmotion/model/Keyframes.kt
+@@ -204,8 +204,11 @@ private fun cubicBezier(x1: Double, y1: Double, x2: Double, y2: Double, u: Doubl
+     return bezierAt(y1, y2, s)
+ }
+ 
++// Modified 2026-12-28 (patch 0020): an <audioReact> component is
++// driven live by the renderer like a valueLink component, so value
++// edits must not overwrite it either.
+ private val XmlNode.linkedComponents: Set<Int>
+-    get() = children.filter { it.name == "valueLink" }.map { it["component"]?.toIntOrNull() ?: 0 }.toSet()
++    get() = children.filter { it.name == "valueLink" || it.name == "audioReact" }.map { it["component"]?.toIntOrNull() ?: 0 }.toSet()
+ 
+ private fun XmlNode.fullyLinked(width: Int): Boolean = linkedComponents.let { it.isNotEmpty() && (width <= 1 || (0 until width).all(it::contains)) }
+ 
+@@ -215,8 +218,8 @@ fun XmlNode.withValueAt(t: Float, value: String, snap: ClosedFloatingPointRange<
+         val parts = value.split(",")
+         if (fullyLinked(parts.size)) return this
+         val kept = (valueAt(t) ?: this["value"])?.split(",") ?: return this
+-        return copy(children = children.filterNot { it.name == "valueLink" }).withValueAt(t, parts.indices.joinToString(",") { i -> if (i in linked) kept.getOrElse(i) { parts[i] } else parts[i] }, snap)
+-            .let { it.copy(children = it.children + children.filter { c -> c.name == "valueLink" }) }
++        return copy(children = children.filterNot { it.name == "valueLink" || it.name == "audioReact" }).withValueAt(t, parts.indices.joinToString(",") { i -> if (i in linked) kept.getOrElse(i) { parts[i] } else parts[i] }, snap)
++            .let { it.copy(children = it.children + children.filter { c -> c.name == "valueLink" || c.name == "audioReact" }) }
+     }
+     if (!isKeyframed) return with("value", value)
+     val keys = keyframes
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+index b95b566..54cffc3 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
++import app.absentmotion.audio.audioMappingPreset
+ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.FaceState
+ import app.absentmotion.editor.faceState
+@@ -238,6 +239,84 @@ private fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, defin
+             }
+             val within = if (bounded === param) raw else formatFloats(floatArrayOf((raw.finiteFloat() ?: 0f).coerceIn(bounded.min, bounded.max)))
+             EffectNumbers(state, bounded, within, enabled, active == param, { select(param) }, keyed) { text, gesture -> set(param, text, gesture) }
++            // Added 2026-12-28 (patch 0020): audio-reactive binding
++            // chips for single-component numeric parameters.
++            if (param.kind == "float" || param.kind == "angle")
++                AudioReactRow(state, layer, instance, bounded, enabled, effectIndex)
++        }
++    }
++}
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0020): NodeVideo
++// AudioMapping presets as chips under a numeric effect parameter.
++// Picking a preset writes an <audioReact> binding (model/AudioReact.kt)
++// that the native Anim::get evaluates live from the SpectrumTap
++// bands; Off clears it and the stored value/keyframes take over
++// again.  Preset band indices were authored over 32 bands and are
++// scaled x2 onto the host's 64 bands; the output range is the
++// parameter's own bounded range (slider range, else 0..1), not the
++// preset's, so the parameter stays inside its declared limits.  The
++// Pulse chip switches the binding to the beat-pulse channel.
++@Composable
++private fun AudioReactRow(state: EditorState, layer: Layer, instance: XmlNode, param: EffectParam,
++                          enabled: Boolean, effectIndex: Int) {
++    val binding = instance.effectProperty(param.id)?.audioReact(0)
++    val rail = LocalRail.current
++    val presets = listOf(
++        "bass_pulse_scale" to "Bass", "vocal_glow" to "Vocal",
++        "hat_flicker" to "Hat", "full_spectrum_hue" to "Full",
++    )
++    fun apply(next: AudioReactBinding?) {
++        if (!enabled || state.selectedId != layer.id || state.effectIndex != effectIndex) return
++        val target = NumberRef(PropRef(PropRef.Kind.Effect, param.id, effectIndex), 0)
++        state.editSelected { it.withAudioReact(target, next, param.missingDefault) }
++    }
++    Row(Modifier.fillMaxWidth().height(if (rail) 34.dp else 30.dp)
++        .padding(horizontal = if (rail) 12.dp else 8.dp, vertical = 2.dp)
++        .alpha(if (enabled) 1f else 0.35f),
++        horizontalArrangement = Arrangement.spacedBy(4.dp),
++        verticalAlignment = Alignment.CenterVertically) {
++        Text("Audio", color = PanelCaption, fontSize = if (rail) 13.sp else 12.sp)
++        val chips = listOf("" to "Off") + presets +
++            if (binding != null) listOf("pulse" to "Pulse") else emptyList()
++        for ((name, label) in chips) {
++            val on = when (name) {
++                "" -> binding == null
++                "pulse" -> binding?.pulse == true
++                else -> binding?.preset == name
++            }
++            Box(Modifier.weight(1f).fillMaxHeight().clip(PanelShape)
++                .background(if (on) Am.AccentDeep else Color(0x33000000))
++                .clickable(enabled = enabled, role = Role.RadioButton) {
++                    when {
++                        name == "" -> apply(null)
++                        name == "pulse" -> binding?.let { apply(it.copy(pulse = !it.pulse)) }
++                        else -> audioMappingPreset(name)?.let { preset ->
++                            // Unbounded params carry +/-Float.MAX_VALUE.
++                            val lo = param.min.takeIf { it.isFinite() && it > -1e6f }
++                                ?: param.slider?.first ?: 0f
++                            val hi = param.max.takeIf { it.isFinite() && it < 1e6f && it > lo }
++                                ?: param.slider?.second?.takeIf { it > lo } ?: (lo + 1f)
++                            apply(AudioReactBinding(
++                                preset = name,
++                                bandLo = preset.bandLo * 2,
++                                bandHi = preset.bandHi * 2,
++                                gate = preset.gate.toFloat(),
++                                attack = preset.attack.toFloat(),
++                                release = preset.release.toFloat(),
++                                exponent = preset.exponent.toFloat(),
++                                outMin = lo, outMax = hi,
++                                invert = preset.invert,
++                                pulse = binding?.pulse == true,
++                            ))
++                        }
++                    }
++                }
++                .padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
++                Text(label, color = if (on) Am.AccentLit else Am.OnDark,
++                    fontSize = if (rail) 13.sp else 12.sp, maxLines = 1,
++                    overflow = TextOverflow.Ellipsis)
++            }
+         }
+     }
+ }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/SpeedCurvePanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/SpeedCurvePanel.kt
+index c4c0522..4414d32 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/SpeedCurvePanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/SpeedCurvePanel.kt
+@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import app.absentmotion.R
+ import app.absentmotion.ai.AiAction
++import app.absentmotion.audio.simplifySamples
+ import app.absentmotion.ai.AiKind
+ import app.absentmotion.ai.AiTools
+ import app.absentmotion.ai.aiMarks
+@@ -74,6 +75,7 @@ import app.absentmotion.model.CURVE_MOST_POINTS
+ import app.absentmotion.model.CURVE_SLOWEST
+ import app.absentmotion.model.CurvePoint
+ import app.absentmotion.model.Layer
++import app.absentmotion.model.RAMP_EASE
+ import app.absentmotion.model.SpeedRamp
+ import app.absentmotion.model.VideoTiming
+ import app.absentmotion.model.curve
+@@ -193,6 +195,38 @@ internal fun SpeedCurveEditor(state: EditorState, layer: Layer, ai: AiTools, bas
+             } else RampChip(stringResource(R.string.speed_curve_add_point), points.size < CURVE_MOST_POINTS, modifier = Modifier.weight(1f)) {
+                 points.withPointNear(playhead ?: -1f)?.let { (next, index) -> state.applySpeedCurve(next); picked = index }
+             }
++            // Added 2026-12-28 (patch 0020): RDP-simplify the curve
++            // outline back to fewer points (NodeVideo CurveTrack
++            // simplifySamples, audio/NodeVideoCore.kt).  Samples are
++            // (u, curveHeight) so the tolerance is in normalised
++            // graph units; it doubles until the result fits the
++            // point cap.  Endpoints are pinned to u=0/u=1.
++            RampChip("Simplify", points.size > 2, modifier = Modifier.weight(1f)) {
++                val samples = points.outline(24).map {
++                    doubleArrayOf(it.first.toDouble(), curveHeight(it.second).toDouble())
++                }
++                var tolerance = 0.02
++                var keys = simplifySamples(samples, tolerance).keys
++                while (keys.size > CURVE_MOST_POINTS && tolerance < 1.0) {
++                    tolerance *= 2
++                    keys = simplifySamples(samples, tolerance).keys
++                }
++                if (keys.size in 2 until points.size) {
++                    picked = -1
++                    state.applySpeedCurve(keys.mapIndexed { i, key ->
++                        CurvePoint(
++                            when (i) {
++                                0 -> 0f
++                                keys.lastIndex -> 1f
++                                else -> key.time.toFloat().coerceIn(0f, 1f)
++                            },
++                            curveSpeed(key.value.toFloat())
++                                .coerceIn(CURVE_SLOWEST, CURVE_FASTEST),
++                            RAMP_EASE.takeIf { i > 0 },
++                        )
++                    })
++                }
++            }
+         }
+     }
+ }

@@ -1,0 +1,3170 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/animation/KeyframeCoreTest.kt b/android/src/test/kotlin/app/absentmotion/animation/KeyframeCoreTest.kt
+new file mode 100644
+index 0000000..fa8be6d
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/animation/KeyframeCoreTest.kt
+@@ -0,0 +1,909 @@
++// Golden-vector tests for the Keyflow/AE keyframe core port.
++//
++// Expected values were generated from the Python reference implementations
++// (editor/apps/keyflow.py, editor/foundation/ae.py in aurea-plugins) and are
++// embedded here verbatim; tolerances follow the generator's guidance:
++// bezierEase 1e-6 (solver stops at |x-u| < 1e-7), AE bezier / wiggle /
++// random 1e-9, linear/hold/tangent-op state exact (asserted at 1e-12).
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.animation
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class KeyframeCoreTest {
++    private fun assertAe(expected: AeValue, actual: AeValue, tol: Double) {
++        when {
++            expected is AeValue.Scalar && actual is AeValue.Scalar ->
++                assertEquals(expected.value, actual.value, tol)
++            expected is AeValue.Vector && actual is AeValue.Vector -> {
++                assertEquals(expected.components.size, actual.components.size)
++                for (i in expected.components.indices) {
++                    assertEquals(expected.components[i], actual.components[i], tol)
++                }
++            }
++            else -> throw AssertionError("value kind mismatch: $expected vs $actual")
++        }
++    }
++
++    private fun assertExpr(expected: ExpressionValue, actual: ExpressionValue, tol: Double) {
++        when {
++            expected is ExpressionValue.Num && actual is ExpressionValue.Num ->
++                assertEquals(expected.value, actual.value, tol)
++            expected is ExpressionValue.Vec && actual is ExpressionValue.Vec -> {
++                assertEquals(expected.components.size, actual.components.size)
++                for (i in expected.components.indices) {
++                    assertEquals(expected.components[i], actual.components[i], tol)
++                }
++            }
++            expected is ExpressionValue.Bool && actual is ExpressionValue.Bool ->
++                assertEquals(expected.value, actual.value)
++            expected is ExpressionValue.Str && actual is ExpressionValue.Str ->
++                assertEquals(expected.value, actual.value)
++            else -> throw AssertionError("expression kind mismatch: $expected vs $actual")
++        }
++    }
++
++    @Test
++    fun easingPresetsMatchGolden() {
++        assertEquals(17, EASING_PRESETS.size)
++        assertEquals(BezierPoints(0.0, 0.0, 1.0, 1.0), EASING_PRESETS.getValue("linear"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("linear"), 0.0), 1e-6)
++        assertEquals(0.3, bezierEase(EASING_PRESETS.getValue("linear"), 0.3), 1e-6)
++        assertEquals(0.5, bezierEase(EASING_PRESETS.getValue("linear"), 0.5), 1e-6)
++        assertEquals(0.7, bezierEase(EASING_PRESETS.getValue("linear"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("linear"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.25, 0.1, 0.25, 1.0), EASING_PRESETS.getValue("ease"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease"), 0.0), 1e-6)
++        assertEquals(0.5133153550526885, bezierEase(EASING_PRESETS.getValue("ease"), 0.3), 1e-6)
++        assertEquals(0.8024033876954126, bezierEase(EASING_PRESETS.getValue("ease"), 0.5), 1e-6)
++        assertEquals(0.9407646142979403, bezierEase(EASING_PRESETS.getValue("ease"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.42, 0.0, 1.0, 1.0), EASING_PRESETS.getValue("ease_in"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in"), 0.0), 1e-6)
++        assertEquals(0.1295767564385426, bezierEase(EASING_PRESETS.getValue("ease_in"), 0.3), 1e-6)
++        assertEquals(0.3153568125058931, bezierEase(EASING_PRESETS.getValue("ease_in"), 0.5), 1e-6)
++        assertEquals(0.554814032528637, bezierEase(EASING_PRESETS.getValue("ease_in"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.0, 0.0, 0.58, 1.0), EASING_PRESETS.getValue("ease_out"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_out"), 0.0), 1e-6)
++        assertEquals(0.44518596747136274, bezierEase(EASING_PRESETS.getValue("ease_out"), 0.3), 1e-6)
++        assertEquals(0.6846431874941069, bezierEase(EASING_PRESETS.getValue("ease_out"), 0.5), 1e-6)
++        assertEquals(0.8704232435614573, bezierEase(EASING_PRESETS.getValue("ease_out"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_out"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), EASING_PRESETS.getValue("ease_in_out"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_out"), 0.0), 1e-6)
++        assertEquals(0.18739589115790928, bezierEase(EASING_PRESETS.getValue("ease_in_out"), 0.3), 1e-6)
++        assertEquals(0.5, bezierEase(EASING_PRESETS.getValue("ease_in_out"), 0.5), 1e-6)
++        assertEquals(0.8126041088420908, bezierEase(EASING_PRESETS.getValue("ease_in_out"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_out"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.11, 0.0, 0.5, 0.0), EASING_PRESETS.getValue("ease_in_quad"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_quad"), 0.0), 1e-6)
++        assertEquals(0.08921298686004861, bezierEase(EASING_PRESETS.getValue("ease_in_quad"), 0.3), 1e-6)
++        assertEquals(0.2512652431232561, bezierEase(EASING_PRESETS.getValue("ease_in_quad"), 0.5), 1e-6)
++        assertEquals(0.49146375821805754, bezierEase(EASING_PRESETS.getValue("ease_in_quad"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_quad"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.5, 1.0, 0.89, 1.0), EASING_PRESETS.getValue("ease_out_quad"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_out_quad"), 0.0), 1e-6)
++        assertEquals(0.5085362417819427, bezierEase(EASING_PRESETS.getValue("ease_out_quad"), 0.3), 1e-6)
++        assertEquals(0.748734756876744, bezierEase(EASING_PRESETS.getValue("ease_out_quad"), 0.5), 1e-6)
++        assertEquals(0.9107870131399514, bezierEase(EASING_PRESETS.getValue("ease_out_quad"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_out_quad"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.32, 0.0, 0.67, 0.0), EASING_PRESETS.getValue("ease_in_cubic"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_cubic"), 0.0), 1e-6)
++        assertEquals(0.02844137355116812, bezierEase(EASING_PRESETS.getValue("ease_in_cubic"), 0.3), 1e-6)
++        assertEquals(0.1277982519587336, bezierEase(EASING_PRESETS.getValue("ease_in_cubic"), 0.5), 1e-6)
++        assertEquals(0.34452670399593555, bezierEase(EASING_PRESETS.getValue("ease_in_cubic"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_cubic"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.33, 1.0, 0.68, 1.0), EASING_PRESETS.getValue("ease_out_cubic"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_out_cubic"), 0.0), 1e-6)
++        assertEquals(0.6554732960040646, bezierEase(EASING_PRESETS.getValue("ease_out_cubic"), 0.3), 1e-6)
++        assertEquals(0.8722017480412665, bezierEase(EASING_PRESETS.getValue("ease_out_cubic"), 0.5), 1e-6)
++        assertEquals(0.9715586264488318, bezierEase(EASING_PRESETS.getValue("ease_out_cubic"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_out_cubic"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.65, 0.0, 0.35, 1.0), EASING_PRESETS.getValue("ease_in_out_cubic"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_out_cubic"), 0.0), 1e-6)
++        assertEquals(0.1123863471581093, bezierEase(EASING_PRESETS.getValue("ease_in_out_cubic"), 0.3), 1e-6)
++        assertEquals(0.5, bezierEase(EASING_PRESETS.getValue("ease_in_out_cubic"), 0.5), 1e-6)
++        assertEquals(0.8876136528418905, bezierEase(EASING_PRESETS.getValue("ease_in_out_cubic"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_out_cubic"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.5, 0.0, 0.75, 0.0), EASING_PRESETS.getValue("ease_in_quart"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_quart"), 0.0), 1e-6)
++        assertEquals(0.011092588540013932, bezierEase(EASING_PRESETS.getValue("ease_in_quart"), 0.3), 1e-6)
++        assertEquals(0.06590419281442479, bezierEase(EASING_PRESETS.getValue("ease_in_quart"), 0.5), 1e-6)
++        assertEquals(0.23661051930924226, bezierEase(EASING_PRESETS.getValue("ease_in_quart"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_quart"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.25, 1.0, 0.5, 1.0), EASING_PRESETS.getValue("ease_out_quart"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_out_quart"), 0.0), 1e-6)
++        assertEquals(0.7633894806907577, bezierEase(EASING_PRESETS.getValue("ease_out_quart"), 0.3), 1e-6)
++        assertEquals(0.9340958071855752, bezierEase(EASING_PRESETS.getValue("ease_out_quart"), 0.5), 1e-6)
++        assertEquals(0.9889074114599861, bezierEase(EASING_PRESETS.getValue("ease_out_quart"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_out_quart"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.34, 1.56, 0.64, 1.0), EASING_PRESETS.getValue("ease_out_back"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_out_back"), 0.0), 1e-6)
++        assertEquals(0.9073613805611253, bezierEase(EASING_PRESETS.getValue("ease_out_back"), 0.3), 1e-6)
++        assertEquals(1.0874006702187318, bezierEase(EASING_PRESETS.getValue("ease_out_back"), 0.5), 1e-6)
++        assertEquals(1.075776061552647, bezierEase(EASING_PRESETS.getValue("ease_out_back"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_out_back"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.36, 0.0, 0.66, -0.56), EASING_PRESETS.getValue("ease_in_back"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_back"), 0.0), 1e-6)
++        assertEquals(-0.07577606155264699, bezierEase(EASING_PRESETS.getValue("ease_in_back"), 0.3), 1e-6)
++        assertEquals(-0.0874006702187319, bezierEase(EASING_PRESETS.getValue("ease_in_back"), 0.5), 1e-6)
++        assertEquals(0.09263861943887455, bezierEase(EASING_PRESETS.getValue("ease_in_back"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_back"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.68, -0.6, 0.32, 1.6), EASING_PRESETS.getValue("ease_in_out_back"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("ease_in_out_back"), 0.0), 1e-6)
++        assertEquals(-0.06866343782985086, bezierEase(EASING_PRESETS.getValue("ease_in_out_back"), 0.3), 1e-6)
++        assertEquals(0.5000000000000001, bezierEase(EASING_PRESETS.getValue("ease_in_out_back"), 0.5), 1e-6)
++        assertEquals(1.068663437829851, bezierEase(EASING_PRESETS.getValue("ease_in_out_back"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("ease_in_out_back"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.85, 0.0, 0.15, 1.0), EASING_PRESETS.getValue("snap"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("snap"), 0.0), 1e-6)
++        assertEquals(0.06758631380023845, bezierEase(EASING_PRESETS.getValue("snap"), 0.3), 1e-6)
++        assertEquals(0.5, bezierEase(EASING_PRESETS.getValue("snap"), 0.5), 1e-6)
++        assertEquals(0.9324136861997616, bezierEase(EASING_PRESETS.getValue("snap"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("snap"), 1.0), 1e-6)
++        assertEquals(BezierPoints(0.5, -0.4, 0.5, 1.0), EASING_PRESETS.getValue("anticipate"))
++        assertEquals(0.0, bezierEase(EASING_PRESETS.getValue("anticipate"), 0.0), 1e-6)
++        assertEquals(-0.00945860105130622, bezierEase(EASING_PRESETS.getValue("anticipate"), 0.3), 1e-6)
++        assertEquals(0.35, bezierEase(EASING_PRESETS.getValue("anticipate"), 0.5), 1e-6)
++        assertEquals(0.7824666677079037, bezierEase(EASING_PRESETS.getValue("anticipate"), 0.7), 1e-6)
++        assertEquals(1.0, bezierEase(EASING_PRESETS.getValue("anticipate"), 1.0), 1e-6)
++    }
++
++    @Test
++    fun bezierEaseCustomMatchesGolden() {
++        assertEquals(0.0, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), -0.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), 0.0), 1e-6)
++        assertEquals(0.5022412974331271, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), 0.25), 1e-6)
++        assertEquals(0.5801495374340283, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), 0.5), 1e-6)
++        assertEquals(0.7511719134580108, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), 0.75), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), 1.0), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.1, 0.9, 0.2, 0.1), 1.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), -0.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), 0.0), 1e-6)
++        assertEquals(-0.08088171483081753, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), 0.25), 1e-6)
++        assertEquals(0.5, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), 0.5), 1e-6)
++        assertEquals(1.0808817148308176, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), 0.75), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), 1.0), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.9, -0.5, 0.1, 1.5), 1.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), -0.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), 0.0), 1e-6)
++        assertEquals(0.7081109333524227, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), 0.25), 1e-6)
++        assertEquals(0.5, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), 0.5), 1e-6)
++        assertEquals(0.2918890666475773, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), 0.75), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), 1.0), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.0, 2.0, 1.0, -1.0), 1.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), -0.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), 0.0), 1e-6)
++        assertEquals(0.029724605505393357, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), 0.25), 1e-6)
++        assertEquals(0.5, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), 0.5), 1e-6)
++        assertEquals(0.9702753944946066, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), 0.75), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), 1.0), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(1.0, 0.0, 0.0, 1.0), 1.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), -0.5), 1e-6)
++        assertEquals(0.0, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), 0.0), 1e-6)
++        assertEquals(0.15730468421437813, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), 0.25), 1e-6)
++        assertEquals(0.5, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), 0.5), 1e-6)
++        assertEquals(0.8426953157856218, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), 0.75), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), 1.0), 1e-6)
++        assertEquals(1.0, bezierEase(BezierPoints(0.33, 0.0, 0.67, 1.0), 1.5), 1e-6)
++    }
++
++    @Test
++    fun keyflowTracksMatchGolden() {
++        // auto_default_ease_in_out
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.2916190056878771, track.valueAt(0.25), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(9.802775527361444, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // all_linear
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.LINEAR, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.LINEAR, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.LINEAR, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.LINEAR, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(2.5, track.valueAt(0.25), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(9.0, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(7.5, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // all_hold
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.HOLD, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.HOLD, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.HOLD, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.HOLD, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.25), 1e-6)
++            assertEquals(0.0, track.valueAt(0.5), 1e-6)
++            assertEquals(0.0, track.valueAt(0.9), 1e-6)
++            assertEquals(0.0, track.valueAt(1.0), 1e-6)
++            assertEquals(10.0, track.valueAt(1.5), 1e-6)
++            assertEquals(0.0, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // empty_track_returns_0
++        run { val track = KeyTrack(listOf())
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(0.0, track.valueAt(1.5), 1e-6)
++        }
++        // single_key_clamps
++        run { val track = KeyTrack(listOf(Key(2.0, 7.5, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            assertEquals(7.5, track.valueAt(0.0), 1e-6)
++            assertEquals(7.5, track.valueAt(2.0), 1e-6)
++            assertEquals(7.5, track.valueAt(5.0), 1e-6)
++        }
++        // apply_ease_out_back_overshoot
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.34, 1.56, 0.64, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.34, 1.56, 0.64, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.34, 1.56, 0.64, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.34, 1.56, 0.64, 1.0), 0.33, 0.33, false)))
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(8.162891147434802, track.valueAt(0.25), 1e-6)
++            assertEquals(10.874006702187318, track.valueAt(0.5), 1e-6)
++            assertEquals(10.126155791451296, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(-0.8740067021873177, track.valueAt(1.5), 1e-6)
++            assertEquals(10.596468599596232, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // apply_anticipate_partial
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.5, -0.4, 0.5, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.5, -0.4, 0.5, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(-0.4845523012974119, track.valueAt(0.25), 1e-6)
++            assertEquals(3.5, track.valueAt(0.5), 1e-6)
++            assertEquals(9.796758193875416, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(8.550456494194362, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // ease_in_back_negative_segment
++        run { val track = KeyTrack(listOf(Key(0.0, 100.0, TangentMode.AUTO, BezierPoints(0.36, 0.0, 0.66, -0.56), 0.33, 0.33, false), Key(2.0, -50.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            assertEquals(100.0, track.valueAt(0.0), 1e-6)
++            assertEquals(106.37115703481474, track.valueAt(0.4), 1e-6)
++            assertEquals(113.11010053280978, track.valueAt(1.0), 1e-6)
++            assertEquals(55.45599999999998, track.valueAt(1.6), 1e-6)
++            assertEquals(-50.0, track.valueAt(2.0), 1e-6)
++        }
++        // Hold-boundary quirk (preserved from the original): exactly at an
++        // interior key time, the *previous* hold segment still wins.
++        val hold = KeyTrack(listOf(Key(0.0, 0.0), Key(1.0, 10.0), Key(2.0, 0.0)))
++        hold.setTangentMode(TangentMode.HOLD)
++        assertEquals(0.0, hold.valueAt(1.0), 0.0)
++        assertEquals(10.0, hold.valueAt(1.0000001), 0.0)
++    }
++
++    @Test
++    fun tangentAndEditOpsMatchGolden() {
++        // set_tangent_hold_key0
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.setTangentMode(TangentMode.HOLD, listOf(track.keys[0]))
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.HOLD, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.25), 1e-6)
++            assertEquals(0.0, track.valueAt(0.5), 1e-6)
++            assertEquals(0.0, track.valueAt(0.9), 1e-6)
++            assertEquals(0.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // set_tangent_auto_resets_ease_and_influence
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.85, 0.0, 0.15, 1.0), 0.9, 0.1, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.setTangentMode(TangentMode.AUTO, listOf(track.keys[1]))
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.2916190056878771, track.valueAt(0.25), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(9.802775527361444, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // apply_easing_unholds_hold_and_linear
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.HOLD, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.LINEAR, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.applyEasing("ease_out", listOf(track.keys[0], track.keys[1]))
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.0, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.0, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(3.7813813082609897, track.valueAt(0.25), 1e-6)
++            assertEquals(6.846431874941069, track.valueAt(0.5), 1e-6)
++            assertEquals(9.829733892343942, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(3.153568125058931, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // drag_handle_continuous_out_mirrors_influence
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.CONTINUOUS, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.dragHandle(track.keys[1], "out", 0.5, 20.0)
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.CONTINUOUS, track.keys[1].mode)
++            assertEquals(BezierPoints(0.5, -1.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.5, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.5, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.2916190056878771, track.valueAt(0.25), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(9.802775527361444, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(9.554978734840248, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // drag_handle_broken_out_leaves_in
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.BROKEN, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.dragHandle(track.keys[2], "out", 0.8, 0.0)
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.BROKEN, track.keys[2].mode)
++            assertEquals(BezierPoints(0.8, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.8, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.2916190056878771, track.valueAt(0.25), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(9.802775527361444, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(7.8404530466380775, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // drag_handle_continuous_in_recurses_out
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.CONTINUOUS, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.dragHandle(track.keys[1], "in", 0.25, -5.0)
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.75, 1.125), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.CONTINUOUS, track.keys[1].mode)
++            assertEquals(BezierPoints(0.25, 0.125, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.25, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.25, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.2417786133374014, track.valueAt(0.25), 1e-6)
++            assertEquals(4.464836996264176, track.valueAt(0.5), 1e-6)
++            assertEquals(9.915136885288065, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(3.658235556933609, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // drag_handle_auto_becomes_broken_influence_clamped
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.dragHandle(track.keys[0], "out", 2.0, 3.0)
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.BROKEN, track.keys[0].mode)
++            assertEquals(BezierPoints(1.0, 0.3, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(1.0, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(0.9612394868234817, track.valueAt(0.25), 1e-6)
++            assertEquals(2.6436296305070868, track.valueAt(0.5), 1e-6)
++            assertEquals(9.815016353610206, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // drag_handle_zero_dv_keeps_y1
++        run { val track = KeyTrack(listOf(Key(0.0, 5.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 5.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 9.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.dragHandle(track.keys[0], "out", 0.4, 99.0)
++            assertEquals(3, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(5.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.BROKEN, track.keys[0].mode)
++            assertEquals(BezierPoints(0.4, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.4, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(5.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(9.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(5.0, track.valueAt(0.0), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(5.0, track.valueAt(1.0), 1e-6)
++            assertEquals(7.0, track.valueAt(1.5), 1e-6)
++            assertEquals(9.0, track.valueAt(2.0), 1e-6)
++        }
++        // easy_ease_selected_middle_keys
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.easyEase(listOf(track.keys[1], track.keys[2]))
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.2916190056878771, track.valueAt(0.25), 1e-6)
++            assertEquals(5.0, track.valueAt(0.5), 1e-6)
++            assertEquals(9.802775527361444, track.valueAt(0.9), 1e-6)
++            assertEquals(10.0, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(1.5), 1e-6)
++            assertEquals(8.708380994312122, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // stagger_time_order
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(2.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.stagger(0.1, listOf(track.keys[0], track.keys[1], track.keys[2]))
++            assertEquals(4, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(1.1, track.keys[1].time, 1e-12)
++            assertEquals(10.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(2.2, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[3].time, 1e-12)
++            assertEquals(10.0, track.keys[3].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[3].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[3].easeOut)
++            assertEquals(0.33, track.keys[3].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[3].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(-1.0), 1e-6)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(1.0620908628284846, track.valueAt(0.25), 1e-6)
++            assertEquals(4.220411854378714, track.valueAt(0.5), 1e-6)
++            assertEquals(9.328759640707585, track.valueAt(0.9), 1e-6)
++            assertEquals(9.837594485952293, track.valueAt(1.0), 1e-6)
++            assertEquals(7.244203054825915, track.valueAt(1.5), 1e-6)
++            assertEquals(7.964573248574726, track.valueAt(2.75), 1e-6)
++            assertEquals(10.0, track.valueAt(3.0), 1e-6)
++            assertEquals(10.0, track.valueAt(99.0), 1e-6)
++        }
++        // reverse_keys
++        run { val track = KeyTrack(listOf(Key(0.0, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(1.0, 5.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(3.0, 10.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.reverse()
++            assertEquals(3, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(10.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42000000000000004, 0.0, 0.5800000000000001, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(2.0, track.keys[1].time, 1e-12)
++            assertEquals(5.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42000000000000004, 0.0, 0.5800000000000001, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(3.0, track.keys[2].time, 1e-12)
++            assertEquals(0.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42000000000000004, 0.0, 0.5800000000000001, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(10.0, track.valueAt(0.0), 1e-6)
++            assertEquals(7.5, track.valueAt(1.0), 1e-6)
++            assertEquals(5.0, track.valueAt(2.0), 1e-6)
++            assertEquals(0.0, track.valueAt(3.0), 1e-6)
++        }
++        // quantize_10fps
++        run { val track = KeyTrack(listOf(Key(0.04, 0.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(0.51, 1.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false), Key(0.97, 2.0, TangentMode.AUTO, BezierPoints(0.42, 0.0, 0.58, 1.0), 0.33, 0.33, false)))
++            track.quantize(10.0)
++            assertEquals(3, track.keys.size)
++            assertEquals(0.0, track.keys[0].time, 1e-12)
++            assertEquals(0.0, track.keys[0].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[0].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[0].easeOut)
++            assertEquals(0.33, track.keys[0].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[0].influenceOut, 1e-12)
++            assertEquals(0.5, track.keys[1].time, 1e-12)
++            assertEquals(1.0, track.keys[1].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[1].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[1].easeOut)
++            assertEquals(0.33, track.keys[1].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[1].influenceOut, 1e-12)
++            assertEquals(1.0, track.keys[2].time, 1e-12)
++            assertEquals(2.0, track.keys[2].value, 1e-12)
++            assertEquals(TangentMode.AUTO, track.keys[2].mode)
++            assertEquals(BezierPoints(0.42, 0.0, 0.58, 1.0), track.keys[2].easeOut)
++            assertEquals(0.33, track.keys[2].influenceIn, 1e-12)
++            assertEquals(0.33, track.keys[2].influenceOut, 1e-12)
++            assertEquals(0.0, track.valueAt(0.0), 1e-6)
++            assertEquals(0.5, track.valueAt(0.25), 1e-6)
++            assertEquals(1.0, track.valueAt(0.5), 1e-6)
++            assertEquals(2.0, track.valueAt(1.0), 1e-6)
++        }
++    }
++
++    @Test
++    fun aeTracksMatchGolden() {
++        // static_only
++        run { val track = PropertyTrack(AeValue.scalar(42.5), listOf())
++            assertAe(AeValue.scalar(42.5), track.valueAt(-1.0), 1e-9)
++            assertAe(AeValue.scalar(42.5), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(42.5), track.valueAt(10.0), 1e-9)
++        }
++        // linear_scalar_clamped_outside
++        run { val track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(2.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null)))
++            assertAe(AeValue.scalar(0.0), track.valueAt(-5.0), 1e-9)
++            assertAe(AeValue.scalar(0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(25.0), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(50.0), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.scalar(100.0), track.valueAt(2.0), 1e-9)
++            assertAe(AeValue.scalar(100.0), track.valueAt(99.0), 1e-9)
++            assertAe(AeValue.scalar(50.00000000002558), track.velocityAt(1.0), 1e-9)
++        }
++        // hold_then_linear
++        run { val track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(10.0), AeInterp.HOLD, null, null), AeKeyframe(1.0, AeValue.scalar(20.0), AeInterp.LINEAR, null, null), AeKeyframe(2.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null)))
++            assertAe(AeValue.scalar(10.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(10.0), track.valueAt(0.999), 1e-9)
++            assertAe(AeValue.scalar(20.0), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.scalar(10.0), track.valueAt(1.5), 1e-9)
++            assertAe(AeValue.scalar(0.0), track.valueAt(2.0), 1e-9)
++        }
++        // vector_linear_2d
++        run { val track = PropertyTrack(AeValue.vector(0.0, 0.0), listOf(AeKeyframe(0.0, AeValue.vector(0.0, 100.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.vector(200.0, 0.0), AeInterp.LINEAR, null, null)))
++            assertAe(AeValue.vector(0.0, 100.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.vector(50.0, 75.0), track.valueAt(0.25), 1e-9)
++            assertAe(AeValue.vector(100.0, 50.0), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.vector(200.0, 0.0), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.vector(199.9999999999602, -99.9999999999801), track.velocityAt(0.5), 1e-9)
++        }
++        // bezier_default_handles_thirds
++        run { val track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.BEZIER, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.BEZIER, null, null)))
++            assertAe(AeValue.scalar(0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(25.0), track.valueAt(0.25), 1e-9)
++            assertAe(AeValue.scalar(50.0), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(75.0), track.valueAt(0.75), 1e-9)
++            assertAe(AeValue.scalar(100.0), track.valueAt(1.0), 1e-9)
++        }
++        // bezier_custom_handles_fast_start
++        run { val track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.BEZIER, AeHandle(0.1, AeValue.scalar(90.0)), null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.BEZIER, null, AeHandle(-0.1, AeValue.scalar(-5.0)))))
++            assertAe(AeValue.scalar(0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(37.90520393023067), track.valueAt(0.1), 1e-9)
++            assertAe(AeValue.scalar(55.0986605572781), track.valueAt(0.2), 1e-9)
++            assertAe(AeValue.scalar(81.875), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(97.1527457104208), track.valueAt(0.9), 1e-9)
++            assertAe(AeValue.scalar(100.0), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.scalar(137.1031969385328), track.velocityAt(0.2), 1e-9)
++            assertAe(AeValue.scalar(58.333333678888266), track.velocityAt(0.5), 1e-9)
++        }
++        // bezier_overshoot_handles
++        run { val track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.BEZIER, AeHandle(0.3, AeValue.scalar(150.0)), null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.BEZIER, null, AeHandle(-0.3, AeValue.scalar(20.0)))))
++            assertAe(AeValue.scalar(0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(92.95562732751574), track.valueAt(0.3), 1e-9)
++            assertAe(AeValue.scalar(113.75), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(115.7788531397369), track.valueAt(0.7), 1e-9)
++            assertAe(AeValue.scalar(100.0), track.valueAt(1.0), 1e-9)
++        }
++        // bezier_vector_handles
++        run { val track = PropertyTrack(AeValue.vector(0.0, 0.0), listOf(AeKeyframe(0.0, AeValue.vector(0.0, 0.0), AeInterp.BEZIER, AeHandle(0.5, AeValue.vector(80.0, -20.0)), null), AeKeyframe(2.0, AeValue.vector(100.0, 50.0), AeInterp.BEZIER, null, AeHandle(-0.5, AeValue.vector(-10.0, 30.0)))))
++            assertAe(AeValue.vector(0.0, 0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.vector(51.229393582614804, 5.327404029498151), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.vector(76.25, 28.75), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.vector(90.40637547626045, 50.6205629789126), track.valueAt(1.5), 1e-9)
++            assertAe(AeValue.vector(100.0, 50.0), track.valueAt(2.0), 1e-9)
++            assertAe(AeValue.vector(36.66666672799579, 49.999999780521165), track.velocityAt(1.0), 1e-9)
++        }
++        // easy_ease_result_track
++        run { val track = easyEase(PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0)), AeKeyframe(1.0, AeValue.scalar(100.0)), AeKeyframe(3.0, AeValue.scalar(20.0)))), 0.3333)
++            assertAe(AeValue.scalar(0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(15.626054687498359), track.valueAt(0.25), 1e-9)
++            assertAe(AeValue.scalar(50.0), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(84.37394531250165), track.valueAt(0.75), 1e-9)
++            assertAe(AeValue.scalar(100.00000000000001), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.scalar(60.0), track.valueAt(2.0), 1e-9)
++            assertAe(AeValue.scalar(20.0), track.valueAt(3.0), 1e-9)
++            assertAe(AeValue.scalar(149.9924983751555), track.velocityAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(0.012001499243297076), track.velocityAt(1.0), 1e-9)
++        }
++        // easy_ease_vector_influence_half
++        run { val track = easyEase(PropertyTrack(AeValue.vector(0.0, 0.0), listOf(AeKeyframe(0.0, AeValue.vector(0.0, 100.0)), AeKeyframe(1.0, AeValue.vector(200.0, 0.0)))), 0.5)
++            assertAe(AeValue.vector(0.0, 100.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.vector(21.178508605003543, 89.41074569749823), track.valueAt(0.25), 1e-9)
++            assertAe(AeValue.vector(100.0, 50.0), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.vector(200.0, 0.0), track.valueAt(1.0), 1e-9)
++        }
++        // mixed_linear_bezier_hold_chain
++        run { val track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(0.5, AeValue.scalar(80.0), AeInterp.BEZIER, AeHandle(0.2, AeValue.scalar(0.0)), null), AeKeyframe(1.5, AeValue.scalar(80.0), AeInterp.HOLD, null, AeHandle(-0.2, AeValue.scalar(0.0))), AeKeyframe(2.0, AeValue.scalar(-40.0), AeInterp.LINEAR, null, null)))
++            assertAe(AeValue.scalar(0.0), track.valueAt(0.0), 1e-9)
++            assertAe(AeValue.scalar(40.0), track.valueAt(0.25), 1e-9)
++            assertAe(AeValue.scalar(79.99999999999999), track.valueAt(0.5), 1e-9)
++            assertAe(AeValue.scalar(79.99999999999997), track.valueAt(0.75), 1e-9)
++            assertAe(AeValue.scalar(80.0), track.valueAt(1.0), 1e-9)
++            assertAe(AeValue.scalar(80.0), track.valueAt(1.49), 1e-9)
++            assertAe(AeValue.scalar(80.0), track.valueAt(1.5), 1e-9)
++            assertAe(AeValue.scalar(80.0), track.valueAt(1.75), 1e-9)
++            assertAe(AeValue.scalar(-40.0), track.valueAt(2.0), 1e-9)
++        }
++    }
++
++    @Test
++    fun expressionsMatchGolden() {
++        assertExpr(ExpressionValue.vec(120.0, 45.0), evaluateExpression("value + [time*10, -5]", ExpressionContext(time = 2.0, value = AeValue.vector(100.0, 50.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(10.0), evaluateExpression("2 ** 3 + 10 % 3 - -1", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.vec(3.0, 4.0), evaluateExpression("time > 1 ? [1, 2] : [3, 4]", ExpressionContext(time = 0.5, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(9.0), evaluateExpression("sin(pi/2) + cos(0) + sqrt(16) + abs(-3)", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(115.0), evaluateExpression("clamp(150, 0, 100) + min(3, 7) * max(2, 5)", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.vec(50.0, 75.0), evaluateExpression("linear(time, 0, 2, [0, 100], [200, 0])", ExpressionContext(time = 0.5, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(31.25), evaluateExpression("ease(time, 0, 1, 0, 200)", ExpressionContext(time = 0.25, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(200.0), evaluateExpression("easeIn(0.5, 0, 1, 0, 200) + easeOut(0.5, 0, 1, 0, 200)", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(16.0), evaluateExpression("length([3, 4]) + dot([1, 2], [3, 4])", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.vec(6.0, 8.0), evaluateExpression("normalize([3, 4]) * 10", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(181.0), evaluateExpression("degreesToRadians(180) / pi + radiansToDegrees(pi)", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.vec(487.8677860900079, 499.69655428611367), evaluateExpression("wiggle(2, 30)", ExpressionContext(time = 0.35, value = AeValue.vector(500.0, 500.0), index = 1, track = null, comp = null, seed = 7, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(29.189890465301037), evaluateExpression("wiggle(2, 30)", ExpressionContext(time = 1.234, value = AeValue.scalar(50.0), index = 1, track = null, comp = null, seed = 7, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.vec(-1.9356458613434495, -15.18691584632699), evaluateExpression("wiggle(3, [10, 20], 3, 0.5)", ExpressionContext(time = 0.7, value = AeValue.vector(0.0, 0.0), index = 1, track = null, comp = null, seed = 42, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(-30.440330533929227), evaluateExpression("wiggle(1, 100, 1, 0.5, 2.5)", ExpressionContext(time = 9.9, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 3, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(11.720284782240924), evaluateExpression("random(10, 20)", ExpressionContext(time = 1.5, value = AeValue.scalar(0.0), index = 3, track = null, comp = null, seed = 11, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(0.30406492077963776), evaluateExpression("random()", ExpressionContext(time = 0.25, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(25.0), evaluateExpression("loopOut(\"cycle\")", ExpressionContext(time = 2.25, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(75.0), evaluateExpression("loopOut(\"pingpong\")", ExpressionContext(time = 1.25, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(225.0), evaluateExpression("loopOut(\"offset\")", ExpressionContext(time = 2.25, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(149.99999999999005), evaluateExpression("loopOut(\"continue\")", ExpressionContext(time = 1.5, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.vec(250.0, 125.0), evaluateExpression("loopOut(\"offset\")", ExpressionContext(time = 5.0, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.vector(0.0, 0.0), listOf(AeKeyframe(0.0, AeValue.vector(0.0, 0.0), AeInterp.LINEAR, null, null), AeKeyframe(2.0, AeValue.vector(100.0, 50.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(75.0), evaluateExpression("loopIn(\"cycle\")", ExpressionContext(time = -0.25, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(25.0), evaluateExpression("loopIn(\"pingpong\")", ExpressionContext(time = -0.25, value = AeValue.scalar(0.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(55.0), evaluateExpression("valueAtTime(0.5) + value", ExpressionContext(time = 3.0, value = AeValue.scalar(5.0), index = 1, track = PropertyTrack(AeValue.scalar(0.0), listOf(AeKeyframe(0.0, AeValue.scalar(0.0), AeInterp.LINEAR, null, null), AeKeyframe(1.0, AeValue.scalar(100.0), AeInterp.LINEAR, null, null))), comp = null, seed = 0, variables = emptyMap())), 1e-9)
++        assertExpr(ExpressionValue.num(1003.0), evaluateExpression("thisComp.width / 2 + thisComp.frameDuration * 30 + slider", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = CompInfo("C", 1920.0, 1080.0, 5.0, 30.0), seed = 0, variables = mapOf("slider" to ExpressionValue.num(42.0)))), 1e-9)
++        assertExpr(ExpressionValue.num(9.0), evaluateExpression("floor(3.7) + ceil(3.2) + round(2.5)", ExpressionContext(time = 0.0, value = AeValue.scalar(0.0), index = 1, track = null, comp = null, seed = 0, variables = emptyMap())), 1e-9)
++    }
++
++    @Test
++    fun expressionPythonSemantics() {
++        // Banker's rounding, floorMod %, truncating index, zero division.
++        assertExpr(
++            ExpressionValue.num(2.0),
++            evaluateExpression("round(2.5)", ExpressionContext()),
++            0.0,
++        )
++        assertExpr(
++            ExpressionValue.num(2.0),
++            evaluateExpression("-7 % 3", ExpressionContext()),
++            0.0,
++        )
++        assertExpr(
++            ExpressionValue.num(20.0),
++            evaluateExpression("[10, 20, 30][1.9]", ExpressionContext()),
++            0.0,
++        )
++        assertExpr(
++            ExpressionValue.num(30.0),
++            evaluateExpression("[10, 20, 30][-1]", ExpressionContext()),
++            0.0,
++        )
++        var threw = false
++        try {
++            evaluateExpression("1 / 0", ExpressionContext())
++        } catch (e: ArithmeticException) {
++            threw = true
++        }
++        assertTrue(threw)
++    }
++
++    @Test
++    fun keyTrackMapRoundTripAndStaggerTracks() {
++        val track = KeyTrack(listOf(Key(0.0, 0.0), Key(1.0, 10.0), Key(2.0, 0.0)))
++        track.applyEasing("snap", listOf(track.keys[0]))
++        val restored = KeyTrack.fromMap(track.toMap())
++        assertEquals(track.keys.size, restored.keys.size)
++        for (i in track.keys.indices) {
++            assertEquals(track.keys[i].time, restored.keys[i].time, 0.0)
++            assertEquals(track.keys[i].easeOut, restored.keys[i].easeOut)
++            assertEquals(track.keys[i].mode, restored.keys[i].mode)
++        }
++        val a = KeyTrack(listOf(Key(0.0, 0.0), Key(1.0, 1.0)))
++        val b = KeyTrack(listOf(Key(0.0, 0.0), Key(1.0, 1.0)))
++        staggerTracks(listOf(a, b), 0.25)
++        assertEquals(0.0, a.keys[0].time, 0.0)
++        assertEquals(0.25, b.keys[0].time, 0.0)
++        assertEquals(1.25, b.keys[1].time, 0.0)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/Patch0017WireTest.kt b/android/src/test/kotlin/app/absentmotion/editor/Patch0017WireTest.kt
+new file mode 100644
+index 0000000..9314d8a
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/Patch0017WireTest.kt
+@@ -0,0 +1,87 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0017 wiring): pure
++// logic behind connecting the method TrackPanel and the GroupB
++// vector operations to the real UI/action paths. No JVM was
++// available where this was written; this is the in-tree version
++// for CI, same convention as TrackBakeTest.
++
++import app.absentmotion.features.NodeType
++import app.absentmotion.features.nodeType
++import app.absentmotion.features.reversedContour
++import app.absentmotion.features.simplified
++import app.absentmotion.features.withNodeCorner
++import app.absentmotion.features.withNodeSmooth
++import app.absentmotion.model.Contour
++import app.absentmotion.model.Knot
++import app.absentmotion.model.Pt
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class Patch0017WireTest {
++
++    @Test fun trackStartPointsSeedsCornerQuadInOrder() {
++        val quad = trackStartPoints(400, 200, 4)
++        assertEquals(4, quad.size)
++        // TL TR BR BL (TrackBake corner order).
++        assertEquals(Pt(100f, 50f), quad[0])
++        assertEquals(Pt(300f, 50f), quad[1])
++        assertEquals(Pt(300f, 150f), quad[2])
++        assertEquals(Pt(100f, 150f), quad[3])
++        assertEquals(1, trackStartPoints(400, 200, 1).size)
++        assertEquals(2, trackStartPoints(400, 200, 2).size)
++    }
++
++    @Test fun mergeTrackStepsDedupesByFrameAndSorts() {
++        fun step(frame: Int, x: Float) = TrackStep(frame, listOf(Pt(x, 0f)), 0.9f)
++        val forward = listOf(step(2, 2f), step(3, 3f))
++        val backward = listOf(step(0, 0f), step(1, 1f), step(2, 22f))
++        val merged = mergeTrackSteps(forward, backward)
++        assertEquals(listOf(0, 1, 2, 3), merged.map { it.frame })
++        // The newer run wins on the shared frame.
++        assertEquals(22f, merged[2].points[0].x, 0f)
++        assertEquals(forward, mergeTrackSteps(forward, emptyList()))
++    }
++
++    @Test fun removedKnotIndicesRecoversSimplifyDrops() {
++        // Square with a collinear midpoint on the top edge: simplify
++        // drops only the midpoint, and the index recovery must say so
++        // (reshape drops the same index from every shape key).
++        val contour = Contour(
++            listOf(
++                Knot(Pt(0f, 0f)), Knot(Pt(50f, 0f)), Knot(Pt(100f, 0f)),
++                Knot(Pt(100f, 100f)), Knot(Pt(0f, 100f)),
++            ),
++            closed = true,
++        )
++        val simplified = contour.simplified(1f)
++        assertEquals(4, simplified.knots.size)
++        assertEquals(setOf(1), removedKnotIndices(contour, simplified))
++        assertTrue(removedKnotIndices(contour, contour).isEmpty())
++    }
++
++    @Test fun nodeCornerAndSmoothRoundTrip() {
++        val contour = Contour(
++            listOf(Knot(Pt(0f, 0f)), Knot(Pt(100f, 0f)), Knot(Pt(100f, 100f)), Knot(Pt(0f, 100f))),
++            closed = true,
++        )
++        val smooth = contour.withNodeSmooth(1)
++        assertNotEquals(NodeType.Corner, nodeType(smooth.knots[1]))
++        val corner = smooth.withNodeCorner(1)
++        assertEquals(NodeType.Corner, nodeType(corner.knots[1]))
++        assertEquals(contour.knots[1].p, corner.knots[1].p)
++    }
++
++    @Test fun reversedContourFlipsOrderAndHandles() {
++        val a = Knot(Pt(0f, 0f), inHandle = Pt(-10f, 0f), outHandle = Pt(10f, 0f))
++        val b = Knot(Pt(100f, 0f), inHandle = Pt(90f, 0f), outHandle = Pt(110f, 0f))
++        val reversed = Contour(listOf(a, b), closed = false).reversedContour()
++        assertEquals(listOf(b.p, a.p), reversed.knots.map { it.p })
++        // In/out handles swap so the curve geometry is unchanged.
++        assertEquals(b.outHandle, reversed.knots[0].inHandle)
++        assertEquals(b.inHandle, reversed.knots[0].outHandle)
++        assertEquals(a.outHandle, reversed.knots[1].inHandle)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/animation/KeyframeCore.kt b/shared/kotlin/app/absentmotion/animation/KeyframeCore.kt
+new file mode 100644
+index 0000000..fa9838c
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/animation/KeyframeCore.kt
+@@ -0,0 +1,1388 @@
++// Keyflow easing/tangent editing core + AE keyframe/expression core.
++//
++// Ported 1:1 (numerically) from the Python reference implementations
++// editor/apps/keyflow.py and editor/foundation/ae.py in the aurea-plugins
++// repository; the numeric oracle for this port is the golden-vector set
++// generated from those originals (see KeyframeCoreTest).  Behavioural
++// quirks of the originals are preserved deliberately, e.g. a hold segment
++// still reports the previous segment's value exactly at an interior key
++// time, the expression ternary evaluates both branches, and `round` uses
++// banker's rounding (Python semantics).
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.animation
++
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.acos
++import kotlin.math.asin
++import kotlin.math.atan
++import kotlin.math.ceil
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.floor
++import kotlin.math.ln
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++// --------------------------------------------------------------- easing set
++
++/** Cubic-bezier easing control points (x1, y1, x2, y2); y may overshoot. */
++data class BezierPoints(val x1: Double, val y1: Double, val x2: Double, val y2: Double) {
++    fun toList(): List<Double> = listOf(x1, y1, x2, y2)
++
++    companion object {
++        fun of(values: List<Double>): BezierPoints {
++            require(values.size == 4) { "bezier points need 4 values" }
++            return BezierPoints(values[0], values[1], values[2], values[3])
++        }
++    }
++}
++
++/** Keyflow easing presets, in the original declaration order. */
++val EASING_PRESETS: Map<String, BezierPoints> = linkedMapOf(
++    "linear" to BezierPoints(0.0, 0.0, 1.0, 1.0),
++    "ease" to BezierPoints(0.25, 0.1, 0.25, 1.0),
++    "ease_in" to BezierPoints(0.42, 0.0, 1.0, 1.0),
++    "ease_out" to BezierPoints(0.0, 0.0, 0.58, 1.0),
++    "ease_in_out" to BezierPoints(0.42, 0.0, 0.58, 1.0),
++    "ease_in_quad" to BezierPoints(0.11, 0.0, 0.5, 0.0),
++    "ease_out_quad" to BezierPoints(0.5, 1.0, 0.89, 1.0),
++    "ease_in_cubic" to BezierPoints(0.32, 0.0, 0.67, 0.0),
++    "ease_out_cubic" to BezierPoints(0.33, 1.0, 0.68, 1.0),
++    "ease_in_out_cubic" to BezierPoints(0.65, 0.0, 0.35, 1.0),
++    "ease_in_quart" to BezierPoints(0.5, 0.0, 0.75, 0.0),
++    "ease_out_quart" to BezierPoints(0.25, 1.0, 0.5, 1.0),
++    "ease_out_back" to BezierPoints(0.34, 1.56, 0.64, 1.0),
++    "ease_in_back" to BezierPoints(0.36, 0.0, 0.66, -0.56),
++    "ease_in_out_back" to BezierPoints(0.68, -0.6, 0.32, 1.6),
++    "snap" to BezierPoints(0.85, 0.0, 0.15, 1.0),
++    "anticipate" to BezierPoints(0.5, -0.4, 0.5, 1.0),
++)
++
++/**
++ * Host easing string for a Keyflow preset, in the editor's existing
++ * `cubicBezier x1 y1 x2 y2` format (see model Easing.parse).  Throws for
++ * an unknown preset name, like the original applyEasing.
++ */
++fun keyflowEasingString(preset: String): String {
++    val p = EASING_PRESETS[preset]
++        ?: throw IllegalArgumentException(
++            "unknown easing preset '$preset' (have ${EASING_PRESETS.keys.sorted()})",
++        )
++    return "cubicBezier ${p.x1} ${p.y1} ${p.x2} ${p.y2}"
++}
++
++/** Sample a cubic-bezier easing (solve x(t)=u, return y(t)). */
++fun bezierEase(points: BezierPoints, uIn: Double): Double {
++    val (x1, y1, x2, y2) = points
++    val u = minOf(1.0, maxOf(0.0, uIn))
++    if (points == BezierPoints(0.0, 0.0, 1.0, 1.0)) return u
++    var lo = 0.0
++    var hi = 1.0
++    var t = u
++    for (i in 0 until 40) {
++        val mt = 1 - t
++        val x = 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t
++        if (abs(x - u) < 1e-7) break
++        if (x < u) lo = t else hi = t
++        val dx = 3 * mt * mt * x1 + 6 * mt * t * (x2 - x1) + 3 * t * t * (1 - x2)
++        t = if (dx > 1e-7) t - (x - u) / dx else (lo + hi) / 2
++        if (t < lo || t > hi) t = (lo + hi) / 2
++    }
++    val mt = 1 - t
++    return 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t
++}
++
++// ------------------------------------------------------------------- keys
++
++enum class TangentMode(val wire: String) {
++    HOLD("hold"),
++    LINEAR("linear"),
++    AUTO("auto"),
++    CONTINUOUS("continuous"),
++    BROKEN("broken"),
++    ;
++
++    companion object {
++        fun fromWire(wire: String): TangentMode =
++            entries.firstOrNull { it.wire == wire }
++                ?: throw IllegalArgumentException("unknown tangent mode '$wire'")
++    }
++}
++
++/**
++ * One key.  Mutable, like the Python dataclass; equality is by field
++ * values (dataclass semantics), which dragHandle's index lookup relies on.
++ */
++class Key(
++    var time: Double,
++    var value: Double,
++    var mode: TangentMode = TangentMode.AUTO,
++    /** Easing of the segment *leaving* this key. */
++    var easeOut: BezierPoints = EASING_PRESETS.getValue("ease_in_out"),
++    var influenceIn: Double = 0.33,
++    var influenceOut: Double = 0.33,
++    var selected: Boolean = false,
++) {
++    override fun equals(other: Any?): Boolean =
++        other is Key && time == other.time && value == other.value &&
++            mode == other.mode && easeOut == other.easeOut &&
++            influenceIn == other.influenceIn &&
++            influenceOut == other.influenceOut && selected == other.selected
++
++    override fun hashCode(): Int {
++        var h = time.hashCode()
++        h = 31 * h + value.hashCode()
++        h = 31 * h + mode.hashCode()
++        h = 31 * h + easeOut.hashCode()
++        h = 31 * h + influenceIn.hashCode()
++        h = 31 * h + influenceOut.hashCode()
++        h = 31 * h + selected.hashCode()
++        return h
++    }
++
++    override fun toString(): String =
++        "Key(time=$time, value=$value, mode=${mode.wire}, easeOut=$easeOut, " +
++            "influenceIn=$influenceIn, influenceOut=$influenceOut, selected=$selected)"
++}
++
++/** Python round(): banker's rounding (half to even), as a Double. */
++private fun pyRound(x: Double): Double = Math.rint(x)
++
++/** One property's keys plus the graph-editor operations on them. */
++class KeyTrack(keys: Iterable<Key> = emptyList()) {
++    val keys: MutableList<Key> = keys.sortedBy { it.time }.toMutableList()
++
++    val size: Int get() = keys.size
++
++    // -- basic editing ------------------------------------------------
++    fun add(time: Double, value: Double? = null, mode: TangentMode = TangentMode.AUTO): Key {
++        val v = value ?: if (keys.isNotEmpty()) valueAt(time) else 0.0
++        val existing = keyAt(time)
++        if (existing != null) {
++            existing.value = v
++            return existing
++        }
++        val key = Key(time, v, mode = mode)
++        keys.add(key)
++        keys.sortBy { it.time }
++        return key
++    }
++
++    fun keyAt(time: Double, eps: Double = 1e-9): Key? =
++        keys.firstOrNull { abs(it.time - time) <= eps }
++
++    fun deleteSelected(): Int {
++        val before = keys.size
++        keys.removeAll { it.selected }
++        return before - keys.size
++    }
++
++    fun select(times: Iterable<Double>? = null, additive: Boolean = false): List<Key> {
++        if (!additive) for (k in keys) k.selected = false
++        if (times == null) {
++            for (k in keys) k.selected = true
++        } else {
++            val wanted = times.toSet()
++            for (k in keys) {
++                if (wanted.any { abs(k.time - it) <= 1e-9 }) k.selected = true
++            }
++        }
++        return selected()
++    }
++
++    fun selected(): List<Key> = keys.filter { it.selected }
++
++    private fun targets(keysArg: List<Key>?): List<Key> {
++        if (keysArg != null) return keysArg
++        val sel = selected()
++        return if (sel.isNotEmpty()) sel else keys.toList()
++    }
++
++    // -- evaluation ---------------------------------------------------
++    fun valueAt(time: Double): Double {
++        if (keys.isEmpty()) return 0.0
++        if (time <= keys.first().time) return keys.first().value
++        if (time >= keys.last().time) return keys.last().value
++        for (i in 0 until keys.size - 1) {
++            val a = keys[i]
++            val b = keys[i + 1]
++            if (a.time <= time && time <= b.time) {
++                if (a.mode == TangentMode.HOLD) return a.value
++                val u = (time - a.time) / (b.time - a.time)
++                val e = if (a.mode == TangentMode.LINEAR) u else bezierEase(a.easeOut, u)
++                return a.value + (b.value - a.value) * e
++            }
++        }
++        return keys.last().value
++    }
++
++    fun sample(start: Double, end: Double, fps: Double): List<Pair<Double, Double>> {
++        val n = maxOf(1, pyRound((end - start) * fps).toInt())
++        return (0..n).map { i ->
++            val t = start + i / fps
++            t to valueAt(t)
++        }
++    }
++
++    // -- tangent / easing operations ----------------------------------
++    fun setTangentMode(mode: TangentMode, keysArg: List<Key>? = null) {
++        for (key in targets(keysArg)) {
++            key.mode = mode
++            if (mode == TangentMode.AUTO) {
++                key.easeOut = EASING_PRESETS.getValue("ease_in_out")
++                key.influenceIn = 0.33
++                key.influenceOut = 0.33
++            }
++        }
++    }
++
++    /** Apply an easing preset to segments leaving target keys. */
++    fun applyEasing(preset: String, keysArg: List<Key>? = null) {
++        val points = EASING_PRESETS[preset]
++            ?: throw IllegalArgumentException(
++                "unknown easing preset '$preset' (have ${EASING_PRESETS.keys.sorted()})",
++            )
++        for (key in targets(keysArg)) {
++            key.easeOut = points
++            if (key.mode == TangentMode.HOLD || key.mode == TangentMode.LINEAR) {
++                key.mode = TangentMode.AUTO
++            }
++        }
++    }
++
++    /**
++     * Drag a bezier handle: set influence + slope on one side.
++     *
++     * The slope is encoded into the segment's bezier y control point (y1
++     * for out, y2 for in) relative to the value delta, so sampling
++     * reflects the drag.  In continuous mode the opposite handle mirrors
++     * the slope; in broken mode it is untouched.
++     */
++    fun dragHandle(key: Key, side: String, influenceIn: Double, slope: Double) {
++        require(side == "in" || side == "out") { "side must be 'in' or 'out'" }
++        val influence = minOf(1.0, maxOf(0.01, influenceIn))
++        val idx = keys.indexOf(key)
++        val (x1, y1, x2, y2) = key.easeOut
++        if (side == "out") {
++            key.influenceOut = influence
++            val nxt = if (idx + 1 < keys.size) keys[idx + 1] else null
++            val dv = if (nxt != null) nxt.value - key.value else 1.0
++            val span = if (nxt != null) nxt.time - key.time else 1.0
++            val newY1 = if (dv != 0.0) (slope * span / dv) * influence else y1
++            key.easeOut = BezierPoints(influence, newY1, x2, y2)
++            if (key.mode == TangentMode.CONTINUOUS) key.influenceIn = influence
++        } else {
++            key.influenceIn = influence
++            val prev = if (idx > 0) keys[idx - 1] else null
++            if (prev != null) {
++                val dv = key.value - prev.value
++                val span = key.time - prev.time
++                val (px1, py1, px2, py2) = prev.easeOut
++                val newPy2 = if (dv != 0.0) 1.0 - (slope * span / dv) * influence else py2
++                prev.easeOut = BezierPoints(px1, py1, 1.0 - influence, newPy2)
++            }
++            if (key.mode == TangentMode.CONTINUOUS) {
++                key.influenceOut = influence
++                dragHandle(key, "out", influence, slope)
++            }
++        }
++        if (key.mode == TangentMode.AUTO) key.mode = TangentMode.BROKEN
++    }
++
++    /** AE F9: ease both sides of target keys (influence 33%). */
++    fun easyEase(keysArg: List<Key>? = null) {
++        for (key in targets(keysArg)) {
++            key.mode = TangentMode.AUTO
++            key.easeOut = EASING_PRESETS.getValue("ease_in_out")
++            key.influenceIn = 0.33
++            key.influenceOut = 0.33
++        }
++        // incoming segment of each target also eases out smoothly
++        val targetIds = java.util.Collections.newSetFromMap(
++            java.util.IdentityHashMap<Key, Boolean>(),
++        )
++        targetIds.addAll(targets(keysArg))
++        for (i in 0 until keys.size - 1) {
++            val prev = keys[i]
++            val key = keys[i + 1]
++            if (key in targetIds) {
++                val (x1, y1, _, _) = prev.easeOut
++                prev.easeOut = BezierPoints(x1, y1, 0.58, 1.0)
++            }
++        }
++    }
++
++    // -- time operations ----------------------------------------------
++    /**
++     * Shift target keys in time; ripple also shifts every key after the
++     * earliest target (timeline ripple edit).
++     */
++    fun offset(dt: Double, keysArg: List<Key>? = null, ripple: Boolean = false) {
++        var targets = targets(keysArg)
++        if (ripple && targets.isNotEmpty()) {
++            val start = targets.minOf { it.time }
++            targets = keys.filter { it.time >= start - 1e-9 }
++        }
++        for (key in targets) key.time += dt
++        keys.sortBy { it.time }
++        dedupe()
++    }
++
++    /** Offset each target key by index * step (cascade edit). */
++    fun stagger(step: Double, keysArg: List<Key>? = null, order: String = "time") {
++        val targets = targets(keysArg).toMutableList()
++        when (order) {
++            "time" -> targets.sortBy { it.time }
++            "value" -> targets.sortBy { it.value }
++            "reverse" -> targets.sortBy { -it.time }
++            else -> throw IllegalArgumentException("unknown stagger order '$order'")
++        }
++        for ((i, key) in targets.withIndex()) key.time += i * step
++        keys.sortBy { it.time }
++        dedupe()
++    }
++
++    /** Stretch/compress target keys about an anchor time. */
++    fun scaleTime(factor: Double, anchor: Double? = null, keysArg: List<Key>? = null) {
++        require(factor > 0) { "factor must be positive" }
++        val targets = targets(keysArg)
++        val a = anchor ?: (targets.minOfOrNull { it.time } ?: 0.0)
++        for (key in targets) key.time = a + (key.time - a) * factor
++        keys.sortBy { it.time }
++        dedupe()
++    }
++
++    /**
++     * Mirror target keys in time within their span (values and easings
++     * travel with their keys; segment easings swap sides approximately
++     * by reversing control points).
++     */
++    fun reverse(keysArg: List<Key>? = null) {
++        val targets = targets(keysArg).sortedBy { it.time }
++        if (targets.size < 2) return
++        val t0 = targets.first().time
++        val t1 = targets.last().time
++        for (key in targets) {
++            key.time = t0 + (t1 - key.time)
++            val (x1, y1, x2, y2) = key.easeOut
++            key.easeOut = BezierPoints(1 - x2, 1 - y2, 1 - x1, 1 - y1)
++            val tmp = key.influenceIn
++            key.influenceIn = key.influenceOut
++            key.influenceOut = tmp
++        }
++        keys.sortBy { it.time }
++    }
++
++    /** Snap target key times to frame boundaries. */
++    fun quantize(fps: Double, keysArg: List<Key>? = null) {
++        require(fps > 0) { "fps must be positive" }
++        for (key in targets(keysArg)) key.time = pyRound(key.time * fps) / fps
++        keys.sortBy { it.time }
++        dedupe()
++    }
++
++    /** Space target keys evenly between first and last. */
++    fun distribute(keysArg: List<Key>? = null) {
++        val targets = targets(keysArg).sortedBy { it.time }
++        if (targets.size < 3) return
++        val t0 = targets.first().time
++        val t1 = targets.last().time
++        for ((i, key) in targets.withIndex()) {
++            key.time = t0 + (t1 - t0) * i / (targets.size - 1)
++        }
++    }
++
++    // -- value operations ---------------------------------------------
++    fun offsetValues(dv: Double, keysArg: List<Key>? = null) {
++        for (key in targets(keysArg)) key.value += dv
++    }
++
++    fun scaleValues(factor: Double, centre: Double = 0.0, keysArg: List<Key>? = null) {
++        for (key in targets(keysArg)) key.value = centre + (key.value - centre) * factor
++    }
++
++    fun mirrorValues(centre: Double? = null, keysArg: List<Key>? = null) {
++        val targets = targets(keysArg)
++        val c = centre ?: run {
++            val values = targets.map { it.value }
++            if (values.isNotEmpty()) (values.min() + values.max()) / 2 else 0.0
++        }
++        for (key in targets) key.value = 2 * c - key.value
++    }
++
++    private fun dedupe() {
++        // After time transforms, colliding keys keep the later one.
++        val seen = LinkedHashMap<Double, Key>()
++        for (key in keys) {
++            // Python round(time, 9); +0.0 folds -0.0 onto 0.0 like a dict key.
++            seen[pyRound(key.time * 1e9) / 1e9 + 0.0] = key
++        }
++        val deduped = seen.values.sortedBy { it.time }
++        keys.clear()
++        keys.addAll(deduped)
++    }
++
++    fun toMap(): Map<String, Any?> = mapOf(
++        "keys" to keys.map { k ->
++            mapOf<String, Any?>(
++                "time" to k.time,
++                "value" to k.value,
++                "mode" to k.mode.wire,
++                "ease_out" to k.easeOut.toList(),
++                "influence_in" to k.influenceIn,
++                "influence_out" to k.influenceOut,
++            )
++        },
++    )
++
++    companion object {
++        fun fromMap(data: Map<String, Any?>): KeyTrack {
++            val rawKeys = data["keys"] as? List<*> ?: emptyList<Any?>()
++            return KeyTrack(rawKeys.map { raw ->
++                @Suppress("UNCHECKED_CAST")
++                val k = raw as Map<String, Any?>
++                Key(
++                    time = (k["time"] as Number).toDouble(),
++                    value = (k["value"] as Number).toDouble(),
++                    mode = TangentMode.fromWire((k["mode"] as? String) ?: "auto"),
++                    easeOut = (k["ease_out"] as? List<*>)?.let { pts ->
++                        BezierPoints.of(pts.map { (it as Number).toDouble() })
++                    } ?: EASING_PRESETS.getValue("ease_in_out"),
++                    influenceIn = (k["influence_in"] as? Number)?.toDouble() ?: 0.33,
++                    influenceOut = (k["influence_out"] as? Number)?.toDouble() ?: 0.33,
++                )
++            })
++        }
++    }
++}
++
++/** Cascade whole tracks (layer stagger): track i shifts by i*step. */
++fun staggerTracks(tracks: List<KeyTrack>, step: Double) {
++    for ((i, track) in tracks.withIndex()) {
++        if (i != 0) track.offset(i * step, keysArg = track.keys.toList())
++    }
++}
++
++// ------------------------------------------------------------- AE values
++
++/** AE property value: a scalar or a fixed-dimension vector. */
++sealed class AeValue {
++    class Scalar(val value: Double) : AeValue() {
++        override fun equals(other: Any?): Boolean =
++            other is Scalar && value == other.value
++
++        override fun hashCode(): Int = value.hashCode()
++        override fun toString(): String = value.toString()
++    }
++
++    class Vector(val components: DoubleArray) : AeValue() {
++        override fun equals(other: Any?): Boolean =
++            other is Vector && components.contentEquals(other.components)
++
++        override fun hashCode(): Int = components.contentHashCode()
++        override fun toString(): String = components.joinToString(", ", "[", "]")
++    }
++
++    companion object {
++        fun scalar(value: Double): AeValue = Scalar(value)
++        fun vector(vararg components: Double): AeValue = Vector(components)
++    }
++}
++
++private fun aeLerp(a: AeValue, b: AeValue, t: Double): AeValue =
++    if (a is AeValue.Vector && b is AeValue.Vector) {
++        // Python zip(): truncates to the shorter dimension.
++        AeValue.Vector(
++            DoubleArray(minOf(a.components.size, b.components.size)) { i ->
++                a.components[i] + (b.components[i] - a.components[i]) * t
++            },
++        )
++    } else if (a is AeValue.Scalar && b is AeValue.Scalar) {
++        AeValue.Scalar(a.value + (b.value - a.value) * t)
++    } else {
++        throw IllegalArgumentException("dimension mismatch in lerp")
++    }
++
++private fun aeBinop(a: AeValue, b: AeValue, fn: (Double, Double) -> Double): AeValue =
++    when {
++        a is AeValue.Vector && b is AeValue.Vector -> {
++            if (a.components.size != b.components.size) {
++                throw IllegalArgumentException(
++                    "dimension mismatch ${a.components.size} vs ${b.components.size}",
++                )
++            }
++            AeValue.Vector(DoubleArray(a.components.size) { i -> fn(a.components[i], b.components[i]) })
++        }
++        a is AeValue.Vector ->
++            AeValue.Vector(DoubleArray(a.components.size) { i -> fn(a.components[i], (b as AeValue.Scalar).value) })
++        b is AeValue.Vector ->
++            AeValue.Vector(DoubleArray(b.components.size) { i -> fn((a as AeValue.Scalar).value, b.components[i]) })
++        else -> AeValue.Scalar(fn((a as AeValue.Scalar).value, (b as AeValue.Scalar).value))
++    }
++
++// ----------------------------------------------------------- AE keyframes
++
++enum class AeInterp(val wire: String) {
++    LINEAR("linear"),
++    HOLD("hold"),
++    BEZIER("bezier"),
++    ;
++
++    companion object {
++        fun fromWire(wire: String): AeInterp =
++            entries.firstOrNull { it.wire == wire }
++                ?: throw IllegalArgumentException("unknown interpolation '$wire'")
++    }
++}
++
++/** Bezier handle in (dt, dv) space, relative to its keyframe. */
++data class AeHandle(val dt: Double, val dv: AeValue)
++
++class AeKeyframe(
++    val time: Double,
++    val value: AeValue,
++    val interp: AeInterp = AeInterp.LINEAR,
++    /** Applies to the segment leaving this key. */
++    val outHandle: AeHandle? = null,
++    /** dt <= 0; applies to the segment arriving at this key. */
++    val inHandle: AeHandle? = null,
++)
++
++private fun cubic(p0: Double, p1: Double, p2: Double, p3: Double, u: Double): Double {
++    val w = 1.0 - u
++    return w * w * w * p0 + 3 * w * w * u * p1 + 3 * w * u * u * p2 + u * u * u * p3
++}
++
++/**
++ * Invert the cubic bezier x(u) by Newton iteration with bisection
++ * fallback.  x(u) is monotonic for valid AE handles.
++ */
++private fun solveBezierU(x0: Double, x1: Double, x2: Double, x3: Double, x: Double): Double {
++    var lo = 0.0
++    var hi = 1.0
++    var u = 0.5
++    for (i in 0 until 64) {
++        val xu = cubic(x0, x1, x2, x3, u)
++        val err = xu - x
++        if (abs(err) < 1e-12) break
++        if (err > 0) hi = u else lo = u
++        val w = 1.0 - u
++        val dx = 3 * w * w * (x1 - x0) + 6 * w * u * (x2 - x1) + 3 * u * u * (x3 - x2)
++        val step = if (abs(dx) > 1e-12) u - err / dx else (lo + hi) / 2
++        u = if (lo < step && step < hi) step else (lo + hi) / 2
++    }
++    return u
++}
++
++/** One animatable AE property: static value and/or keyframes. */
++class PropertyTrack(
++    val static: AeValue = AeValue.Scalar(0.0),
++    keyframes: List<AeKeyframe> = emptyList(),
++) {
++    val keyframes: List<AeKeyframe> = keyframes.sortedBy { it.time }
++
++    init {
++        for (i in 0 until this.keyframes.size - 1) {
++            if (this.keyframes[i + 1].time <= this.keyframes[i].time) {
++                throw IllegalArgumentException("keyframe times must strictly increase")
++            }
++        }
++    }
++
++    fun valueAt(t: Double): AeValue {
++        val kfs = keyframes
++        if (kfs.isEmpty()) return static
++        if (t <= kfs.first().time) return kfs.first().value
++        if (t >= kfs.last().time) return kfs.last().value
++        // binary search for the segment [kfs[i], kfs[i+1])
++        var lo = 0
++        var hi = kfs.size - 1
++        while (hi - lo > 1) {
++            val mid = (lo + hi) / 2
++            if (kfs[mid].time <= t) lo = mid else hi = mid
++        }
++        val a = kfs[lo]
++        val b = kfs[lo + 1]
++        if (a.interp == AeInterp.HOLD) return a.value
++        val span = b.time - a.time
++        if (a.interp == AeInterp.LINEAR) {
++            return aeLerp(a.value, b.value, (t - a.time) / span)
++        }
++        // Bezier.  Default handles = AE "easy ease"-ish thirds if unspecified.
++        val out = a.outHandle ?: AeHandle(
++            span / 3.0,
++            aeBinop(b.value, a.value) { y, x -> (y - x) / 3.0 },
++        )
++        val inn = b.inHandle ?: AeHandle(
++            -span / 3.0,
++            aeBinop(a.value, b.value) { x, y -> (x - y) / 3.0 },
++        )
++        val x1 = a.time + out.dt
++        val x2 = b.time + inn.dt
++        val u = solveBezierU(a.time, x1, x2, b.time, t)
++        val v1 = aeBinop(a.value, out.dv) { x, d -> x + d }
++        val v2 = aeBinop(b.value, inn.dv) { x, d -> x + d }
++        val aValue = a.value
++        return if (aValue is AeValue.Vector) {
++            val av = aValue.components
++            val v1v = (v1 as AeValue.Vector).components
++            val v2v = (v2 as AeValue.Vector).components
++            val bv = (b.value as AeValue.Vector).components
++            AeValue.Vector(DoubleArray(av.size) { i -> cubic(av[i], v1v[i], v2v[i], bv[i], u) })
++        } else {
++            AeValue.Scalar(
++                cubic(
++                    (aValue as AeValue.Scalar).value,
++                    (v1 as AeValue.Scalar).value,
++                    (v2 as AeValue.Scalar).value,
++                    (b.value as AeValue.Scalar).value,
++                    u,
++                ),
++            )
++        }
++    }
++
++    /** Numeric derivative (units/second), scalar or vector. */
++    fun velocityAt(t: Double, eps: Double = 1e-4): AeValue =
++        aeBinop(valueAt(t + eps), valueAt(t - eps)) { x, y -> (x - y) / (2 * eps) }
++}
++
++/**
++ * Convert every keyframe of a track to bezier with zero end slopes (AE
++ * F9 easy ease): handles horizontal in value, `influence` of the segment
++ * in time.  Returns a new track.
++ */
++fun easyEase(track: PropertyTrack, influence: Double = 0.3333): PropertyTrack {
++    val src = track.keyframes
++    val kfs = src.mapIndexed { i, k ->
++        var out: AeHandle? = null
++        var inn: AeHandle? = null
++        if (i + 1 < src.size) {
++            val span = src[i + 1].time - k.time
++            val kv = k.value
++            val zero: AeValue = if (kv is AeValue.Vector) {
++                AeValue.Vector(DoubleArray(kv.components.size))
++            } else {
++                AeValue.Scalar(0.0)
++            }
++            out = AeHandle(span * influence, zero)
++        }
++        if (i > 0) {
++            val span = k.time - src[i - 1].time
++            val kv = k.value
++            val zero: AeValue = if (kv is AeValue.Vector) {
++                AeValue.Vector(DoubleArray(kv.components.size))
++            } else {
++                AeValue.Scalar(0.0)
++            }
++            inn = AeHandle(-span * influence, zero)
++        }
++        AeKeyframe(k.time, k.value, AeInterp.BEZIER, out, inn)
++    }
++    return PropertyTrack(track.static, kfs)
++}
++
++// ------------------------------------------------------ AE expressions
++
++/** The subset of comp fields expressions can read via `thisComp`. */
++data class CompInfo(
++    val name: String,
++    val width: Double,
++    val height: Double,
++    val duration: Double,
++    val fps: Double,
++) {
++    val frameDuration: Double get() = 1.0 / fps
++}
++
++/** Expression value union (the Python original's float/tuple/str/bool). */
++sealed class ExpressionValue {
++    class Num(val value: Double) : ExpressionValue() {
++        override fun toString(): String = value.toString()
++    }
++
++    class Vec(val components: DoubleArray) : ExpressionValue() {
++        override fun toString(): String = components.joinToString(", ", "[", "]")
++    }
++
++    class Str(val value: String) : ExpressionValue() {
++        override fun toString(): String = value
++    }
++
++    class Bool(val value: Boolean) : ExpressionValue() {
++        override fun toString(): String = value.toString()
++    }
++
++    class Comp(val comp: CompInfo) : ExpressionValue() {
++        override fun toString(): String = "thisComp(${comp.name})"
++    }
++
++    companion object {
++        fun num(value: Double): ExpressionValue = Num(value)
++        fun vec(vararg components: Double): ExpressionValue = Vec(components)
++        fun str(value: String): ExpressionValue = Str(value)
++        fun bool(value: Boolean): ExpressionValue = Bool(value)
++    }
++}
++
++/** Values an expression can read.  `track`/`time` enable loopOut etc. */
++class ExpressionContext(
++    val time: Double = 0.0,
++    val value: AeValue = AeValue.Scalar(0.0),
++    val index: Int = 1,
++    val track: PropertyTrack? = null,
++    val comp: CompInfo? = null,
++    seed: Int = 0,
++    val variables: Map<String, ExpressionValue> = emptyMap(),
++) {
++    /** Mutable: seedRandom() writes it, like the original. */
++    var seed: Int = seed
++}
++
++private fun AeValue.toExpression(): ExpressionValue = when (this) {
++    is AeValue.Scalar -> ExpressionValue.Num(value)
++    is AeValue.Vector -> ExpressionValue.Vec(components.copyOf())
++}
++
++/** Python truthiness: False, 0, "", and the empty tuple are falsy. */
++private fun truthy(v: ExpressionValue): Boolean = when (v) {
++    is ExpressionValue.Bool -> v.value
++    is ExpressionValue.Num -> v.value != 0.0
++    is ExpressionValue.Str -> v.value.isNotEmpty()
++    is ExpressionValue.Vec -> v.components.isNotEmpty()
++    is ExpressionValue.Comp -> true
++}
++
++/** Python bool is an int subtype: True == 1 in arithmetic. */
++private fun asNumber(v: ExpressionValue): Double = when (v) {
++    is ExpressionValue.Num -> v.value
++    is ExpressionValue.Bool -> if (v.value) 1.0 else 0.0
++    else -> throw IllegalArgumentException("expression: not a number: $v")
++}
++
++private fun exprBinop(
++    a: ExpressionValue,
++    b: ExpressionValue,
++    fn: (Double, Double) -> Double,
++): ExpressionValue = when {
++    a is ExpressionValue.Vec && b is ExpressionValue.Vec -> {
++        if (a.components.size != b.components.size) {
++            throw IllegalArgumentException(
++                "dimension mismatch ${a.components.size} vs ${b.components.size}",
++            )
++        }
++        ExpressionValue.Vec(
++            DoubleArray(a.components.size) { i -> fn(a.components[i], b.components[i]) },
++        )
++    }
++    a is ExpressionValue.Vec ->
++        ExpressionValue.Vec(DoubleArray(a.components.size) { i -> fn(a.components[i], asNumber(b)) })
++    b is ExpressionValue.Vec ->
++        ExpressionValue.Vec(DoubleArray(b.components.size) { i -> fn(asNumber(a), b.components[i]) })
++    else -> ExpressionValue.Num(fn(asNumber(a), asNumber(b)))
++}
++
++private fun exprLerp(a: ExpressionValue, b: ExpressionValue, t: Double): ExpressionValue =
++    if (a is ExpressionValue.Vec && b is ExpressionValue.Vec) {
++        // Python zip(): truncates to the shorter dimension.
++        ExpressionValue.Vec(
++            DoubleArray(minOf(a.components.size, b.components.size)) { i ->
++                a.components[i] + (b.components[i] - a.components[i]) * t
++            },
++        )
++    } else {
++        ExpressionValue.Num(asNumber(a) + (asNumber(b) - asNumber(a)) * t)
++    }
++
++/** Python float division: division by zero raises instead of Infinity. */
++private fun pyDiv(a: Double, b: Double): Double {
++    if (b == 0.0) throw ArithmeticException("float division by zero")
++    return a / b
++}
++
++/** Python float %: result takes the divisor's sign (floorMod semantics). */
++private fun pyMod(a: Double, b: Double): Double {
++    if (b == 0.0) throw ArithmeticException("float modulo")
++    val r = a % b
++    return if (r != 0.0 && (r < 0) != (b < 0)) r + b else r
++}
++
++/** Python ** on floats: 0**negative raises; negative**fraction is complex. */
++private fun pyPow(a: Double, b: Double): Double {
++    if (a == 0.0 && b < 0) throw ArithmeticException("0.0 cannot be raised to a negative power")
++    if (a < 0 && b != floor(b)) {
++        throw IllegalArgumentException("negative base with fractional exponent")
++    }
++    return a.pow(b)
++}
++
++private fun pyDomain(name: String, x: Double, ok: Boolean): Double {
++    if (!ok) throw IllegalArgumentException("math domain error in $name($x)")
++    return x
++}
++
++// Tokenizer mirroring the original regex, in the same alternation order:
++// number, string, name, operator.
++private class Token(val kind: String, val text: String)
++
++private fun tokenize(src: String): List<Token> {
++    val toks = mutableListOf<Token>()
++    var pos = 0
++    fun isDigit(c: Char) = c in '0'..'9'
++    while (pos < src.length) {
++        if (src.substring(pos).isBlank()) break
++        while (pos < src.length && src[pos].isWhitespace()) pos++
++        if (pos >= src.length) break
++        val start = pos
++        val c = src[pos]
++        when {
++            isDigit(c) || (c == '.' && pos + 1 < src.length && isDigit(src[pos + 1])) -> {
++                while (pos < src.length && isDigit(src[pos])) pos++
++                if (pos < src.length && src[pos] == '.') {
++                    pos++
++                    while (pos < src.length && isDigit(src[pos])) pos++
++                }
++                if (pos < src.length && (src[pos] == 'e' || src[pos] == 'E')) {
++                    var q = pos + 1
++                    if (q < src.length && (src[q] == '+' || src[q] == '-')) q++
++                    if (q < src.length && isDigit(src[q])) {
++                        pos = q
++                        while (pos < src.length && isDigit(src[pos])) pos++
++                    }
++                }
++                toks.add(Token("num", src.substring(start, pos)))
++            }
++            c == '"' || c == '\'' -> {
++                val close = src.indexOf(c, pos + 1)
++                if (close < 0) {
++                    throw IllegalArgumentException(
++                        "expression: bad character at $pos: '${src[pos]}'",
++                    )
++                }
++                pos = close + 1
++                toks.add(Token("str", src.substring(start, pos)))
++            }
++            c in 'A'..'Z' || c in 'a'..'z' || c == '_' || c == '$' -> {
++                while (pos < src.length &&
++                    (src[pos] in 'A'..'Z' || src[pos] in 'a'..'z' ||
++                        src[pos] in '0'..'9' || src[pos] == '_' || src[pos] == '$')
++                ) pos++
++                toks.add(Token("name", src.substring(start, pos)))
++            }
++            else -> {
++                val two = if (pos + 1 < src.length) src.substring(pos, pos + 2) else ""
++                if (two in setOf("==", "!=", "<=", ">=", "&&", "||", "**")) {
++                    pos += 2
++                    toks.add(Token("op", two))
++                } else if (c in "-+*/%<>()[],.?:!") {
++                    pos++
++                    toks.add(Token("op", c.toString()))
++                } else {
++                    throw IllegalArgumentException(
++                        "expression: bad character at $pos: '${src[pos]}'",
++                    )
++                }
++            }
++        }
++    }
++    toks.add(Token("end", ""))
++    return toks
++}
++
++/** Deterministic lattice value in [-1, 1]. */
++private fun hashNoise(seed: Double, i: Double): Double {
++    val x = sin(seed * 127.1 + i * 311.7) * 43758.5453
++    return (x - floor(x)) * 2.0 - 1.0
++}
++
++private fun valueNoise(seed: Double, x: Double): Double {
++    val i = floor(x)
++    val f = x - i
++    val s = f * f * (3 - 2 * f)
++    return hashNoise(seed, i) * (1 - s) + hashNoise(seed, i + 1) * s
++}
++
++private class ExpressionParser(src: String, private val ctx: ExpressionContext) {
++    private val toks = tokenize(src)
++    private var i = 0
++
++    private fun peek(): Token = toks[i]
++
++    private fun next(): Token = toks[i++]
++
++    private fun expect(text: String) {
++        val tok = next()
++        if (tok.text != text) {
++            throw IllegalArgumentException("expression: expected '$text', got '${tok.text}'")
++        }
++    }
++
++    fun parse(): ExpressionValue {
++        val v = ternary()
++        if (peek().kind != "end") {
++            throw IllegalArgumentException("expression: trailing '${peek().text}'")
++        }
++        return v
++    }
++
++    private fun ternary(): ExpressionValue {
++        val cond = logicOr()
++        if (peek().text == "?") {
++            next()
++            // Original quirk: both branches are evaluated, then chosen.
++            val yes = ternary()
++            expect(":")
++            val no = ternary()
++            return if (truthy(cond)) yes else no
++        }
++        return cond
++    }
++
++    private fun logicOr(): ExpressionValue {
++        var v = logicAnd()
++        while (peek().text == "||") {
++            next()
++            // Original quirk: Python `or` short-circuits the *parse* of the
++            // right side too, so a truthy left side leaves trailing tokens.
++            v = ExpressionValue.Bool(truthy(v) || truthy(logicAnd()))
++        }
++        return v
++    }
++
++    private fun logicAnd(): ExpressionValue {
++        var v = comparison()
++        while (peek().text == "&&") {
++            next()
++            v = ExpressionValue.Bool(truthy(v) && truthy(comparison()))
++        }
++        return v
++    }
++
++    private fun comparison(): ExpressionValue {
++        var v = additive()
++        while (peek().text in setOf("==", "!=", "<", ">", "<=", ">=")) {
++            val op = next().text
++            val rhs = additive()
++            v = ExpressionValue.Bool(compare(op, v, rhs))
++        }
++        return v
++    }
++
++    private fun compare(op: String, a: ExpressionValue, b: ExpressionValue): Boolean {
++        if (op == "==" || op == "!=") {
++            val eq = when {
++                a is ExpressionValue.Vec && b is ExpressionValue.Vec ->
++                    a.components.contentEquals(b.components)
++                a is ExpressionValue.Str && b is ExpressionValue.Str -> a.value == b.value
++                (a is ExpressionValue.Num || a is ExpressionValue.Bool) &&
++                    (b is ExpressionValue.Num || b is ExpressionValue.Bool) ->
++                    asNumber(a) == asNumber(b)
++                else -> false
++            }
++            return if (op == "==") eq else !eq
++        }
++        val c = when {
++            a is ExpressionValue.Vec && b is ExpressionValue.Vec -> {
++                var r = 0
++                val n = minOf(a.components.size, b.components.size)
++                for (j in 0 until n) {
++                    if (a.components[j] != b.components[j]) {
++                        r = if (a.components[j] < b.components[j]) -1 else 1
++                        break
++                    }
++                }
++                if (r != 0) r else a.components.size.compareTo(b.components.size)
++            }
++            a is ExpressionValue.Str && b is ExpressionValue.Str -> a.value.compareTo(b.value)
++            else -> asNumber(a).compareTo(asNumber(b))
++        }
++        return when (op) {
++            "<" -> c < 0
++            ">" -> c > 0
++            "<=" -> c <= 0
++            else -> c >= 0
++        }
++    }
++
++    private fun additive(): ExpressionValue {
++        var v = multiplicative()
++        while (peek().text == "+" || peek().text == "-") {
++            val op = next().text
++            val rhs = multiplicative()
++            v = if (op == "+") exprBinop(v, rhs) { a, b -> a + b }
++            else exprBinop(v, rhs) { a, b -> a - b }
++        }
++        return v
++    }
++
++    private fun multiplicative(): ExpressionValue {
++        var v = power()
++        while (peek().text in setOf("*", "/", "%")) {
++            val op = next().text
++            val rhs = power()
++            v = when (op) {
++                "*" -> exprBinop(v, rhs) { a, b -> a * b }
++                "/" -> exprBinop(v, rhs) { a, b -> pyDiv(a, b) }
++                else -> exprBinop(v, rhs) { a, b -> pyMod(a, b) }
++            }
++        }
++        return v
++    }
++
++    private fun power(): ExpressionValue {
++        val v = unary()
++        if (peek().text == "**") {
++            next()
++            return exprBinop(v, power()) { a, b -> pyPow(a, b) }
++        }
++        return v
++    }
++
++    private fun unary(): ExpressionValue {
++        return when (peek().text) {
++            "-" -> {
++                next()
++                exprBinop(unary(), ExpressionValue.Num(-1.0)) { a, b -> a * b }
++            }
++            "!" -> {
++                next()
++                ExpressionValue.Bool(!truthy(unary()))
++            }
++            "+" -> {
++                next()
++                unary()
++            }
++            else -> postfix()
++        }
++    }
++
++    private fun postfix(): ExpressionValue {
++        var v = primary()
++        while (true) {
++            when (peek().text) {
++                "." -> {
++                    next()
++                    val tok = next()
++                    if (tok.kind != "name" || tok.text.startsWith("_")) {
++                        throw IllegalArgumentException("expression: bad member access")
++                    }
++                    v = member(v, tok.text)
++                }
++                "[" -> {
++                    next()
++                    val idx = ternary()
++                    expect("]")
++                    v = index(v, idx)
++                }
++                else -> return v
++            }
++        }
++    }
++
++    private fun member(v: ExpressionValue, name: String): ExpressionValue = when {
++        v is ExpressionValue.Comp -> when (name) {
++            "width" -> ExpressionValue.Num(v.comp.width)
++            "height" -> ExpressionValue.Num(v.comp.height)
++            "duration" -> ExpressionValue.Num(v.comp.duration)
++            "frameDuration" -> ExpressionValue.Num(v.comp.frameDuration)
++            "name" -> ExpressionValue.Str(v.comp.name)
++            else -> throw IllegalArgumentException("expression: no member '$name'")
++        }
++        name == "length" && v is ExpressionValue.Vec ->
++            ExpressionValue.Num(v.components.size.toDouble())
++        else -> throw IllegalArgumentException("expression: no member '$name'")
++    }
++
++    private fun index(v: ExpressionValue, idx: ExpressionValue): ExpressionValue {
++        // Python int() truncates toward zero; negative indices wrap.
++        val raw = asNumber(idx).toInt()
++        return when (v) {
++            is ExpressionValue.Vec -> {
++                val j = if (raw < 0) raw + v.components.size else raw
++                if (j !in v.components.indices) {
++                    throw IndexOutOfBoundsException("list index out of range")
++                }
++                ExpressionValue.Num(v.components[j])
++            }
++            is ExpressionValue.Str -> {
++                val j = if (raw < 0) raw + v.value.length else raw
++                if (j !in v.value.indices) {
++                    throw IndexOutOfBoundsException("string index out of range")
++                }
++                ExpressionValue.Str(v.value[j].toString())
++            }
++            else -> throw IllegalArgumentException("expression: not indexable: $v")
++        }
++    }
++
++    private fun primary(): ExpressionValue {
++        val tok = next()
++        return when {
++            tok.kind == "num" -> ExpressionValue.Num(tok.text.toDouble())
++            tok.kind == "str" -> ExpressionValue.Str(tok.text.substring(1, tok.text.length - 1))
++            tok.text == "(" -> {
++                val v = ternary()
++                expect(")")
++                v
++            }
++            tok.text == "[" -> {
++                val items = mutableListOf<ExpressionValue>()
++                if (peek().text != "]") {
++                    items.add(ternary())
++                    while (peek().text == ",") {
++                        next()
++                        items.add(ternary())
++                    }
++                }
++                expect("]")
++                // Original builds a tuple of the raw items; numeric vectors
++                // are the usable form, so non-numeric items are rejected.
++                ExpressionValue.Vec(DoubleArray(items.size) { j -> asNumber(items[j]) })
++            }
++            tok.kind == "name" -> {
++                if (tok.text.startsWith("__")) {
++                    throw IllegalArgumentException("expression: forbidden name '${tok.text}'")
++                }
++                if (peek().text == "(") {
++                    next()
++                    val args = mutableListOf<ExpressionValue>()
++                    if (peek().text != ")") {
++                        args.add(ternary())
++                        while (peek().text == ",") {
++                            next()
++                            args.add(ternary())
++                        }
++                    }
++                    expect(")")
++                    call(tok.text, args)
++                } else {
++                    lookup(tok.text)
++                }
++            }
++            else -> throw IllegalArgumentException("expression: unexpected '${tok.text}'")
++        }
++    }
++
++    private fun lookup(name: String): ExpressionValue = when (name) {
++        "time" -> ExpressionValue.Num(ctx.time)
++        "value" -> ctx.value.toExpression()
++        "index" -> ExpressionValue.Num(ctx.index.toDouble())
++        "pi" -> ExpressionValue.Num(PI)
++        "true" -> ExpressionValue.Bool(true)
++        "false" -> ExpressionValue.Bool(false)
++        "thisComp" -> ctx.comp?.let { ExpressionValue.Comp(it) }
++            ?: ctx.variables[name]
++            ?: throw IllegalArgumentException("expression: unknown name '$name'")
++        else -> ctx.variables[name]
++            ?: throw IllegalArgumentException("expression: unknown name '$name'")
++    }
++
++    private fun call(name: String, args: List<ExpressionValue>): ExpressionValue {
++        val scalar1: Map<String, (Double) -> Double> = mapOf(
++            "sin" to { x: Double -> sin(x) },
++            "cos" to { x: Double -> cos(x) },
++            "tan" to { x: Double -> kotlin.math.tan(x) },
++            "asin" to { x: Double -> asin(pyDomain("asin", x, x in -1.0..1.0)) },
++            "acos" to { x: Double -> acos(pyDomain("acos", x, x in -1.0..1.0)) },
++            "atan" to { x: Double -> atan(x) },
++            "abs" to { x: Double -> abs(x) },
++            "sqrt" to { x: Double -> sqrt(pyDomain("sqrt", x, x >= 0)) },
++            "floor" to { x: Double -> floor(x) },
++            "ceil" to { x: Double -> ceil(x) },
++            "round" to { x: Double -> pyRound(x) },
++            "exp" to { x: Double -> exp(x) },
++            "log" to { x: Double -> ln(pyDomain("log", x, x > 0)) },
++        )
++        scalar1[name]?.let { fn ->
++            return exprBinop(args[0], ExpressionValue.Num(0.0)) { a, _ -> fn(a) }
++        }
++        return when (name) {
++            "min" -> exprBinop(args[0], args[1]) { a, b -> minOf(a, b) }
++            "max" -> exprBinop(args[0], args[1]) { a, b -> maxOf(a, b) }
++            "pow" -> exprBinop(args[0], args[1]) { a, b -> pyPow(a, b) }
++            "clamp" -> exprBinop(
++                exprBinop(args[0], args[1]) { a, b -> maxOf(a, b) },
++                args[2],
++            ) { a, b -> minOf(a, b) }
++            "degreesToRadians" ->
++                exprBinop(args[0], ExpressionValue.Num(PI / 180.0)) { a, b -> a * b }
++            "radiansToDegrees" ->
++                exprBinop(args[0], ExpressionValue.Num(180.0 / PI)) { a, b -> a * b }
++            "length" -> {
++                val d = if (args.size == 2) {
++                    exprBinop(args[0], args[1]) { a, b -> a - b }
++                } else {
++                    args[0]
++                }
++                if (d is ExpressionValue.Vec) {
++                    ExpressionValue.Num(sqrt(d.components.sumOf { it * it }))
++                } else {
++                    ExpressionValue.Num(abs(asNumber(d)))
++                }
++            }
++            "normalize" -> {
++                val v = args[0]
++                val n = if (v is ExpressionValue.Vec) {
++                    sqrt(v.components.sumOf { it * it })
++                } else {
++                    abs(asNumber(v))
++                }
++                if (n == 0.0) throw IllegalArgumentException("normalize(0)")
++                exprBinop(v, ExpressionValue.Num(n)) { a, b -> a / b }
++            }
++            "dot" -> {
++                val a = (args[0] as ExpressionValue.Vec).components
++                val b = (args[1] as ExpressionValue.Vec).components
++                // Python zip(): truncates to the shorter dimension.
++                var total = 0.0
++                for (j in 0 until minOf(a.size, b.size)) total += a[j] * b[j]
++                ExpressionValue.Num(total)
++            }
++            "linear", "ease", "easeIn", "easeOut" -> {
++                val t = asNumber(args[0])
++                val t0 = asNumber(args[1])
++                val t1 = asNumber(args[2])
++                var u = if (t1 != t0) {
++                    maxOf(0.0, minOf(1.0, (t - t0) / (t1 - t0)))
++                } else {
++                    1.0
++                }
++                u = when (name) {
++                    "ease" -> u * u * (3 - 2 * u)
++                    "easeIn" -> u * u
++                    "easeOut" -> 1 - (1 - u) * (1 - u)
++                    else -> u
++                }
++                exprLerp(args[3], args[4], u)
++            }
++            "wiggle" -> wiggle(args)
++            "seedRandom" -> {
++                ctx.seed = asNumber(args[0]).toInt()
++                ExpressionValue.Num(0.0)
++            }
++            "random" -> {
++                val (lo, hi) = when {
++                    args.isEmpty() -> 0.0 to 1.0
++                    args.size == 1 -> 0.0 to asNumber(args[0])
++                    else -> asNumber(args[0]) to asNumber(args[1])
++                }
++                val u = hashNoise(
++                    (ctx.seed + ctx.index * 7919).toDouble(),
++                    (ctx.time * 1000).toInt().toDouble(),
++                ) * 0.5 + 0.5
++                ExpressionValue.Num(lo + (hi - lo) * u)
++            }
++            "loopOut", "loopIn" -> loop(name, args)
++            "valueAtTime" -> {
++                val track = ctx.track
++                    ?: throw IllegalArgumentException("valueAtTime needs a track in context")
++                track.valueAt(asNumber(args[0])).toExpression()
++            }
++            else -> throw IllegalArgumentException("expression: unknown function '$name'")
++        }
++    }
++
++    private fun wiggle(args: List<ExpressionValue>): ExpressionValue {
++        val freq = asNumber(args[0])
++        val amp = args[1]
++        val octaves = if (args.size > 2) asNumber(args[2]).toInt() else 1
++        val ampMult = if (args.size > 3) asNumber(args[3]) else 0.5
++        val t = if (args.size > 4) asNumber(args[4]) else ctx.time
++        val base = ctx.value
++
++        fun noise(dim: Int): Double {
++            var total = 0.0
++            var a = 1.0
++            var f = freq
++            var norm = 0.0
++            for (o in 0 until maxOf(1, octaves)) {
++                total += a * valueNoise((ctx.seed * 131 + dim * 17 + o * 101).toDouble(), t * f)
++                norm += a
++                a *= ampMult
++                f *= 2.0
++            }
++            return if (norm != 0.0) total / norm else 0.0
++        }
++
++        return if (base is AeValue.Vector) {
++            ExpressionValue.Vec(
++                DoubleArray(base.components.size) { d ->
++                    val ampD = if (amp is ExpressionValue.Vec) {
++                        amp.components[d]
++                    } else {
++                        asNumber(amp)
++                    }
++                    base.components[d] + noise(d) * ampD
++                },
++            )
++        } else {
++            ExpressionValue.Num(
++                (base as AeValue.Scalar).value + noise(0) * asNumber(amp),
++            )
++        }
++    }
++
++    private fun loop(name: String, args: List<ExpressionValue>): ExpressionValue {
++        val track = ctx.track
++        if (track == null || track.keyframes.size < 2) return ctx.value.toExpression()
++        val mode = if (args.isNotEmpty()) (args[0] as ExpressionValue.Str).value else "cycle"
++        val kfs = track.keyframes
++        val t0 = kfs.first().time
++        val t1 = kfs.last().time
++        val span = t1 - t0
++        val t = ctx.time
++        if (name == "loopOut") {
++            if (t <= t1) return track.valueAt(t).toExpression()
++            val cycles = (t - t1) / span
++            val phase = pyMod(t - t0, span)
++            return when (mode) {
++                "cycle" -> track.valueAt(t0 + phase).toExpression()
++                "pingpong" -> {
++                    val n = floor((t - t0) / span).toLong()
++                    val local = if (n % 2L == 0L) phase else span - phase
++                    track.valueAt(t0 + local).toExpression()
++                }
++                "offset" -> {
++                    val delta = aeBinop(kfs.last().value, kfs.first().value) { a, b -> a - b }
++                    val base = track.valueAt(t0 + phase)
++                    aeBinop(
++                        base,
++                        aeBinop(delta, AeValue.Scalar(floor(cycles) + 1)) { a, b -> a * b },
++                    ) { a, b -> a + b }.toExpression()
++                }
++                "continue" -> {
++                    val vel = track.velocityAt(t1 - 1e-3)
++                    aeBinop(
++                        kfs.last().value,
++                        aeBinop(vel, AeValue.Scalar(t - t1)) { a, b -> a * b },
++                    ) { a, b -> a + b }.toExpression()
++                }
++                else -> throw IllegalArgumentException("unknown loop mode '$mode'")
++            }
++        }
++        // loopIn, mirror of loopOut before the first key.  Original quirk:
++        // any non-pingpong mode behaves as cycle here (no error).
++        if (t >= t0) return track.valueAt(t).toExpression()
++        val phase = pyMod(t - t0, span)
++        if (mode == "pingpong") {
++            val n = floor((t - t0) / span).toLong()
++            val local = if (n % 2L == 0L) phase else span - phase
++            return track.valueAt(t0 + local).toExpression()
++        }
++        return track.valueAt(t0 + phase).toExpression()
++    }
++}
++
++/**
++ * Evaluate an AE-style expression.  Safe: hand-written recursive descent,
++ * whitelisted names/functions only, no eval, no attribute access except
++ * `thisComp` fields and vector `length`.
++ */
++fun evaluateExpression(src: String, ctx: ExpressionContext): ExpressionValue {
++    if (src.length > 10000) {
++        throw IllegalArgumentException("expression must be a string <= 10000 chars")
++    }
++    return ExpressionParser(src, ctx).parse()
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/MotionTrack.kt b/shared/kotlin/app/absentmotion/editor/MotionTrack.kt
+index ae17498..ee92c0f 100644
+--- a/shared/kotlin/app/absentmotion/editor/MotionTrack.kt
++++ b/shared/kotlin/app/absentmotion/editor/MotionTrack.kt
+@@ -322,6 +322,15 @@ class TrackMode(layerId: Long) : DrawingMode(layerId, created = false) {
+     var message by mutableStateOf("")
+     var live by mutableStateOf<List<Pt>?>(null)
+     var lostFrame by mutableStateOf<Int?>(null)
++
++    // Patch 0017 wiring: the method panel (ui/editor/TrackPanel.kt)
++    // reads [trackData] and toggles against the basic panel via
++    // [advancedPanel]; runTracking fills both from the analysed steps
++    // so the result survives as data, not only as baked keyframes.
++    var trackData by mutableStateOf<TrackData?>(null)
++    var advancedPanel by mutableStateOf(false)
++    internal var trackMethod: TrackMethod = TrackMethod.Point
++    internal var trackSteps: List<TrackStep> = emptyList()
+     internal var job: Job? = null
+     internal val motion = HashMap<Int, Sim>()
+     internal var apply: TrackApply? = null
+diff --git a/shared/kotlin/app/absentmotion/editor/PointActions.kt b/shared/kotlin/app/absentmotion/editor/PointActions.kt
+index 58572f8..61aa058 100644
+--- a/shared/kotlin/app/absentmotion/editor/PointActions.kt
++++ b/shared/kotlin/app/absentmotion/editor/PointActions.kt
+@@ -16,6 +16,10 @@ import app.absentmotion.model.withPointCurveToggled
+ import app.absentmotion.model.withPointInserted
+ import app.absentmotion.model.withPointMoved
+ import app.absentmotion.model.withPointRemoved
++import app.absentmotion.features.reversedContour
++import app.absentmotion.features.simplified
++import app.absentmotion.features.withNodeCorner
++import app.absentmotion.features.withNodeSmooth
+ 
+ fun EditorState.pointContours(mode: PointMode): List<Contour> =
+     (scene.layerAt(mode.layerId, sampleMs, drawn = true)?.contours ?: emptyList()).withEmptyTail(mode.contour)
+@@ -167,3 +171,77 @@ fun EditorState.gotoContour(mode: PointMode, step: Int) {
+     val c = list[next]
+     if (c.knots.isEmpty()) { mode.point = -1; mode.handle = Handle.Add } else { mode.point = 0; mode.handle = Handle.Main }
+ }
++
++// ---------------------------------------------------------------------
++// Patch 0017: GroupB vector operations (features/GroupB.kt) wired to
++// the point editor. GroupB already operates on the host Contour/Knot
++// types, so no conversion layer is needed. Corner/smooth go through
++// change() (current shape key, like toggleCurve); simplify/reverse
++// change knot count/order, so they go through reshape() (every shape
++// key, like deletePoint/toggleClosed) to keep key interpolation
++// index-aligned. All of them land in EditorState.edit{}, i.e. undo.
++// ---------------------------------------------------------------------
++
++/** Indices [simplified] dropped from [original]. GroupB.simplified
++ *  only filters knots out, so its result is a subsequence of the
++ *  original; greedy matching recovers which indices went, letting
++ *  reshape() drop the same indices from every shape key instead of
++ *  simplifying each key independently into mismatched counts. */
++internal fun removedKnotIndices(original: Contour, simplified: Contour): Set<Int> {
++    val removed = HashSet<Int>()
++    var kept = 0
++    for (i in original.knots.indices) {
++        if (kept < simplified.knots.size && original.knots[i] == simplified.knots[kept]) {
++            kept++
++        } else {
++            removed += i
++        }
++    }
++    return if (kept == simplified.knots.size) removed else emptySet()
++}
++
++fun EditorState.makeNodeCorner(mode: PointMode) {
++    if (mode.handle == Handle.Add) return
++    change(mode) { list ->
++        val c = list.getOrNull(mode.contour)?.takeIf { mode.point in it.knots.indices } ?: return@change list
++        list.replaced(mode.contour, c.withNodeCorner(mode.point))
++    }
++    mode.handle = Handle.Main
++}
++
++fun EditorState.makeNodeSmooth(mode: PointMode, symmetric: Boolean = false) {
++    if (mode.handle == Handle.Add) return
++    change(mode) { list ->
++        val c = list.getOrNull(mode.contour)?.takeIf { mode.point in it.knots.indices } ?: return@change list
++        list.replaced(mode.contour, c.withNodeSmooth(mode.point, symmetric))
++    }
++    mode.handle = Handle.Main
++}
++
++fun EditorState.simplifyContour(mode: PointMode, tolerance: Float = 3f) {
++    val contour = pointContours(mode).getOrNull(mode.contour) ?: return
++    val removed = removedKnotIndices(contour, contour.simplified(tolerance))
++    if (removed.isEmpty()) return
++    reshape(mode) { list ->
++        val c = list.getOrNull(mode.contour) ?: return@reshape list
++        val minimum = if (c.closed) 3 else 2
++        val knots = c.knots.filterIndexed { i, _ -> i !in removed }
++        if (knots.size < minimum) list else list.replaced(mode.contour, c.copy(knots = knots))
++    }
++    val size = pointContours(mode).getOrNull(mode.contour)?.knots?.size ?: 0
++    if (size > 0) mode.point = mode.point.coerceIn(0, size - 1)
++    mode.handle = Handle.Main
++}
++
++fun EditorState.reverseContour(mode: PointMode) {
++    val contour = pointContours(mode).getOrNull(mode.contour) ?: return
++    if (contour.knots.size < 2) return
++    reshape(mode) { list ->
++        val c = list.getOrNull(mode.contour)?.takeIf { it.knots.size >= 2 } ?: return@reshape list
++        list.replaced(mode.contour, c.reversedContour())
++    }
++    if (mode.point in contour.knots.indices) {
++        mode.point = contour.knots.lastIndex - mode.point
++    }
++    mode.handle = Handle.Main
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/TrackActions.kt b/shared/kotlin/app/absentmotion/editor/TrackActions.kt
+index 842f915..6264279 100644
+--- a/shared/kotlin/app/absentmotion/editor/TrackActions.kt
++++ b/shared/kotlin/app/absentmotion/editor/TrackActions.kt
+@@ -16,8 +16,43 @@ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
+-internal fun trackStartPoints(width: Int, height: Int, count: Int): List<Pt> =
+-    if (count < 2) listOf(Pt(width / 2f, height / 2f)) else listOf(Pt(width * 0.35f, height / 2f), Pt(width * 0.65f, height / 2f))
++internal fun trackStartPoints(width: Int, height: Int, count: Int): List<Pt> = when {
++    count < 2 -> listOf(Pt(width / 2f, height / 2f))
++    // Corner-pin / planar seed quad, TL TR BR BL (TrackBake order).
++    count >= 4 -> listOf(
++        Pt(width * 0.25f, height * 0.25f), Pt(width * 0.75f, height * 0.25f),
++        Pt(width * 0.75f, height * 0.75f), Pt(width * 0.25f, height * 0.75f),
++    )
++    else -> listOf(Pt(width * 0.35f, height / 2f), Pt(width * 0.65f, height / 2f))
++}
++
++/** Merge analysed steps across runs (forward + backward, resumes):
++ *  one sample per frame, the newer run wins, sorted by frame. */
++internal fun mergeTrackSteps(existing: List<TrackStep>, added: List<TrackStep>): List<TrackStep> {
++    if (added.isEmpty()) return existing
++    val byFrame = LinkedHashMap<Int, TrackStep>()
++    for (step in existing) byFrame[step.frame] = step
++    for (step in added) byFrame[step.frame] = step
++    return byFrame.values.sortedBy { it.frame }
++}
++
++/** Snapshot the steps collected so far as stored TrackData for the
++ *  method panel; null until at least one frame was analysed. */
++internal fun trackDataOf(mode: TrackMode, width: Int, height: Int, seed: List<Pt>): TrackData? {
++    val steps = mode.trackSteps
++    if (steps.isEmpty()) return null
++    val session = TrackSession(
++        id = "track-${mode.layerId}",
++        sourceLayerId = mode.layerId,
++        method = mode.trackMethod,
++        inFrame = steps.first().frame,
++        outFrame = steps.last().frame,
++        mediaWidth = width,
++        mediaHeight = height,
++        seedPoints = seed,
++    )
++    return trackData(session, steps)
++}
+ 
+ val Layer.canTrack: Boolean get() = mediaFill?.video == true
+ 
+@@ -67,6 +102,8 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
+         }
+         val chosen = mode.target?.let(document::layer)
+         mode.motion.clear()
++        mode.trackSteps = emptyList()
++        mode.trackData = null
+         mode.motion[f0] = Sim()
+         mode.apply = TrackApply(
+             chosen?.id ?: Layer.newId(),
+@@ -83,7 +120,7 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
+     mode.job = scope.launch {
+         var lost = false
+         var last: TrackStep? = null
+-        var partial: (() -> Map<Int, Sim>)? = null
++        var partial: (() -> Pair<Map<Int, Sim>, List<TrackStep>>)? = null
+         try {
+             withContext(Dispatchers.IO) {
+                 FrameReader(context, uri).use { reader ->
+@@ -91,7 +128,10 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
+                         var shown = 0L
+                         val pts = document.framePts(video, run.frames, reader.timestamps)
+                         val found = HashMap<Long, List<Pt>>()
+-                        partial = { document.motionOf(video, trackedSteps(run.frames, pts, found).steps, width, height, run.base) }
++                        partial = {
++                            val steps = trackedSteps(run.frames, pts, found).steps
++                            document.motionOf(video, steps, width, height, run.base) to steps
++                        }
+                         val outcome = trackFrames(
+                             run.frames, pts, reader.timestamps, run.points, width, height,
+                             read = { batch, deliver -> reader.read(batch) { p, yuv -> deliver(p, yuv.luma(trackFactor(yuv.width, yuv.height))) } },
+@@ -111,6 +151,8 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
+                         last = outcome.steps.lastOrNull() ?: last
+                         withContext(Dispatchers.Main) {
+                             mode.motion.putAll(motion)
++                            mode.trackSteps = mergeTrackSteps(mode.trackSteps, outcome.steps)
++                            mode.trackData = trackDataOf(mode, width, height, runs.first().points)
+                             if (motion.size > 1) writeTrack(mode, video, apply)
+                         }
+                         partial = null
+@@ -139,7 +181,12 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
+                 mode.message = AppText.get(R.string.track_motion_done, mode.motion.size.toString(), scene.layer(apply.targetId)?.label?.ifEmpty { null } ?: AppText.get(R.string.track_motion_target_layer))
+             }
+         } catch (_: CancellationException) {
+-            partial?.takeIf { scope.isActive }?.invoke()?.takeIf { it.size > 1 }?.let { mode.motion.putAll(it); writeTrack(mode, video, apply) }
++            partial?.takeIf { scope.isActive }?.invoke()?.takeIf { it.first.size > 1 }?.let { (motion, steps) ->
++                mode.motion.putAll(motion)
++                mode.trackSteps = mergeTrackSteps(mode.trackSteps, steps)
++                mode.trackData = trackDataOf(mode, width, height, runs.first().points)
++                writeTrack(mode, video, apply)
++            }
+             mode.message = AppText.get(R.string.track_motion_cancelled)
+         } catch (_: LinkageError) {
+             mode.message = AppText.get(R.string.track_motion_unavailable)
+@@ -152,7 +199,7 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
+     }
+ }
+ 
+-private fun EditorState.writeTrack(mode: TrackMode, video: Layer, apply: TrackApply) {
++private fun EditorState.writeTrack(mode: TrackMode, video: Layer, apply: TrackApply, motion: Map<Int, Sim> = mode.motion) {
+     edit { s ->
+         if (s.layer(video.id) == null) return@edit s
+         var next = s
+@@ -162,8 +209,95 @@ private fun EditorState.writeTrack(mode: TrackMode, video: Layer, apply: TrackAp
+             val count = next.layers.count { it.kind == "nullobj" && it.label.startsWith("$name ") } + 1
+             next = next.add(trackNull(apply.targetId, video, Pt(apply.origin.x, apply.origin.y), "$name $count"))
+         }
+-        next.withTrack(apply, mode.motion)
++        next.withTrack(apply, motion)
++    }
++}
++
++/** Method-panel Analyse entry (patch 0017). Point and corner-pin /
++ *  planar run the existing point tracker: one/two seeds for Point,
++ *  four (TL TR BR BL) for CornerPin/Planar. When the seed count has
++ *  to change, the seeds are placed and the user drags them on the
++ *  preview overlay first; pressing Analyse again starts the run.
++ *  Face/Object/Stabilize have their own effect-based entries
++ *  (FaceMode / absent.stabilizer) and are not rerouted here. */
++fun EditorState.analyseTrack(context: Context, mode: TrackMode, scope: CoroutineScope, method: TrackMethod) {
++    if (mode.running) return
++    val wanted = when (method) {
++        TrackMethod.Point -> if (mode.points.size in 1..2) mode.points.size else 1
++        TrackMethod.CornerPin, TrackMethod.Planar -> 4
++        else -> {
++            mode.message = AppText.get(R.string.track_method_elsewhere)
++            return
++        }
++    }
++    if (mode.points.size != wanted) {
++        setTrackPointCount(mode, wanted)
++        mode.trackMethod = method
++        mode.message = AppText.get(
++            if (wanted == 4) R.string.track_seed_corners else R.string.track_seed_point,
++        )
++        return
++    }
++    val resume = mode.lostFrame != null && mode.trackMethod == method
++    mode.trackMethod = method
++    runTracking(context, mode, scope, resume)
++}
++
++/** Method-panel Bake entry (patch 0017): TrackData -> similarity
++ *  motion in composition space -> Scene.withTrack keyframes through
++ *  the same edit{} path (undoable) the basic panel uses. Reuses the
++ *  run's TrackApply when the target has not changed since analysis,
++ *  composing with the run motion at the first good sample because
++ *  similarityMotion is identity there while the apply origin sits at
++ *  the run's first frame. */
++fun EditorState.bakeTrackData(mode: TrackMode, data: TrackData, applyMode: TrackApplyMode) {
++    if (mode.running || applyMode != TrackApplyMode.Bake) return
++    val video = scene.layer(mode.layerId) ?: return
++    val width = data.session.mediaWidth.takeIf { it > 0 }
++        ?: video.mediaFill?.uri?.let(scene::media)?.width ?: return
++    val height = data.session.mediaHeight.takeIf { it > 0 }
++        ?: video.mediaFill?.uri?.let(scene::media)?.height ?: return
++    val reference = data.repaired().firstOrNull() ?: run {
++        mode.message = AppText.get(R.string.track_motion_too_little_detail)
++        return
++    }
++    val similarity = data.similarityMotion { f -> scene.videoToScene(video, f, width, height) }
++    if (similarity.size < 2) {
++        mode.message = AppText.get(R.string.track_motion_too_little_detail)
++        return
++    }
++    val existing = mode.apply?.takeIf { mode.target == null || it.targetId == mode.target }
++    val apply: TrackApply
++    val motion: Map<Int, Sim>
++    if (existing != null) {
++        apply = existing
++        val offset = mode.motion[reference.frame] ?: Sim()
++        motion = similarity.mapValues { (_, sim) -> sim * offset }
++    } else {
++        val chosen = mode.target?.let(scene::layer)
++        val anchor = scene.videoToScene(video, reference.frame, width, height)
++            ?.map(reference.points.first())
++        if (chosen == null && anchor == null) {
++            mode.message = AppText.get(R.string.track_motion_no_area)
++            return
++        }
++        apply = TrackApply(
++            chosen?.id ?: Layer.newId(),
++            chosen?.let { scene.place(it, scene.frameStart(reference.frame)) }
++                ?: Place(anchor!!.x, anchor.y, 0f, 0f, 1f, 1f, 0f),
++            reference.points.size > 1,
++        )
++        motion = similarity
+     }
++    mode.apply = apply
++    mode.motion.clear()
++    mode.motion.putAll(motion)
++    writeTrack(mode, video, apply, motion)
++    mode.message = AppText.get(
++        R.string.track_motion_done, motion.size.toString(),
++        scene.layer(apply.targetId)?.label?.ifEmpty { null }
++            ?: AppText.get(R.string.track_motion_target_layer),
++    )
+ }
+ 
+ private const val LIVE_NS = 80_000_000L
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/DrawingEditor.kt b/shared/kotlin/app/absentmotion/ui/editor/DrawingEditor.kt
+index 5bef982..0f5ce16 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/DrawingEditor.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/DrawingEditor.kt
+@@ -149,7 +149,18 @@ internal fun DrawingEditor(state: EditorState) {
+                 .clip(RoundedCornerShape(14.dp)).background(Am.Panel.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 6.dp), color = Am.OnDark, fontSize = 13.sp, maxLines = 1)
+         }
+         if (mode !is FreehandMode || mode.target != StrokeTarget.Drawing) DrawingTimeBar(state, mode, Modifier.fillMaxWidth().height(40.dp))
+-        BoxWithConstraints(Modifier.fillMaxWidth().height(if (mode is FreehandMode) FreehandPanelHeight else 200.dp)
++        // Patch 0017: the track method panel lists every method, so it
++        // gets a taller sheet (its column also scrolls) instead of
++        // being clipped by the fixed 200.dp panel height.
++        BoxWithConstraints(Modifier.fillMaxWidth().height(
++            when {
++                mode is FreehandMode -> FreehandPanelHeight
++                mode is TrackMode && mode.advancedPanel -> 380.dp
++                // Basic track panel plus the Basic/Methods tab row.
++                mode is TrackMode -> 240.dp
++                else -> 200.dp
++            },
++        )
+             .graphicsLayer { translationY = (1f - slide.value) * size.height }.background(Am.Panel).pointerInput(Unit) {}) {
+             when (mode) {
+                 is FreehandMode -> FreehandPanel(state, mode, wide = maxWidth >= 700.dp)
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt b/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt
+index c1c5a11..495ea8a 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt
+@@ -58,10 +58,16 @@ import app.absentmotion.editor.inverseMap
+ import app.absentmotion.editor.moveSelectedTo
+ import app.absentmotion.editor.onionShape
+ import app.absentmotion.editor.placePoint
++import app.absentmotion.editor.makeNodeCorner
++import app.absentmotion.editor.makeNodeSmooth
+ import app.absentmotion.editor.pointContours
++import app.absentmotion.editor.reverseContour
+ import app.absentmotion.editor.selectAdd
++import app.absentmotion.editor.simplifyContour
+ import app.absentmotion.editor.toggleClosed
+ import app.absentmotion.editor.toggleCurve
++import app.absentmotion.features.NodeType
++import app.absentmotion.features.nodeType
+ import app.absentmotion.model.Contour
+ import app.absentmotion.model.Handle
+ import app.absentmotion.model.Knot
+@@ -296,7 +302,8 @@ internal fun PointPanel(state: EditorState, mode: PointMode) {
+     val contours = state.pointContours(mode)
+     val contour = contours.getOrNull(mode.contour)
+     val knot = contour?.knots?.getOrNull(mode.point)
+-    Row(Modifier.fillMaxSize()) {
++    Column(Modifier.fillMaxSize()) {
++    Row(Modifier.weight(1f).fillMaxWidth()) {
+         Column(Modifier.width(60.dp).fillMaxHeight()) {
+             PanelButton(ChromeIcons.Back, stringResource(R.string.topbar_back), Modifier.weight(1f)) { state.leaveDrawing() }
+             val closable = contour?.canToggleClosed == true
+@@ -323,6 +330,44 @@ internal fun PointPanel(state: EditorState, mode: PointMode) {
+         Box(Modifier.width(1.dp).fillMaxHeight().background(Divider))
+         PointList(state, mode, contour, Modifier.width(59.dp).fillMaxHeight())
+     }
++    // Patch 0017: GroupB vector operations on the selected contour /
++    // node (PointActions.makeNodeCorner etc., all undoable edits).
++    val nodeUsable = knot != null && mode.handle != Handle.Add
++    val type = knot?.let(::nodeType)
++    Row(
++        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp, vertical = 4.dp),
++        horizontalArrangement = Arrangement.spacedBy(6.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        PointOpChip(stringResource(R.string.point_corner), nodeUsable, type == NodeType.Corner, Modifier.weight(1f)) { state.makeNodeCorner(mode) }
++        PointOpChip(stringResource(R.string.point_smooth), nodeUsable, type == NodeType.Smooth || type == NodeType.Symmetric, Modifier.weight(1f)) { state.makeNodeSmooth(mode) }
++        PointOpChip(
++            stringResource(R.string.point_simplify),
++            contour != null && contour.knots.size > if (contour.closed) 3 else 2,
++            false, Modifier.weight(1f),
++        ) { state.simplifyContour(mode) }
++        PointOpChip(
++            stringResource(R.string.point_reverse),
++            contour != null && contour.knots.size >= 2,
++            false, Modifier.weight(1f),
++        ) { state.reverseContour(mode) }
++    }
++    }
++}
++
++@Composable
++private fun PointOpChip(label: String, enabled: Boolean, chosen: Boolean, modifier: Modifier, onClick: () -> Unit) {
++    Box(
++        modifier.fillMaxHeight().clip(RoundedCornerShape(6.dp))
++            .background(if (chosen) Am.FieldHi else Am.PanelInset)
++            .alpha(if (enabled) 1f else DimAlpha)
++            .clickable(enabled = enabled, onClick = onClick)
++            .padding(horizontal = 4.dp),
++        Alignment.Center,
++    ) {
++        Text(label, color = if (chosen) Am.Accent else Am.OnDark, fontSize = 12.sp, maxLines = 1, textAlign = TextAlign.Center)
++        HoldName(label)
++    }
+ }
+ 
+ @Composable
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/TrackEditor.kt b/shared/kotlin/app/absentmotion/ui/editor/TrackEditor.kt
+index 9cc3ba6..9b0de5b 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/TrackEditor.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/TrackEditor.kt
+@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.sp
+ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.TrackMode
+ import app.absentmotion.editor.TrackRange
++import app.absentmotion.editor.analyseTrack
++import app.absentmotion.editor.bakeTrackData
+ import app.absentmotion.editor.leaveDrawing
+ import app.absentmotion.editor.runTracking
+ import app.absentmotion.editor.setTrackPointCount
+@@ -105,6 +107,15 @@ internal fun TrackOverlay(state: EditorState, mode: TrackMode, modifier: Modifie
+             drawLine(Color.Black, screen(shown[0]), screen(shown[1]), 3.dp.toPx())
+             drawLine(Color.White, screen(shown[0]), screen(shown[1]), 1.dp.toPx())
+         }
++        if (shown.size >= 4) {
++            // Corner-pin / planar seed quad (TL TR BR BL).
++            for (k in 0..3) {
++                val a = screen(shown[k])
++                val b = screen(shown[(k + 1) % 4])
++                drawLine(Color.Black, a, b, 3.dp.toPx())
++                drawLine(Color.White, a, b, 1.dp.toPx())
++            }
++        }
+         for (p in shown) {
+             val corners = listOf(Pt(p.x - half, p.y - half), Pt(p.x + half, p.y - half), Pt(p.x + half, p.y + half), Pt(p.x - half, p.y + half)).map(::screen)
+             for (k in 0..3) {
+@@ -134,7 +145,35 @@ internal fun TrackPanel(state: EditorState, mode: TrackMode) {
+     val scope = rememberCoroutineScope()
+     DisposableEffect(mode) { onDispose { mode.job?.cancel() } }
+     val idle = !mode.running
+-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
++    Column(Modifier.fillMaxSize()) {
++        // Patch 0017: basic panel <-> method panel (TrackPanel.kt)
++        // toggle. Both drive the same TrackMode; the method panel
++        // analyses into mode.trackData and bakes from it.
++        Row(
++            Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp, vertical = 4.dp),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(6.dp),
++        ) {
++            PanelTab(stringResource(R.string.track_basic), !mode.advancedPanel) { mode.advancedPanel = false }
++            PanelTab(stringResource(R.string.track_methods), mode.advancedPanel) { mode.advancedPanel = true }
++            Box(Modifier.weight(1f))
++            ActionChip(stringResource(R.string.done), idle) { state.leaveDrawing() }
++        }
++        if (mode.advancedPanel) {
++            TrackPanel(
++                data = mode.trackData,
++                onAnalyse = { method -> state.analyseTrack(context, mode, scope, method) },
++                onBake = { data, applyMode -> state.bakeTrackData(mode, data, applyMode) },
++                modifier = Modifier.weight(1f),
++                status = if (mode.running) {
++                    stringResource(R.string.track_tracking, (mode.progress * 100).toInt().toString())
++                } else mode.message,
++                running = mode.running,
++                onCancel = { mode.job?.cancel() },
++            )
++            return@Column
++        }
++        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+         Choices(stringResource(R.string.track_track), listOf(stringResource(R.string.track_position) to 1, stringResource(R.string.track_position_rotation_scale) to 2), mode.points.size, idle) { state.setTrackPointCount(mode, it) }
+         Choices(stringResource(R.string.track_direction), TrackRange.entries.map { stringResource(RangeLabels.getValue(it)) to it }, mode.range, idle && mode.lostFrame == null) { mode.range = it }
+         TargetChoice(state, mode, idle && mode.lostFrame == null)
+@@ -147,7 +186,7 @@ internal fun TrackPanel(state: EditorState, mode: TrackMode) {
+                     }
+                 } else {
+                     Text(
+-                        mode.message.ifEmpty { stringResource(if (mode.points.size > 1) R.string.track_hint_two else R.string.track_hint_one) },
++                        mode.message.ifEmpty { stringResource(if (mode.points.size >= 4) R.string.track_seed_corners else if (mode.points.size > 1) R.string.track_hint_two else R.string.track_hint_one) },
+                         color = if (mode.lostFrame != null) Am.Warning else Am.Caption, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 4,
+                     )
+                 }
+@@ -156,11 +195,22 @@ internal fun TrackPanel(state: EditorState, mode: TrackMode) {
+             ActionChip(stringResource(if (mode.running) R.string.cancel else if (resume) R.string.action_continue else R.string.track_track), true) {
+                 if (mode.running) mode.job?.cancel() else state.runTracking(context, mode, scope, resume)
+             }
+-            ActionChip(stringResource(R.string.done), idle) { state.leaveDrawing() }
++        }
+         }
+     }
+ }
+ 
++@Composable
++private fun PanelTab(text: String, chosen: Boolean, onClick: () -> Unit) {
++    Box(
++        Modifier.height(32.dp).clip(RoundedCornerShape(6.dp))
++            .background(if (chosen) Am.FieldHi else Am.PanelInset)
++            .clickable(enabled = !chosen, onClick = onClick)
++            .padding(horizontal = 12.dp),
++        Alignment.Center,
++    ) { Text(text, color = if (chosen) Am.Accent else Am.OnDark, fontSize = 13.sp, maxLines = 1) }
++}
++
+ @Composable
+ internal fun <T> Choices(label: String, options: List<Pair<String, T>>, chosen: T, enabled: Boolean, onPick: (T) -> Unit) {
+     Row(Modifier.fillMaxWidth().height(34.dp).alpha(if (enabled) 1f else DimAlpha), verticalAlignment = Alignment.CenterVertically) {
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
+index b2480b4..d7c80b3 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
+@@ -4,21 +4,25 @@ package app.absentmotion.ui.editor
+ // interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
+ // and this file is an addition by the aurea-plugins editor project.
+ //
+-// Tracking panel skeleton on top of patch 0005 (TrackSession/TrackData
+-// + keyframe baking). What exists: method/apply-mode selection, seed
+-// point count per method, confidence summary of an analysed TrackData,
+-// and bake callbacks. What is residual (needs editor-state wiring, not
+-// just UI): seed point placement on the preview canvas, running the
+-// analysis (MotionTrack.trackFrames / ObjectTrack / FaceTrack /
+-// Stabilize) with progress + cancel, per-frame confidence graph with
+-// lost-frame markers, and navigation entry from the layer tools.
+-// CameraSolve and GeoTracker stay listed but disabled: the base has no
+-// solver/mesh tracker (batch 3 classification C, later work).
++// Tracking method panel on top of patch 0005 (TrackSession/TrackData
++// + keyframe baking). Wired in patch 0017: TrackEditor's basic panel
++// toggles to this panel, onAnalyse runs EditorState.analyseTrack
++// (Point / CornerPin / Planar on the existing point tracker, seeds
++// dragged on the TrackOverlay preview), the analysed TrackData is
++// kept on TrackMode, and onBake writes keyframes through
++// EditorState.bakeTrackData. Still residual: Face/Object/Stabilize
++// analysis from here (they keep their effect-based entries),
++// per-frame confidence graph with lost-frame markers, and progress
++// beyond the status line. CameraSolve and GeoTracker stay listed but
++// disabled: the base has no solver/mesh tracker (batch 3
++// classification C, later work).
+ 
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.*
+ import androidx.compose.ui.Alignment
+@@ -50,10 +54,14 @@ internal fun TrackPanel(
+     onAnalyse: (TrackMethod) -> Unit,
+     onBake: (TrackData, TrackApplyMode) -> Unit,
+     modifier: Modifier = Modifier,
++    status: String = "",
++    running: Boolean = false,
++    onCancel: (() -> Unit)? = null,
+ ) {
+     var method by remember { mutableStateOf(TrackMethod.Point) }
+     var applyMode by remember { mutableStateOf(TrackApplyMode.Bake) }
+-    Column(modifier.fillMaxWidth().padding(12.dp),
++    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())
++        .padding(12.dp),
+         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         Text("Tracking", color = Am.OnDark, fontSize = 15.sp)
+         for (candidate in TrackMethod.entries) {
+@@ -77,10 +85,23 @@ internal fun TrackPanel(
+                     color = Am.OnDarkDim, fontSize = 12.sp)
+             }
+         }
+-        Text("Analyse", Modifier.clip(RoundedCornerShape(6.dp))
+-            .background(Am.Button).clickable { onAnalyse(method) }
+-            .padding(horizontal = 14.dp, vertical = 9.dp),
+-            color = Am.OnDark, fontSize = 14.sp)
++        Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
++            verticalAlignment = Alignment.CenterVertically) {
++            Text("Analyse", Modifier.clip(RoundedCornerShape(6.dp))
++                .background(Am.Button).alpha(if (running) 0.4f else 1f)
++                .clickable(enabled = !running) { onAnalyse(method) }
++                .padding(horizontal = 14.dp, vertical = 9.dp),
++                color = Am.OnDark, fontSize = 14.sp)
++            if (running && onCancel != null) {
++                Text("Cancel", Modifier.clip(RoundedCornerShape(6.dp))
++                    .background(Am.Button).clickable { onCancel() }
++                    .padding(horizontal = 14.dp, vertical = 9.dp),
++                    color = Am.OnDark, fontSize = 14.sp)
++            }
++        }
++        if (status.isNotEmpty()) {
++            Text(status, color = Am.OnDarkDim, fontSize = 13.sp)
++        }
+         if (data != null) {
+             val good = data.samples.count {
+                 !it.lost && it.confidence >= data.session.options.minConfidence
+@@ -103,8 +124,8 @@ internal fun TrackPanel(
+             // LiveLink/CreateCamera are reserved enum values.
+             Text("Bake keyframes", Modifier.clip(RoundedCornerShape(6.dp))
+                 .background(Am.Button)
+-                .alpha(if (applyMode == TrackApplyMode.Bake) 1f else 0.4f)
+-                .clickable(enabled = applyMode == TrackApplyMode.Bake) {
++                .alpha(if (applyMode == TrackApplyMode.Bake && !running) 1f else 0.4f)
++                .clickable(enabled = applyMode == TrackApplyMode.Bake && !running) {
+                     onBake(data, applyMode)
+                 }
+                 .padding(horizontal = 14.dp, vertical = 9.dp),
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/EasingPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/EasingPanel.kt
+index b668c3b..53b975f 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EasingPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EasingPanel.kt
+@@ -13,6 +13,8 @@ import androidx.compose.ui.res.stringResource
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.gestures.awaitEachGesture
+ import androidx.compose.foundation.gestures.awaitFirstDown
+ import androidx.compose.foundation.gestures.drag
+@@ -75,6 +77,8 @@ import app.absentmotion.editor.hasStretch
+ import app.absentmotion.editor.pasteCurve
+ import app.absentmotion.editor.pasteCurveToAll
+ import app.absentmotion.editor.setEasing
++import app.absentmotion.animation.EASING_PRESETS
++import app.absentmotion.animation.keyflowEasingString
+ import app.absentmotion.engine.NativeEngine
+ import app.absentmotion.model.Easing
+ import app.absentmotion.model.EasingCatalog
+@@ -265,9 +269,77 @@ private fun Graph(state: EditorState, easing: Easing, overshoot: Boolean, loopCo
+         if (easing.type == "cyclic") {
+             if (loopControls) CyclicBar(state, easing) else CyclicRow(easing, openLoopControls)
+         }
++        KeyflowPresetRow(state, easing)
+     }
+ }
+ 
++/**
++ * Keyflow easing presets (animation.KeyframeCore): tapping a chip converts
++ * the preset to the host `cubicBezier x1 y1 x2 y2` easing string and
++ * applies it through the existing setEasing path, so it lands on the same
++ * keyframe easing slot the graph editor and valueAt evaluation already use.
++ */
++@Composable
++private fun KeyflowPresetRow(state: EditorState, easing: Easing) {
++    Column(Modifier.fillMaxWidth().background(Am.Field).padding(horizontal = 6.dp, vertical = 4.dp)) {
++        Text(
++            stringResource(R.string.easing_keyflow_presets),
++            color = Am.OnDarkDim, fontSize = 10.sp, maxLines = 1, softWrap = false,
++        )
++        Row(
++            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++            horizontalArrangement = Arrangement.spacedBy(4.dp),
++        ) {
++            for (name in EASING_PRESETS.keys) {
++                val preset = Easing.parse(keyflowEasingString(name))
++                val lit = if (preset.isLinear) {
++                    easing.isLinear
++                } else {
++                    easing.type == "cubicBezier" && easing.p == preset.p &&
++                        easing.prefixes.isEmpty()
++                }
++                val label = stringResource(KeyflowPresetNames.getValue(name))
++                val press = remember { MutableInteractionSource() }
++                Column(
++                    Modifier.width(64.dp).clip(RoundedCornerShape(4.dp))
++                        .background(if (lit) PresetTile else Am.Button)
++                        .buttonLabel(label)
++                        .clickable(press, null) { state.setEasing(preset) }
++                        .padding(horizontal = 4.dp, vertical = 4.dp),
++                    horizontalAlignment = Alignment.CenterHorizontally,
++                ) {
++                    CurveThumb(preset, if (lit) Am.Accent else Am.OnDark)
++                    Text(
++                        label,
++                        color = if (lit) Am.Accent else Am.OnDark,
++                        fontSize = 9.sp, maxLines = 1, softWrap = false,
++                    )
++                }
++            }
++        }
++    }
++}
++
++private val KeyflowPresetNames = mapOf(
++    "linear" to R.string.easing_keyflow_linear,
++    "ease" to R.string.easing_keyflow_ease,
++    "ease_in" to R.string.easing_keyflow_ease_in,
++    "ease_out" to R.string.easing_keyflow_ease_out,
++    "ease_in_out" to R.string.easing_keyflow_ease_in_out,
++    "ease_in_quad" to R.string.easing_keyflow_ease_in_quad,
++    "ease_out_quad" to R.string.easing_keyflow_ease_out_quad,
++    "ease_in_cubic" to R.string.easing_keyflow_ease_in_cubic,
++    "ease_out_cubic" to R.string.easing_keyflow_ease_out_cubic,
++    "ease_in_out_cubic" to R.string.easing_keyflow_ease_in_out_cubic,
++    "ease_in_quart" to R.string.easing_keyflow_ease_in_quart,
++    "ease_out_quart" to R.string.easing_keyflow_ease_out_quart,
++    "ease_out_back" to R.string.easing_keyflow_ease_out_back,
++    "ease_in_back" to R.string.easing_keyflow_ease_in_back,
++    "ease_in_out_back" to R.string.easing_keyflow_ease_in_out_back,
++    "snap" to R.string.easing_keyflow_snap,
++    "anticipate" to R.string.easing_keyflow_anticipate,
++)
++
+ @Composable
+ private fun CyclicBar(state: EditorState, easing: Easing) {
+     val crest = easing.p.getOrNull(2) ?: 0.5f
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 8324988..18ef6cc 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -1496,6 +1496,10 @@
+     <string name="point_angle">Angle</string>
+     <string name="point_distance">Distance</string>
+     <string name="point_contour">Contour %1$s</string>
++    <string name="point_corner">Corner</string>
++    <string name="point_smooth">Smooth</string>
++    <string name="point_simplify">Simplify</string>
++    <string name="point_reverse">Reverse</string>
+     <string name="preset_back">Back</string>
+     <string name="preset_applied">Preset applied</string>
+     <string name="preset_play">Play</string>
+@@ -1641,6 +1645,11 @@
+     <string name="track_forward">Forward</string>
+     <string name="track_backward">Backward</string>
+     <string name="track_whole_clip">Whole clip</string>
++    <string name="track_basic">Basic</string>
++    <string name="track_methods">Methods</string>
++    <string name="track_seed_corners">Drag the four boxes onto the corners, then tap Analyse again.</string>
++    <string name="track_seed_point">Drag the box onto a sharp detail, then tap Analyse again.</string>
++    <string name="track_method_elsewhere">Face, object and stabilize tracking run from their effect panels, not here yet.</string>
+     <string name="voice_type_something">Type something to read</string>
+     <string name="voice_unreadable">The voice could not be read back</string>
+     <string name="voice_cancelled">Canceled</string>
+@@ -1967,6 +1976,24 @@
+     <string name="easing_family_curves">Ease Curves</string>
+     <string name="easing_family_bounce">Bounce, Elastic and More</string>
+     <string name="easing_family_steps">Steps</string>
++    <string name="easing_keyflow_presets">Keyflow Presets</string>
++    <string name="easing_keyflow_linear">Linear</string>
++    <string name="easing_keyflow_ease">Ease</string>
++    <string name="easing_keyflow_ease_in">Ease In</string>
++    <string name="easing_keyflow_ease_out">Ease Out</string>
++    <string name="easing_keyflow_ease_in_out">Ease In-Out</string>
++    <string name="easing_keyflow_ease_in_quad">Ease In Quad</string>
++    <string name="easing_keyflow_ease_out_quad">Ease Out Quad</string>
++    <string name="easing_keyflow_ease_in_cubic">Ease In Cubic</string>
++    <string name="easing_keyflow_ease_out_cubic">Ease Out Cubic</string>
++    <string name="easing_keyflow_ease_in_out_cubic">Ease In-Out Cubic</string>
++    <string name="easing_keyflow_ease_in_quart">Ease In Quart</string>
++    <string name="easing_keyflow_ease_out_quart">Ease Out Quart</string>
++    <string name="easing_keyflow_ease_out_back">Ease Out Back</string>
++    <string name="easing_keyflow_ease_in_back">Ease In Back</string>
++    <string name="easing_keyflow_ease_in_out_back">Ease In-Out Back</string>
++    <string name="easing_keyflow_snap">Snap</string>
++    <string name="easing_keyflow_anticipate">Anticipate</string>
+     <string name="timing_ramp_montage">Montage</string>
+     <string name="timing_ramp_hero">Hero</string>
+     <string name="timing_ramp_bullet">Bullet</string>

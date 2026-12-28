@@ -1,0 +1,961 @@
+diff --git a/android/src/foss/kotlin/app/absentmotion/ai/BackgroundRemoval.kt b/android/src/foss/kotlin/app/absentmotion/ai/BackgroundRemoval.kt
+index e91f48e..052a6f2 100644
+--- a/android/src/foss/kotlin/app/absentmotion/ai/BackgroundRemoval.kt
++++ b/android/src/foss/kotlin/app/absentmotion/ai/BackgroundRemoval.kt
+@@ -69,7 +69,9 @@ internal object BackgroundRemoval {
+                 coroutineContext.ensureActive()
+                 bitmap.getPixels(row, 0, width, 0, y, width, 1)
+                 for (x in 0 until width) row[x] = withMatte(row[x], alpha[y * width + x])
+-                bitmap.setPixels(row, 0, width, 0, y, width, 1)
++                // Nova despill against the refined matte, row by row.
++                val done = if (cutout.despill > 0) novaDespillArgb(row, alpha.copyOfRange(y * width, (y + 1) * width), cutout.despillStrength) else row
++                bitmap.setPixels(done, 0, width, 0, y, width, 1)
+             }
+             progress(0.9f, AppText.get(R.string.ai_saving_transparent))
+             file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { AppText.get(R.string.ai_cannot_save_image) } }
+diff --git a/android/src/test/kotlin/app/absentmotion/ai/NovaCoreTest.kt b/android/src/test/kotlin/app/absentmotion/ai/NovaCoreTest.kt
+new file mode 100644
+index 0000000..fd02f8e
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/ai/NovaCoreTest.kt
+@@ -0,0 +1,78 @@
++package app.absentmotion.ai
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0023): Nova despill
++// tests.  Expected values are golden vectors generated from the Python
++// original editor/apps/nova.py by editor/tools/gen_golden_maki_nova.py
++// (oracle: editor/verify/golden_maki_nova.json, drift-checked by
++// editor/tools/golden_maki_nova_check.py).  AbsentMotion is Apache-2.0;
++// this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class NovaCoreTest {
++    @Test fun despillPixelMatchesGolden() {
++        run { val rgb = novaDespillPixel(0.2, 0.9, 0.3, 1.0, 0.0)
++            assertEquals(0.2, rgb[0], 1e-12); assertEquals(0.9, rgb[1], 1e-12); assertEquals(0.3, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.8, 0.7, 0.6, 0.5, 0.0)
++            assertEquals(0.8, rgb[0], 1e-12); assertEquals(0.7, rgb[1], 1e-12); assertEquals(0.6, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.1, 0.2, 0.95, 0.25, 0.0)
++            assertEquals(0.1, rgb[0], 1e-12); assertEquals(0.2, rgb[1], 1e-12); assertEquals(0.95, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.5, 0.5, 0.5, 0.0, 0.0)
++            assertEquals(0.5, rgb[0], 1e-12); assertEquals(0.5, rgb[1], 1e-12); assertEquals(0.5, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(1.0, 0.0, 0.0, 0.75, 0.0)
++            assertEquals(1.0, rgb[0], 1e-12); assertEquals(0.0, rgb[1], 1e-12); assertEquals(0.0, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.33, 0.66, 0.99, 1.0, 0.0)
++            assertEquals(0.33, rgb[0], 1e-12); assertEquals(0.66, rgb[1], 1e-12); assertEquals(0.99, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.2, 0.9, 0.3, 1.0, 0.5)
++            assertEquals(0.2, rgb[0], 1e-12); assertEquals(0.9, rgb[1], 1e-12); assertEquals(0.3, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.8, 0.7, 0.6, 0.5, 0.5)
++            assertEquals(0.775, rgb[0], 1e-12); assertEquals(0.7, rgb[1], 1e-12); assertEquals(0.625, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.1, 0.2, 0.95, 0.25, 0.5)
++            assertEquals(0.21875, rgb[0], 1e-12); assertEquals(0.28125, rgb[1], 1e-12); assertEquals(0.75, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.5, 0.5, 0.5, 0.0, 0.5)
++            assertEquals(0.5, rgb[0], 1e-12); assertEquals(0.5, rgb[1], 1e-12); assertEquals(0.5, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(1.0, 0.0, 0.0, 0.75, 0.5)
++            assertEquals(0.9166666666666666, rgb[0], 1e-12); assertEquals(0.041666666666666664, rgb[1], 1e-12); assertEquals(0.041666666666666664, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.33, 0.66, 0.99, 1.0, 0.5)
++            assertEquals(0.33, rgb[0], 1e-12); assertEquals(0.66, rgb[1], 1e-12); assertEquals(0.99, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.2, 0.9, 0.3, 1.0, 1.0)
++            assertEquals(0.2, rgb[0], 1e-12); assertEquals(0.9, rgb[1], 1e-12); assertEquals(0.3, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.8, 0.7, 0.6, 0.5, 1.0)
++            assertEquals(0.75, rgb[0], 1e-12); assertEquals(0.7, rgb[1], 1e-12); assertEquals(0.65, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.1, 0.2, 0.95, 0.25, 1.0)
++            assertEquals(0.3375, rgb[0], 1e-12); assertEquals(0.36250000000000004, rgb[1], 1e-12); assertEquals(0.55, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.5, 0.5, 0.5, 0.0, 1.0)
++            assertEquals(0.5, rgb[0], 1e-12); assertEquals(0.5, rgb[1], 1e-12); assertEquals(0.5, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(1.0, 0.0, 0.0, 0.75, 1.0)
++            assertEquals(0.8333333333333333, rgb[0], 1e-12); assertEquals(0.08333333333333333, rgb[1], 1e-12); assertEquals(0.08333333333333333, rgb[2], 1e-12) }
++        run { val rgb = novaDespillPixel(0.33, 0.66, 0.99, 1.0, 1.0)
++            assertEquals(0.33, rgb[0], 1e-12); assertEquals(0.66, rgb[1], 1e-12); assertEquals(0.99, rgb[2], 1e-12) }
++    }
++
++    @Test fun despillArgbPreservesAlphaAndOpaqueInterior() {
++        // Green-fringed edge pixel (alpha 128) despills toward grey;
++        // the opaque pixel is untouched apart from rounding identity.
++        val pixels = intArrayOf(0xFF33E64D.toInt(), 0xFFCCB399.toInt())
++        val matte = byteArrayOf(128.toByte(), 255.toByte())
++        val out = novaDespillArgb(pixels, matte, 1.0)
++        assertEquals(0xFF, out[0] ushr 24)
++        assertEquals(pixels[1], out[1])
++        val r = (out[0] shr 16) and 0xFF
++        val gg = (out[0] shr 8) and 0xFF
++        assertEquals(true, gg - r < 0xE6 - 0x33)
++        // Strength 0 is identity.
++        assertEquals(pixels.toList(), novaDespillArgb(pixels, matte, 0.0).toList())
++    }
++
++    @Test fun cutoutDespillOptionRoundTrips() {
++        assertNull(Cutout().option)
++        val cutout = Cutout(despill = 5)
++        assertEquals(0.5, cutout.despillStrength, 1e-12)
++        assertEquals(5, Cutout.parse(cutout.option).despill)
++        // Options written before despill existed still parse as 0.
++        assertEquals(0, Cutout.parse("soft=2;grow=-1;keep=").despill)
++        assertEquals(2, Cutout.parse("soft=2;grow=-1;keep=").edge.softness)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/MakiCycleBakeTest.kt b/android/src/test/kotlin/app/absentmotion/editor/MakiCycleBakeTest.kt
+new file mode 100644
+index 0000000..a38452d
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/MakiCycleBakeTest.kt
+@@ -0,0 +1,66 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0023): wiring tests for
++// the Maki gait/idle bake into a sprite layer's transform keyframes
++// (Sprite Controller panel entry point).  AbsentMotion is Apache-2.0;
++// this test file is new work.
++
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.valueAt
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class MakiCycleBakeTest {
++    private fun layer() = Layer(XmlNode.parse(
++        """<shape id="1" startTime="0" endTime="1600" s=".rect"><transform><location value="100,200,0"/><scale value="1,1"/></transform></shape>"""
++    ))
++
++    private fun yAt(layer: Layer, t: Float): Float =
++        layer.element(PropRef.Location)!!.valueAt(t)!!.split(',')[1].toFloat()
++
++    @Test fun gaitBakesTorsoBobIntoLocation() {
++        val baked = layer().withMakiCycle(MakiCycle.Gait)!!
++        assertTrue(baked.hasMakiCycle)
++        val keys = baked.element(PropRef.Location)!!.keyframes
++        assertTrue(keys.isNotEmpty() && keys.all { it.gen == MakiKeyTag })
++        // Torso dy = -6*|sin(2*pi*phase)| + 3: +3 at phase 0,
++        // -3 at phase 0.25 (t = 0.2s of the 1.6s layer = 0.125).
++        assertEquals(203f, yAt(baked, 0f), 0.01f)
++        assertEquals(197f, yAt(baked, 0.125f), 0.05f)
++        // x and z are untouched.
++        assertEquals(100f, baked.element(PropRef.Location)!!.valueAt(0.5f)!!.split(',')[0].toFloat(), 0.01f)
++    }
++
++    @Test fun idleBakesBreathingSwellIntoScale() {
++        val baked = layer().withMakiCycle(MakiCycle.Idle)!!
++        val scale = baked.element(PropRef.Scale)!!
++        assertTrue(scale.keyframes.all { it.gen == MakiKeyTag })
++        // Period 2.4s over a 1.6s layer: peak swell 1.02 at 1.2s (t=0.75).
++        assertEquals(1.02f, scale.valueAt(0.75f)!!.split(',')[0].toFloat(), 0.001f)
++        assertEquals(1f, scale.valueAt(0f)!!.split(',')[0].toFloat(), 0.001f)
++    }
++
++    @Test fun rebakeAndClearRestoreStaticTransform() {
++        val gait = layer().withMakiCycle(MakiCycle.Gait)!!
++        val idle = gait.withMakiCycle(MakiCycle.Idle)!!
++        // Switching cycles replaces, it does not stack.
++        assertTrue(idle.element(PropRef.Location)!!.keyframes.isEmpty())
++        assertEquals(200f, yAt(idle, 0.3f), 0.01f)
++        val cleared = idle.withoutMakiCycle()
++        assertFalse(cleared.hasMakiCycle)
++        assertEquals("1.000000,1.000000", cleared.element(PropRef.Scale)!!["value"])
++        assertEquals(200f, yAt(cleared, 0.3f), 0.01f)
++    }
++
++    @Test fun zeroDurationLayerIsLeftAlone() {
++        val still = Layer(XmlNode.parse(
++            """<shape id="1" startTime="500" endTime="500" s=".rect"/>"""))
++        assertNull(still.withMakiCycle(MakiCycle.Gait))
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/model/MakiCoreTest.kt b/android/src/test/kotlin/app/absentmotion/model/MakiCoreTest.kt
+new file mode 100644
+index 0000000..33cfe0e
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/model/MakiCoreTest.kt
+@@ -0,0 +1,228 @@
++package app.absentmotion.model
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0023): Maki pose-core
++// tests.  Expected values are golden vectors generated from the Python
++// original editor/apps/maki.py by editor/tools/gen_golden_maki_nova.py
++// (oracle: editor/verify/golden_maki_nova.json, drift-checked by
++// editor/tools/golden_maki_nova_check.py).  AbsentMotion is Apache-2.0;
++// this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class MakiCoreTest {
++    private fun assertTransform(expected: MakiPartTransform, actual: MakiPartTransform) {
++        assertEquals(expected.dx, actual.dx, 1e-9)
++        assertEquals(expected.dy, actual.dy, 1e-9)
++        assertEquals(expected.rotation, actual.rotation, 1e-9)
++        assertEquals(expected.scaleX, actual.scaleX, 1e-9)
++        assertEquals(expected.scaleY, actual.scaleY, 1e-9)
++        assertEquals(expected.opacity, actual.opacity, 1e-9)
++        assertEquals(expected.flipX, actual.flipX)
++    }
++
++    @Test fun easingsMatchGolden() {
++        assertEquals(0.0, MakiEasings.getValue("linear")(0.0), 1e-12)
++        assertEquals(0.3, MakiEasings.getValue("linear")(0.3), 1e-12)
++        assertEquals(0.5, MakiEasings.getValue("linear")(0.5), 1e-12)
++        assertEquals(0.9, MakiEasings.getValue("linear")(0.9), 1e-12)
++        assertEquals(1.0, MakiEasings.getValue("linear")(1.0), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("ease_in")(0.0), 1e-12)
++        assertEquals(0.09, MakiEasings.getValue("ease_in")(0.3), 1e-12)
++        assertEquals(0.25, MakiEasings.getValue("ease_in")(0.5), 1e-12)
++        assertEquals(0.81, MakiEasings.getValue("ease_in")(0.9), 1e-12)
++        assertEquals(1.0, MakiEasings.getValue("ease_in")(1.0), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("ease_out")(0.0), 1e-12)
++        assertEquals(0.51, MakiEasings.getValue("ease_out")(0.3), 1e-12)
++        assertEquals(0.75, MakiEasings.getValue("ease_out")(0.5), 1e-12)
++        assertEquals(0.99, MakiEasings.getValue("ease_out")(0.9), 1e-12)
++        assertEquals(1.0, MakiEasings.getValue("ease_out")(1.0), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("ease_in_out")(0.0), 1e-12)
++        assertEquals(0.216, MakiEasings.getValue("ease_in_out")(0.3), 1e-12)
++        assertEquals(0.5, MakiEasings.getValue("ease_in_out")(0.5), 1e-12)
++        assertEquals(0.972, MakiEasings.getValue("ease_in_out")(0.9), 1e-12)
++        assertEquals(1.0, MakiEasings.getValue("ease_in_out")(1.0), 1e-12)
++        assertEquals(2.220446049250313e-16, MakiEasings.getValue("ease_out_back")(0.0), 1e-12)
++        assertEquals(0.9071322600000001, MakiEasings.getValue("ease_out_back")(0.3), 1e-12)
++        assertEquals(1.0876975, MakiEasings.getValue("ease_out_back")(0.5), 1e-12)
++        assertEquals(1.01431422, MakiEasings.getValue("ease_out_back")(0.9), 1e-12)
++        assertEquals(1.0, MakiEasings.getValue("ease_out_back")(1.0), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("hold")(0.0), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("hold")(0.3), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("hold")(0.5), 1e-12)
++        assertEquals(0.0, MakiEasings.getValue("hold")(0.9), 1e-12)
++        assertEquals(1.0, MakiEasings.getValue("hold")(1.0), 1e-12)
++    }
++
++    @Test fun transformLerpMatchesGolden() {
++        assertTransform(MakiPartTransform(dx = 10.0, dy = -4.0, rotation = 350.0, scaleX = 0.5, scaleY = 2.0, opacity = 0.8, flipX = false), MakiPartTransform(dx = 10.0, dy = -4.0, rotation = 350.0, scaleX = 0.5, scaleY = 2.0, opacity = 0.8, flipX = false).lerp(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 10.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.2, flipX = true), 0.0))
++        assertTransform(MakiPartTransform(dx = 6.0, dy = -1.0, rotation = 355.0, scaleX = 0.7071067811865476, scaleY = 1.189207115002721, opacity = 0.65, flipX = false), MakiPartTransform(dx = 10.0, dy = -4.0, rotation = 350.0, scaleX = 0.5, scaleY = 2.0, opacity = 0.8, flipX = false).lerp(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 10.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.2, flipX = true), 0.25))
++        assertTransform(MakiPartTransform(dx = 2.0, dy = 2.0, rotation = 360.0, scaleX = 1.0, scaleY = 0.7071067811865476, opacity = 0.5, flipX = true), MakiPartTransform(dx = 10.0, dy = -4.0, rotation = 350.0, scaleX = 0.5, scaleY = 2.0, opacity = 0.8, flipX = false).lerp(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 10.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.2, flipX = true), 0.5))
++        assertTransform(MakiPartTransform(dx = -2.0, dy = 5.0, rotation = 365.0, scaleX = 1.4142135623730951, scaleY = 0.42044820762685725, opacity = 0.35, flipX = true), MakiPartTransform(dx = 10.0, dy = -4.0, rotation = 350.0, scaleX = 0.5, scaleY = 2.0, opacity = 0.8, flipX = false).lerp(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 10.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.2, flipX = true), 0.75))
++        assertTransform(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 370.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.19999999999999996, flipX = true), MakiPartTransform(dx = 10.0, dy = -4.0, rotation = 350.0, scaleX = 0.5, scaleY = 2.0, opacity = 0.8, flipX = false).lerp(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 10.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.2, flipX = true), 1.0))
++        assertTransform(MakiPartTransform(dx = -1.7999999999999998, dy = 2.4, rotation = 3.0, scaleX = -0.10000000000000009, scaleY = 0.075, opacity = 0.76, flipX = false), MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = -1.0, scaleY = 0.0, opacity = 1.0, flipX = false).lerp(MakiPartTransform(dx = -6.0, dy = 8.0, rotation = 10.0, scaleX = 2.0, scaleY = 0.25, opacity = 0.2, flipX = true), 0.3))
++    }
++
++    private fun goldenTrack() = MakiPoseTrack(listOf(
++        MakiPoseKey(0.0, MakiPose("rest", mapOf("arm_l" to MakiPartTransform(rotation = -20.0))), easing = "ease_in_out"),
++        MakiPoseKey(0.4, MakiPose("raise", mapOf(
++            "arm_l" to MakiPartTransform(rotation = 60.0, dy = -5.0),
++            "head" to MakiPartTransform(rotation = 15.0))), easing = "hold"),
++        MakiPoseKey(0.8, MakiPose("rest2", mapOf("arm_l" to MakiPartTransform(rotation = -20.0))), easing = "linear"),
++    ), loop = true)
++
++    @Test fun poseTrackMatchesGolden() {
++        val track = goldenTrack()
++        run { val pose = track.poseAt(-0.1)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++        }
++        run { val pose = track.poseAt(0.0)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++        }
++        run { val pose = track.poseAt(0.2)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -2.5, rotation = 20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 7.5, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++        }
++        run { val pose = track.poseAt(0.4)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++        }
++        run { val pose = track.poseAt(0.6)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++        }
++        run { val pose = track.poseAt(0.8)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++        }
++        run { val pose = track.poseAt(1.0)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -2.499999999999999, rotation = 19.999999999999986, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 7.4999999999999964, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++        }
++        run { val pose = track.poseAt(1.6)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++        }
++        run { val pose = track.poseAt(2.2)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++        }
++    }
++
++    @Test fun poseTrackBakeMatchesGolden() {
++        val baked = goldenTrack().bake(10.0)
++        assertEquals(9, baked.size)
++        assertEquals(0.0, baked[0].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[0].second.get("arm_l"))
++        assertEquals(0.1, baked[1].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -0.78125, rotation = -7.5, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[1].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 2.34375, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[1].second.get("head"))
++        assertEquals(0.2, baked[2].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -2.5, rotation = 20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[2].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 7.5, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[2].second.get("head"))
++        assertEquals(0.3, baked[3].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -4.21875, rotation = 47.5, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[3].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 12.65625, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[3].second.get("head"))
++        assertEquals(0.4, baked[4].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[4].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[4].second.get("head"))
++        assertEquals(0.5, baked[5].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[5].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[5].second.get("head"))
++        assertEquals(0.6, baked[6].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[6].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[6].second.get("head"))
++        assertEquals(0.7, baked[7].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = -5.0, rotation = 60.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[7].second.get("arm_l"))
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 15.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[7].second.get("head"))
++        assertEquals(0.8, baked[8].first, 1e-12)
++        assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -20.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), baked[8].second.get("arm_l"))
++    }
++
++    @Test fun gaitCycleMatchesGolden() {
++        val gait = makiGaitCycle(mapOf("leg_l" to 0.0, "leg_r" to 0.5, "arm_l" to 0.5, "arm_r" to 0.0))
++        run { val pose = gait.poseAt(0.0)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 4.2862637970157365e-15, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 4.2862637970157365e-15, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 3.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(0.1)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -24.74873734152916, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 24.748737341529164, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 24.748737341529164, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -24.74873734152916, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -1.2426406871192848, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(0.2)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -35.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 35.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 35.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -35.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -3.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(0.3)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -24.74873734152917, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 24.74873734152917, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 24.74873734152917, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -24.74873734152917, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -1.2426406871192865, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(0.4)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -3.552713678800501e-15, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -3.552713678800501e-15, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 2.999999999999999, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(0.6)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 34.999999999999986, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -34.999999999999986, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -34.999999999999986, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 34.999999999999986, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -2.9999999999999982, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(0.8)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 4.2862637970157365e-15, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 4.2862637970157365e-15, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 3.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = gait.poseAt(1.0)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -34.99999999999999, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 34.99999999999999, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("arm_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 34.99999999999999, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_l"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = -34.99999999999999, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("leg_r"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = -2.999999999999999, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++    }
++
++    @Test fun idleCycleMatchesGolden() {
++        val idle = makiIdleCycle(listOf("torso", "head"))
++        run { val pose = idle.poseAt(0.0)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = idle.poseAt(0.6)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0099504938362078, scaleY = 1.0099504938362078, opacity = 1.0, flipX = false), pose.get("head"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0099504938362078, scaleY = 1.0099504938362078, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = idle.poseAt(1.2)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.02, scaleY = 1.02, opacity = 1.0, flipX = false), pose.get("head"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.02, scaleY = 1.02, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = idle.poseAt(1.8)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0099504938362078, scaleY = 1.0099504938362078, opacity = 1.0, flipX = false), pose.get("head"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0099504938362078, scaleY = 1.0099504938362078, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = idle.poseAt(2.4)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("head"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0, scaleY = 1.0, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++        run { val pose = idle.poseAt(3.0)
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0099504938362078, scaleY = 1.0099504938362078, opacity = 1.0, flipX = false), pose.get("head"))
++            assertTransform(MakiPartTransform(dx = 0.0, dy = 0.0, rotation = 0.0, scaleX = 1.0099504938362078, scaleY = 1.0099504938362078, opacity = 1.0, flipX = false), pose.get("torso"))
++        }
++    }
++}
+diff --git a/pc/src/standins/kotlin/app/absentmotion/ai/DeskBackgroundRemoval.kt b/pc/src/standins/kotlin/app/absentmotion/ai/DeskBackgroundRemoval.kt
+index 4d3aad5..c796d63 100644
+--- a/pc/src/standins/kotlin/app/absentmotion/ai/DeskBackgroundRemoval.kt
++++ b/pc/src/standins/kotlin/app/absentmotion/ai/DeskBackgroundRemoval.kt
+@@ -54,7 +54,9 @@ internal object BackgroundRemoval {
+                 coroutineContext.ensureActive()
+                 bitmap.getPixels(row, 0, width, 0, y, width, 1)
+                 for (x in 0 until width) row[x] = withMatte(row[x], alpha[y * width + x])
+-                bitmap.setPixels(row, 0, width, 0, y, width, 1)
++                // Nova despill against the refined matte, row by row.
++                val done = if (cutout.despill > 0) novaDespillArgb(row, alpha.copyOfRange(y * width, (y + 1) * width), cutout.despillStrength) else row
++                bitmap.setPixels(done, 0, width, 0, y, width, 1)
+             }
+             progress(0.9f, AppText.get(R.string.ai_saving_transparent))
+             file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { AppText.get(R.string.ai_cannot_save_image) } }
+diff --git a/shared/kotlin/app/absentmotion/ai/AiTools.kt b/shared/kotlin/app/absentmotion/ai/AiTools.kt
+index 5512f4f..cc99a3a 100644
+--- a/shared/kotlin/app/absentmotion/ai/AiTools.kt
++++ b/shared/kotlin/app/absentmotion/ai/AiTools.kt
+@@ -121,6 +121,7 @@ class AiTools(private val context: Context, private val state: EditorState, priv
+     internal var removal by mutableStateOf(RemoveSelection())
+     internal var subject by mutableStateOf<List<Tap>>(emptyList())
+     internal var edge by mutableStateOf(MatteEdge())
++    internal var despill by mutableIntStateOf(0)
+     private var job: Job? = null
+     private val unlock = Unlock()
+     var risk by mutableStateOf<RiskAsk?>(null)
+@@ -198,7 +199,7 @@ class AiTools(private val context: Context, private val state: EditorState, priv
+             return
+         }
+         if (action == AiAction.Background && !confirmed) {
+-            if (retry != action) Cutout.parse(layer.backgroundMark?.node?.get("option")).let { subject = it.keep; edge = it.edge }
++            if (retry != action) Cutout.parse(layer.backgroundMark?.node?.get("option")).let { subject = it.keep; edge = it.edge; despill = it.despill }
+             dismiss()
+             cutoutQuality = if (AiModel.Cutout.installed(context)) CutoutQuality.Best else CutoutQuality.Standard
+             cutoutSetup = layer
+@@ -314,7 +315,7 @@ class AiTools(private val context: Context, private val state: EditorState, priv
+                     val mark = layer.backgroundMark?.takeIf { action == AiAction.Background }
+                     val source = if (action == AiAction.Noise) layer.node["src"]!! else mark?.original ?: layer.node["fillImage"]!!
+                     val original = state.scene.media(source) ?: mark?.media
+-                    val cutout = Cutout(subject, edge)
++                    val cutout = Cutout(subject, edge, despill)
+                     val window = if (action == AiAction.Noise) layer.noiseWindow else NoiseWindow()
+                     val fast = noiseFast
+                     var note: Int? = null
+diff --git a/shared/kotlin/app/absentmotion/ai/BestCutout.kt b/shared/kotlin/app/absentmotion/ai/BestCutout.kt
+index 8729275..30a711a 100644
+--- a/shared/kotlin/app/absentmotion/ai/BestCutout.kt
++++ b/shared/kotlin/app/absentmotion/ai/BestCutout.kt
+@@ -138,7 +138,9 @@ internal object BestCutout {
+         for (y in 0 until height) {
+             getPixels(row, 0, width, 0, y, width, 1)
+             for (x in 0 until width) row[x] = (row[x] and 0x00FFFFFF) or ((refined[y * width + x].toInt() and 0xFF) shl 24)
+-            setPixels(row, 0, width, 0, y, width, 1)
++            // Nova despill against the refined matte, row by row.
++            val done = if (cutout.despill > 0) novaDespillArgb(row, refined.copyOfRange(y * width, (y + 1) * width), cutout.despillStrength) else row
++            setPixels(done, 0, width, 0, y, width, 1)
+         }
+     }
+ 
+diff --git a/shared/kotlin/app/absentmotion/ai/MatteRefine.kt b/shared/kotlin/app/absentmotion/ai/MatteRefine.kt
+index bcb03a6..44622be 100644
+--- a/shared/kotlin/app/absentmotion/ai/MatteRefine.kt
++++ b/shared/kotlin/app/absentmotion/ai/MatteRefine.kt
+@@ -18,6 +18,7 @@ private const val SOFT_STEP = 0.4f
+ private const val SPREAD_ZERO = BAND / 2 + 1
+ private const val PICK_PIXELS = 2_000_000
+ internal const val MAX_TAPS = 8
++internal const val MAX_DESPILL = 10
+ 
+ internal typealias Tap = Pair<Float, Float>
+ 
+@@ -240,13 +241,16 @@ internal data class MatteEdge(val softness: Int = 0, val grow: Int = 0) {
+     }
+ }
+ 
+-internal class Cutout(val keep: List<Tap> = emptyList(), val edge: MatteEdge = MatteEdge()) {
+-    val plain: Boolean get() = keep.isEmpty() && edge == MatteEdge()
++internal class Cutout(val keep: List<Tap> = emptyList(), val edge: MatteEdge = MatteEdge(), val despill: Int = 0) {
++    val plain: Boolean get() = keep.isEmpty() && edge == MatteEdge() && despill == 0
+ 
+-    val option: String? get() = if (plain) null else "soft=${edge.softness};grow=${edge.grow};keep=" +
++    /** Nova despill strength 0..1 (slider is 0..MAX_DESPILL). */
++    val despillStrength: Double get() = despill.coerceIn(0, MAX_DESPILL) / MAX_DESPILL.toDouble()
++
++    val option: String? get() = if (plain) null else "soft=${edge.softness};grow=${edge.grow};despill=$despill;keep=" +
+         keep.joinToString(",") { (u, v) -> String.format(Locale.US, "%.4f:%.4f", u, v) }
+ 
+-    fun turned(turn: Int): Cutout = if (keep.isEmpty()) this else Cutout(keep.map { (u, v) -> frameToView(u, v, turn) }, edge)
++    fun turned(turn: Int): Cutout = if (keep.isEmpty()) this else Cutout(keep.map { (u, v) -> frameToView(u, v, turn) }, edge, despill)
+ 
+     fun refine(alpha: ByteArray, width: Int, height: Int): ByteArray {
+         if (keep.isNotEmpty()) clearUnpicked(alpha, width, height, keep)
+@@ -261,7 +265,8 @@ internal class Cutout(val keep: List<Tap> = emptyList(), val edge: MatteEdge = M
+                 (u to v).takeIf { u in 0f..1f && v in 0f..1f }
+             }
+             return Cutout(keep.take(MAX_TAPS), MatteEdge(parts["soft"]?.toIntOrNull()?.coerceIn(0, MatteEdge.MAX_SOFTNESS) ?: 0,
+-                parts["grow"]?.toIntOrNull()?.coerceIn(-MatteEdge.MAX_GROW, MatteEdge.MAX_GROW) ?: 0))
++                parts["grow"]?.toIntOrNull()?.coerceIn(-MatteEdge.MAX_GROW, MatteEdge.MAX_GROW) ?: 0),
++                parts["despill"]?.toIntOrNull()?.coerceIn(0, MAX_DESPILL) ?: 0)
+         }
+     }
+ }
+diff --git a/shared/kotlin/app/absentmotion/ai/NovaCore.kt b/shared/kotlin/app/absentmotion/ai/NovaCore.kt
+new file mode 100644
+index 0000000..aac7834
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ai/NovaCore.kt
+@@ -0,0 +1,68 @@
++// Nova Vision mask post-processing: despill.
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/apps/nova.py in the aurea-plugins repository (despill); the
++// numeric oracle is the golden-vector set generated from that original
++// (see NovaCoreTest).  Wired into the image background-removal path:
++// Cutout carries a despill strength (option string + setup-dialog
++// slider) and both cut-out engines (BestCutout, BackgroundRemoval)
++// apply it to the refined matte result, so edge pixels stop carrying
++// the removed background's colour fringe.
++//
++// Not ported: feather/morph mask refinement (the host already has a
++// stronger distance-field version -- MatteEdge softness/grow in
++// MatteRefine.kt), ML request/tile/slow-mo planning (native tiling and
++// host slow-mo planning already own those), the classical reference
++// backend and the template project generator (no host Scene mapping
++// for generated templates yet).  Those stay Python-only.
++
++package app.absentmotion.ai
++
++import kotlin.math.roundToInt
++
++private fun clamp01(v: Double): Double = minOf(1.0, maxOf(0.0, v))
++
++/**
++ * Nova despill for one pixel, channels in 0..1: pull the colour toward
++ * grey in proportion to `strength * (1 - alpha)` -- fully opaque
++ * interior pixels are untouched.  Returns (r, g, b); alpha passes
++ * through unchanged in the caller, as in the original.
++ */
++internal fun novaDespillPixel(
++    r: Double, g: Double, b: Double, alpha: Double, strength: Double,
++): DoubleArray {
++    val k = strength * (1.0 - alpha)
++    if (k <= 0) return doubleArrayOf(r, g, b)
++    val grey = (r + g + b) / 3
++    return doubleArrayOf(
++        clamp01(r + (grey - r) * k),
++        clamp01(g + (grey - g) * k),
++        clamp01(b + (grey - b) * k),
++    )
++}
++
++/**
++ * Apply [novaDespillPixel] to packed ARGB pixels against a matte.
++ * [alpha] is the refined matte (0..255 per pixel, same length as
++ * [pixels]); the pixels' own alpha byte is preserved.  Strength 0
++ * returns the input unchanged.
++ */
++internal fun novaDespillArgb(pixels: IntArray, alpha: ByteArray, strength: Double): IntArray {
++    if (strength <= 0) return pixels
++    val out = IntArray(pixels.size)
++    for (i in pixels.indices) {
++        val px = pixels[i]
++        val a = (alpha.getOrElse(i) { 0 }.toInt() and 0xFF) / 255.0
++        val rgb = novaDespillPixel(
++            ((px shr 16) and 0xFF) / 255.0,
++            ((px shr 8) and 0xFF) / 255.0,
++            (px and 0xFF) / 255.0,
++            a, strength,
++        )
++        out[i] = (px and 0xFF000000.toInt()) or
++            ((rgb[0] * 255).roundToInt() shl 16) or
++            ((rgb[1] * 255).roundToInt() shl 8) or
++            (rgb[2] * 255).roundToInt()
++    }
++    return out
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/MakiCycleBake.kt b/shared/kotlin/app/absentmotion/editor/MakiCycleBake.kt
+new file mode 100644
+index 0000000..e1e5475
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/MakiCycleBake.kt
+@@ -0,0 +1,113 @@
++// Maki gait/idle cycles baked into a sprite layer's transform keys.
++//
++// The Maki pose core (model/MakiCore.kt) generates looping pose
++// tracks for a part rig the host does not have; what transfers to a
++// single sprite layer is the whole-character motion those tracks
++// carry: the gait torso bob (dy, twice per cycle) becomes location-y
++// keyframes and the idle breathing swell becomes scale keyframes.
++// Values compose with the layer's existing animation (sampled from
++// the pre-bake keys), baked keys are tagged gen="maki" so re-baking
++// or removing replaces exactly them and nothing the user keyed.
++
++package app.absentmotion.editor
++
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.MakiPoseTrack
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.floats
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.makiGaitCycle
++import app.absentmotion.model.makiIdleCycle
++import app.absentmotion.model.valueAt
++import app.absentmotion.model.withKeyframes
++import kotlin.math.ceil
++
++internal const val MakiKeyTag = "maki"
++
++internal enum class MakiCycle(val periodSeconds: Double) {
++    Gait(0.8),
++    Idle(2.4),
++}
++
++private fun Layer.makiKeys(ref: PropRef): List<Keyframe> =
++    element(ref)?.keyframes.orEmpty().filter { it.gen == MakiKeyTag }
++
++internal val Layer.hasMakiCycle: Boolean
++    get() = makiKeys(PropRef.Location).isNotEmpty() || makiKeys(PropRef.Scale).isNotEmpty()
++
++private fun Layer.withoutMakiKeys(ref: PropRef): Layer {
++    val element = element(ref) ?: return this
++    val kept = element.keyframes.filterNot { it.gen == MakiKeyTag }
++    if (kept.size == element.keyframes.size) return this
++    // Dropping the last key would leave an empty element with no value;
++    // keep the sampled mid value so the transform survives removal.
++    return if (kept.isEmpty()) {
++        // The bake recorded the pre-bake static value on its first key.
++        val fallback = element.keyframes.firstOrNull { it.gen == MakiKeyTag }
++            ?.extra?.get("base") ?: element.valueAt(0.5f)
++        withElement(ref, XmlNode(element.name,
++            if (fallback != null) linkedMapOf("value" to fallback) else element.attrs))
++    } else {
++        withElement(ref, element.withKeyframes(kept))
++    }
++}
++
++/** Remove a previously baked Maki cycle, keeping user keys. */
++internal fun Layer.withoutMakiCycle(): Layer =
++    withoutMakiKeys(PropRef.Location).withoutMakiKeys(PropRef.Scale)
++
++/**
++ * Bake [cycle] across the layer's whole span.  Returns null when the
++ * layer has no duration to bake over.  Sample step is period/8,
++ * widened so a long layer stays under ~400 baked keys.
++ */
++internal fun Layer.withMakiCycle(cycle: MakiCycle): Layer? {
++    val spanMs = endTime - startTime
++    if (spanMs <= 0) return null
++    val spanSeconds = spanMs / 1000.0
++    val track: MakiPoseTrack = when (cycle) {
++        // Limb swings have no single-sprite counterpart; the torso bob
++        // is the transferable part (limbs map stays the Python default
++        // phases so the track is the real gait track, not a stub).
++        MakiCycle.Gait -> makiGaitCycle(
++            mapOf("leg_l" to 0.0, "leg_r" to 0.5, "arm_l" to 0.5, "arm_r" to 0.0),
++            period = cycle.periodSeconds,
++        )
++        MakiCycle.Idle -> makiIdleCycle(listOf("torso"), period = cycle.periodSeconds)
++    }
++    val ref = if (cycle == MakiCycle.Gait) PropRef.Location else PropRef.Scale
++    val base = withoutMakiCycle()
++    val element = base.element(ref)
++    val defaults = if (cycle == MakiCycle.Gait) floatArrayOf(0f, 0f, 0f) else floatArrayOf(1f, 1f)
++    val stepSeconds = maxOf(cycle.periodSeconds / 8, spanSeconds / 400)
++    val steps = ceil(spanSeconds / stepSeconds).toInt().coerceAtLeast(1)
++    val kept = element?.keyframes.orEmpty().filterNot { it.gen == MakiKeyTag }
++    val baked = (0..steps).map { i ->
++        val seconds = minOf(spanSeconds, i * stepSeconds)
++        val t = (seconds / spanSeconds).toFloat().coerceIn(0f, 1f)
++        val current = floats(element?.valueAt(t), defaults)
++        val pose = track.poseAt(seconds).get("torso")
++        val value = when (cycle) {
++            MakiCycle.Gait -> floatArrayOf(
++                current.getOrElse(0) { 0f },
++                current.getOrElse(1) { 0f } + pose.dy.toFloat(),
++                current.getOrElse(2) { 0f },
++            )
++            MakiCycle.Idle -> floatArrayOf(
++                current.getOrElse(0) { 1f } * pose.scaleX.toFloat(),
++                current.getOrElse(1) { 1f } * pose.scaleY.toFloat(),
++            )
++        }
++        Keyframe(t, formatFloats(value), gen = MakiKeyTag,
++            extra = if (i == 0 && kept.isEmpty()) mapOf("base" to formatFloats(floats(element?.valueAt(0f), defaults))) else emptyMap())
++    }
++    // User keys inside the baked span would fight the sampled keys;
++    // they were already composed into the samples, so drop the ones
++    // the bake covers and keep any outside it (none: bake is full-span).
++    val merged = (kept.filter { it.t < 0f || it.t > 1f } + baked).sortedBy { it.t }
++    val node = element ?: XmlNode(ref.name)
++    return base.withElement(ref, node.withKeyframes(merged))
++}
+diff --git a/shared/kotlin/app/absentmotion/model/MakiCore.kt b/shared/kotlin/app/absentmotion/model/MakiCore.kt
+new file mode 100644
+index 0000000..5bb3a57
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/model/MakiCore.kt
+@@ -0,0 +1,174 @@
++// Maki Motion character-animation core (pose half): per-part transform
++// deltas, pose blending, a keyframed pose track with per-segment easing
++// and looping, and the procedural gait / idle cycle generators.
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/apps/maki.py in the aurea-plugins repository; the numeric
++// oracle is the golden-vector set generated from that original (see
++// MakiCoreTest).  Wired into the Sprite Controller panel through
++// editor/MakiCycleBake.kt, which bakes a gait torso bob / idle
++// breathing swell into the sprite layer's location/scale keyframes.
++//
++// Not ported: CharacterRig FK evaluation and Pose.mirrored (the host
++// has no sprite-part rig model to evaluate against -- puppet pins and
++// sprite states are different models), AE project import, home layout
++// and the pack downloader (no host entry points).  Those stay
++// Python-only until the host grows the matching surfaces.
++//
++// Python semantics preserved: % is floor-modulo (angle lerp, track
++// looping), round() is banker's rounding (bake sample count).
++
++package app.absentmotion.model
++
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.floor
++import kotlin.math.pow
++import kotlin.math.sin
++
++internal val MakiEasings: Map<String, (Double) -> Double> = mapOf(
++    "linear" to { u -> u },
++    "ease_in" to { u -> u * u },
++    "ease_out" to { u -> 1 - (1 - u).pow(2) },
++    "ease_in_out" to { u -> u * u * (3 - 2 * u) },
++    "ease_out_back" to { u -> 1 + 2.70158 * (u - 1).pow(3) + 1.70158 * (u - 1).pow(2) },
++    "hold" to { u -> if (u < 1.0) 0.0 else 1.0 },
++)
++
++private fun floorMod(a: Double, b: Double): Double = a - b * floor(a / b)
++
++/** Interpolate degrees along the shortest arc (350 -> 10 passes 0). */
++internal fun makiAngleLerp(a: Double, b: Double, u: Double): Double {
++    val d = floorMod(b - a + 180.0, 360.0) - 180.0
++    return a + d * u
++}
++
++/** Delta applied on top of a part's rest transform. */
++internal data class MakiPartTransform(
++    val dx: Double = 0.0,
++    val dy: Double = 0.0,
++    val rotation: Double = 0.0,
++    val scaleX: Double = 1.0,
++    val scaleY: Double = 1.0,
++    val opacity: Double = 1.0,
++    val flipX: Boolean = false,
++) {
++    fun lerp(other: MakiPartTransform, u: Double): MakiPartTransform = MakiPartTransform(
++        dx = dx + (other.dx - dx) * u,
++        dy = dy + (other.dy - dy) * u,
++        rotation = makiAngleLerp(rotation, other.rotation, u),
++        // Geometric interpolation keeps scale positive and symmetric.
++        scaleX = if (scaleX > 0 && other.scaleX > 0) scaleX * (other.scaleX / scaleX).pow(u)
++            else scaleX + (other.scaleX - scaleX) * u,
++        scaleY = if (scaleY > 0 && other.scaleY > 0) scaleY * (other.scaleY / scaleY).pow(u)
++            else scaleY + (other.scaleY - scaleY) * u,
++        opacity = opacity + (other.opacity - opacity) * u,
++        flipX = if (u < 0.5) flipX else other.flipX,
++    )
++}
++
++internal data class MakiPose(
++    val name: String = "",
++    val parts: Map<String, MakiPartTransform> = emptyMap(),
++) {
++    fun get(part: String): MakiPartTransform = parts[part] ?: MakiPartTransform()
++
++    fun blend(other: MakiPose, u: Double, name: String = ""): MakiPose {
++        val keys = parts.keys + other.parts.keys
++        return MakiPose(
++            name.ifEmpty { "${this.name}+${other.name}" },
++            keys.associateWith { get(it).lerp(other.get(it), u) },
++        )
++    }
++}
++
++internal data class MakiPoseKey(
++    val time: Double,
++    val pose: MakiPose,
++    /** Easing of the segment *leaving* this key. */
++    val easing: String = "ease_in_out",
++)
++
++/** Keyframe track of poses with per-segment easing and looping. */
++internal class MakiPoseTrack(keys: List<MakiPoseKey>, val loop: Boolean = false) {
++    val keys: List<MakiPoseKey> = keys.sortedBy { it.time }
++
++    init {
++        require(this.keys.isNotEmpty()) { "pose track needs at least one key" }
++        for (k in this.keys) require(k.easing in MakiEasings) { "unknown easing '${k.easing}'" }
++    }
++
++    val duration: Double get() = keys.last().time - keys.first().time
++
++    fun poseAt(time: Double): MakiPose {
++        if (keys.size == 1 || duration <= 0) return keys.first().pose
++        var t = time
++        if (loop) t = keys.first().time + floorMod(time - keys.first().time, duration)
++        if (t <= keys.first().time) return keys.first().pose
++        if (t >= keys.last().time) return keys.last().pose
++        for (i in 0 until keys.size - 1) {
++            val a = keys[i]
++            val b = keys[i + 1]
++            if (t in a.time..b.time) {
++                val u = (t - a.time) / (b.time - a.time)
++                return a.pose.blend(b.pose, MakiEasings.getValue(a.easing)(u),
++                    name = "${a.pose.name}->${b.pose.name}")
++            }
++        }
++        return keys.last().pose
++    }
++
++    /** Sample the track at a frame rate (host timeline injection). */
++    fun bake(fps: Double): List<Pair<Double, MakiPose>> {
++        require(fps > 0) { "fps must be positive" }
++        // Python round() is banker's rounding, as is Math.rint.
++        val n = maxOf(1, Math.rint(duration * fps).toInt())
++        val t0 = keys.first().time
++        return (0..n).map { i -> (t0 + i / fps) to poseAt(t0 + i / fps) }
++    }
++}
++
++/**
++ * Procedural walk cycle: limbs swing sinusoidally at phase offsets.
++ * [limbs] maps part name -> phase in cycles (left leg 0, right leg
++ * 0.5, arms opposite their same-side leg).  The torso bobs twice per
++ * cycle.  Returns a looping track the caller can retime/scale.
++ */
++internal fun makiGaitCycle(
++    limbs: Map<String, Double>,
++    period: Double = 0.8,
++    swingDeg: Double = 35.0,
++    bobPx: Double = 6.0,
++    torso: String? = "torso",
++    steps: Int = 8,
++): MakiPoseTrack {
++    require(period > 0 && steps >= 2) { "period > 0 and steps >= 2 required" }
++    val keys = (0..steps).map { i ->
++        val phase = i.toDouble() / steps
++        val parts = LinkedHashMap<String, MakiPartTransform>()
++        for ((name, ph) in limbs) {
++            parts[name] = MakiPartTransform(rotation = swingDeg * sin(2 * PI * (phase + ph)))
++        }
++        if (torso != null) {
++            parts[torso] = MakiPartTransform(dy = -bobPx * abs(sin(PI * phase * 2)) + bobPx / 2)
++        }
++        MakiPoseKey(phase * period, MakiPose(String.format(java.util.Locale.US, "gait@%.2f", phase), parts), easing = "linear")
++    }
++    return MakiPoseTrack(keys, loop = true)
++}
++
++/** Gentle breathing loop: scale swell on the named parts. */
++internal fun makiIdleCycle(
++    partsBreathe: List<String>,
++    period: Double = 2.4,
++    amount: Double = 0.02,
++): MakiPoseTrack {
++    val keys = listOf(0.0 to 1.0, 0.5 to 1.0 + amount, 1.0 to 1.0).mapIndexed { i, (phase, s) ->
++        MakiPoseKey(
++            phase * period,
++            MakiPose("idle$i", partsBreathe.associateWith { MakiPartTransform(scaleX = s, scaleY = s) }),
++            easing = "ease_in_out",
++        )
++    }
++    return MakiPoseTrack(keys, loop = true)
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/effects/AiBrowser.kt b/shared/kotlin/app/absentmotion/ui/editor/effects/AiBrowser.kt
+index 4816628..922b00c 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/effects/AiBrowser.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/effects/AiBrowser.kt
+@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.IntOffset
+ import androidx.compose.ui.unit.IntSize
+ import app.absentmotion.ai.BestCutout
+ import app.absentmotion.ai.CutoutChoice
++import app.absentmotion.ai.MAX_DESPILL
+ import app.absentmotion.ai.MAX_TAPS
+ import app.absentmotion.ai.MatteEdge
+ import app.absentmotion.ai.backgroundMark
+@@ -386,6 +387,9 @@ internal fun AiCutoutDialog(tools: AiTools, scene: Scene) {
+         text = {
+             Column(Modifier.verticalScroll(rememberScrollState())) {
+                 SubjectPicker(picture, turn, tools.subject, stringResource(R.string.subject_hint_photo)) { tools.subject = it }
++                EdgeSlider(stringResource(R.string.cutout_softness), tools.edge.softness, 0..MatteEdge.MAX_SOFTNESS) { tools.edge = tools.edge.copy(softness = it) }
++                EdgeSlider(stringResource(R.string.cutout_grow_shrink), tools.edge.grow, -MatteEdge.MAX_GROW..MatteEdge.MAX_GROW) { tools.edge = tools.edge.copy(grow = it) }
++                EdgeSlider(stringResource(R.string.cutout_despill), tools.despill, 0..MAX_DESPILL) { tools.despill = it }
+                 if (BestCutout.offered) CutoutQualityChoice(tools, size, bestInstalled)
+             }
+         },
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt
+index df519f7..1265a31 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt
+@@ -23,7 +23,11 @@ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.unit.Dp
++import app.absentmotion.editor.MakiCycle
+ import app.absentmotion.editor.SpriteKeyTag
++import app.absentmotion.editor.hasMakiCycle
++import app.absentmotion.editor.withMakiCycle
++import app.absentmotion.editor.withoutMakiCycle
+ import app.absentmotion.model.PropRef
+ import app.absentmotion.ui.editor.ChromeIcons
+ import app.absentmotion.ui.editor.TimelineMath
+@@ -618,6 +622,18 @@ private fun SpriteSetup(state: EditorState, layer: Layer, advanced: Boolean, onA
+                 chosenId = created.id
+             }
+         }
++        Text(stringResource(R.string.sprite_maki_cycle), Modifier.padding(top = 10.dp), color = Am.Caption, fontSize = 13.sp)
++        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Chip(stringResource(R.string.sprite_maki_gait), true, Modifier.weight(1f)) {
++                state.editSelected { it.withMakiCycle(MakiCycle.Gait) ?: it }
++            }
++            Chip(stringResource(R.string.sprite_maki_idle), true, Modifier.weight(1f)) {
++                state.editSelected { it.withMakiCycle(MakiCycle.Idle) ?: it }
++            }
++            Chip(stringResource(R.string.sprite_maki_clear), layer.hasMakiCycle, Modifier.weight(1f)) {
++                state.editSelected { it.withoutMakiCycle() }
++            }
++        }
+         val forced = layer.spriteOverrideAt(state.sampleMs.toDouble())
+         Text(stringResource(R.string.sprite_override_label), Modifier.padding(top = 10.dp), color = Am.Caption, fontSize = 13.sp)
+         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 18ef6cc..1e6a90d 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -2712,6 +2712,7 @@
+     <string name="cutout_edge">Cut-out Edge</string>
+     <string name="cutout_softness">Softness</string>
+     <string name="cutout_grow_shrink">Grow / Shrink</string>
++    <string name="cutout_despill">Despill</string>
+     <string name="cutout_edge_hint">Soften the edge of the cut-out, or move it out or in. The preview changes as you drag.</string>
+     <string name="cutout_edge_reset">Reset</string>
+     <string name="cutout_edge_photo">The edge is set when the cut-out is made. To change it, run Remove Background again: it starts again from the original photo.</string>
+@@ -3606,6 +3607,10 @@
+     <string name="sprite_slice_sheet">Sprite Sheet</string>
+     <string name="sprite_override_label">Timeline State</string>
+     <string name="sprite_auto">Auto</string>
++    <string name="sprite_maki_cycle">Character Cycle</string>
++    <string name="sprite_maki_gait">Walk Bob</string>
++    <string name="sprite_maki_idle">Idle Breathe</string>
++    <string name="sprite_maki_clear">Clear Cycle</string>
+     <string name="sprite_fps">FPS</string>
+     <string name="sprite_loop">Loop</string>
+     <string name="sprite_flip_h">Flip H</string>

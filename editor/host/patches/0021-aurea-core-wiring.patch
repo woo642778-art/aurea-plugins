@@ -1,0 +1,1562 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/effects/AureaCoreTest.kt b/android/src/test/kotlin/app/absentmotion/effects/AureaCoreTest.kt
+new file mode 100644
+index 0000000..1f287d2
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/effects/AureaCoreTest.kt
+@@ -0,0 +1,576 @@
++package app.absentmotion.effects
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0021): AUREA core
++// tests. Expected values are golden vectors generated from the Python
++// original editor/apps/aurea.py by editor/tools/gen_golden_aurea.py
++// (oracle: editor/verify/golden_aurea.json, drift-checked by
++// editor/tools/golden_aurea_check.py). AbsentMotion is Apache-2.0;
++// this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Assert.fail
++import org.junit.Test
++
++class AureaCoreTest {
++    private fun entries() = listOf(
++        AureaEntry(id = "x.blur", name = "Blur", kind = "shader",
++            category = "Blur", vendor = "AE", status = "available",
++            params = 5, presets = 3, search = "ae blur"),
++        AureaEntry(id = "x.gaussian-blur", name = "Gaussian Blur", kind = "shader",
++            category = "Blur", vendor = "AE", status = "available",
++            params = 8, presets = 9, search = "ae blur gaussian"),
++        AureaEntry(id = "x.blur-dissolve", name = "BCC Blur Dissolve", kind = "shader",
++            category = "Blur", vendor = "BCC", status = "available",
++            params = 20, presets = 1, search = "bcc blur dissolve"),
++        AureaEntry(id = "x.lens-flare", name = "Lens Flare", kind = "shader",
++            category = "Light", vendor = "AE", status = "available",
++            params = 12, presets = 6, search = "ae flare lens"),
++        AureaEntry(id = "x.anamorphic", name = "Anamorphic Lens Flares", kind = "shader",
++            category = "Light", vendor = "Sapphire", status = "available",
++            params = 40, presets = 12, search = "anamorphic flares lens sapphire"),
++        AureaEntry(id = "x.deep-glow", name = "Deep Glow", kind = "shader",
++            category = "Glow", vendor = "PluginEverything", status = "available",
++            params = 30, presets = 20, search = "deep glow plugineverything"),
++        AureaEntry(id = "x.glow-audio", name = "Glow Tone", kind = "audio",
++            category = "Audio", vendor = "AE", status = "available",
++            params = 4, presets = 2, search = "ae audio glow tone"),
++        AureaEntry(id = "x.old-blur", name = "Blur (Legacy)", kind = "shader",
++            category = "Blur", vendor = "AE", status = "pending",
++            params = 3, presets = 0, search = "ae blur legacy"),
++        AureaEntry(id = "x.unblur", name = "Unblur", kind = "shader",
++            category = "Sharpen", vendor = "REVision", status = "available",
++            params = 6, presets = 4, search = "revision sharpen unblur"),
++        AureaEntry(id = "x.halftone", name = "Halftone", kind = "panel",
++            category = "Stylize", vendor = "4i", status = "available",
++            params = 102, presets = 14, search = "4i halftone panel stylize"),
++    )
++
++    private fun params() = listOf(
++        AureaParam(id = "amount", label = "Amount", type = "float", default = 0.5, hasDefault = true, min = 0.0, max = 1.0, step = 0.05),
++        AureaParam(id = "radius", label = "Radius", type = "float", default = 10.0, hasDefault = true, min = 0.0, max = 100.0),
++        AureaParam(id = "enabled", label = "Enabled", type = "switch", default = true, hasDefault = true),
++        AureaParam(id = "mode", label = "Mode", type = "choice", default = 1, hasDefault = true, options = listOf("Fast", "Quality", "Ultra")),
++        AureaParam(id = "tint", label = "Tint", type = "color", default = "#FF8000", hasDefault = true),
++        AureaParam(id = "center", label = "Center", type = "point", default = listOf(0.5, 0.5), hasDefault = true, min = -1.0, max = 2.0),
++        AureaParam(id = "v3ShowColor", label = "Show: Color", type = "switch", default = false, hasDefault = true),
++        AureaParam(id = "hue", label = "Hue Shift", type = "float", default = 0.0, hasDefault = true, min = -180.0, max = 180.0, `when` = mapOf("v3ShowColor" to listOf(1))),
++        AureaParam(id = "sat", label = "Saturation", type = "float", default = 1.0, hasDefault = true, min = 0.0, max = 2.0, `when` = mapOf("v3ShowColor" to listOf(1), "mode" to listOf(1, 2))),
++        AureaParam(id = "orphan", label = "Orphan Knob", type = "float", default = 0.25, hasDefault = true, `when` = mapOf("noSuchGate" to listOf(1))),
++        AureaParam(id = "layer", label = "Layer", type = "layerImage", default = "", hasDefault = true),
++    )
++
++    private fun presets() = mapOf(
++        "soft" to mapOf("amount" to 0.25, "radius" to 250.0, "mode" to "Ultra", "tint" to listOf(1.0, 0.0, 0.5), "center" to listOf(3.0, 0.25), "enabled" to 0, "bogus" to 1, "hue" to "loud"),
++        "hard" to mapOf("amount" to 1.0, "mode" to 7, "tint" to "#00FF0080"),
++    )
++
++    private fun assertValue(expected: Any?, actual: Any?) {
++        when {
++            expected is Number && actual is Number ->
++                assertEquals(expected.toDouble(), actual.toDouble(), 1e-12)
++            expected is List<*> && actual is List<*> -> {
++                assertEquals(expected.size, actual.size)
++                expected.zip(actual).forEach { (e, a) -> assertValue(e, a) }
++            }
++            else -> assertEquals(expected, actual)
++        }
++    }
++
++    @Test fun catalogSearchMatchesGolden() {
++        run { // case 0: {"query": "blur"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "blur")
++            assertEquals(listOf("x.blur", "x.old-blur", "x.blur-dissolve", "x.gaussian-blur", "x.unblur"), r.entries.map { it.id })
++            assertEquals(5, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 5), "category" to mapOf("Blur" to 4, "Sharpen" to 1), "vendor" to mapOf("AE" to 3, "BCC" to 1, "REVision" to 1), "status" to mapOf("available" to 4, "pending" to 1)), r.facets)
++        }
++        run { // case 1: {"query": "lens fl"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "lens fl")
++            assertEquals(listOf("x.lens-flare", "x.anamorphic"), r.entries.map { it.id })
++            assertEquals(2, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 2), "category" to mapOf("Light" to 2), "vendor" to mapOf("AE" to 1, "Sapphire" to 1), "status" to mapOf("available" to 2)), r.facets)
++        }
++        run { // case 2: {"query": "Lens Flare"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "Lens Flare")
++            assertEquals(listOf("x.lens-flare", "x.anamorphic"), r.entries.map { it.id })
++            assertEquals(2, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 2), "category" to mapOf("Light" to 2), "vendor" to mapOf("AE" to 1, "Sapphire" to 1), "status" to mapOf("available" to 2)), r.facets)
++        }
++        run { // case 3: {"query": "glow", "kind": "shader"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "glow", kind = "shader")
++            assertEquals(listOf("x.deep-glow"), r.entries.map { it.id })
++            assertEquals(1, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 1), "category" to mapOf("Glow" to 1), "vendor" to mapOf("PluginEverything" to 1), "status" to mapOf("available" to 1)), r.facets)
++        }
++        run { // case 4: {"query": "blur", "vendor": "BCC"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "blur", vendor = "BCC")
++            assertEquals(listOf("x.blur-dissolve"), r.entries.map { it.id })
++            assertEquals(1, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 1), "category" to mapOf("Blur" to 1), "vendor" to mapOf("BCC" to 1), "status" to mapOf("available" to 1)), r.facets)
++        }
++        run { // case 5: {"query": "", "sort": "presets", "page_size": 4, "page": 1}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "", page = 1, pageSize = 4, sort = "presets")
++            assertEquals(listOf("x.lens-flare", "x.unblur", "x.blur", "x.glow-audio"), r.entries.map { it.id })
++            assertEquals(10, r.total)
++            assertEquals(1, r.page)
++            assertEquals(3, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 8, "panel" to 1, "audio" to 1), "category" to mapOf("Glow" to 1, "Stylize" to 1, "Light" to 2, "Blur" to 4, "Sharpen" to 1, "Audio" to 1), "vendor" to mapOf("PluginEverything" to 1, "4i" to 1, "Sapphire" to 1, "AE" to 5, "REVision" to 1, "BCC" to 1), "status" to mapOf("available" to 9, "pending" to 1)), r.facets)
++        }
++        run { // case 6: {"query": "", "sort": "name", "page_size": 3, "page": 9}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "", page = 9, pageSize = 3, sort = "name")
++            assertEquals(listOf("x.unblur"), r.entries.map { it.id })
++            assertEquals(10, r.total)
++            assertEquals(3, r.page)
++            assertEquals(4, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 8, "audio" to 1, "panel" to 1), "category" to mapOf("Light" to 2, "Blur" to 4, "Glow" to 1, "Audio" to 1, "Stylize" to 1, "Sharpen" to 1), "vendor" to mapOf("Sapphire" to 1, "BCC" to 1, "AE" to 5, "PluginEverything" to 1, "4i" to 1, "REVision" to 1), "status" to mapOf("available" to 9, "pending" to 1)), r.facets)
++        }
++        run { // case 7: {"query": "blur", "min_presets": 5}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "blur", minPresets = 5)
++            assertEquals(listOf("x.gaussian-blur"), r.entries.map { it.id })
++            assertEquals(1, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 1), "category" to mapOf("Blur" to 1), "vendor" to mapOf("AE" to 1), "status" to mapOf("available" to 1)), r.facets)
++        }
++        run { // case 8: {"query": "zzqq"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "zzqq")
++            assertEquals(listOf(), r.entries.map { it.id })
++            assertEquals(0, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf(), "category" to mapOf(), "vendor" to mapOf(), "status" to mapOf()), r.facets)
++        }
++        run { // case 9: {"query": "blur", "favourites": ["x.unblur"], "recents": ["x.gaussian-blur", "x.blur"]}
++            val catalog = AureaCatalog(entries())
++            catalog.setFavourite("x.unblur")
++            catalog.markUsed("x.blur")
++            catalog.markUsed("x.gaussian-blur")
++            val r = catalog.search(query = "blur")
++            assertEquals(listOf("x.blur", "x.old-blur", "x.gaussian-blur", "x.blur-dissolve", "x.unblur"), r.entries.map { it.id })
++            assertEquals(5, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 5), "category" to mapOf("Blur" to 4, "Sharpen" to 1), "vendor" to mapOf("AE" to 3, "BCC" to 1, "REVision" to 1), "status" to mapOf("available" to 4, "pending" to 1)), r.facets)
++        }
++        run { // case 10: {"query": "", "favourites_only": true, "favourites": ["x.deep-glow"]}
++            val catalog = AureaCatalog(entries())
++            catalog.setFavourite("x.deep-glow")
++            val r = catalog.search(query = "", favouritesOnly = true)
++            assertEquals(listOf("x.deep-glow"), r.entries.map { it.id })
++            assertEquals(1, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 1), "category" to mapOf("Glow" to 1), "vendor" to mapOf("PluginEverything" to 1), "status" to mapOf("available" to 1)), r.facets)
++        }
++        run { // case 11: {"query": "blur", "status": "pending"}
++            val catalog = AureaCatalog(entries())
++            val r = catalog.search(query = "blur", status = "pending")
++            assertEquals(listOf("x.old-blur"), r.entries.map { it.id })
++            assertEquals(1, r.total)
++            assertEquals(0, r.page)
++            assertEquals(1, r.pages)
++            assertEquals(mapOf("kind" to mapOf("shader" to 1), "category" to mapOf("Blur" to 1), "vendor" to mapOf("AE" to 1), "status" to mapOf("pending" to 1)), r.facets)
++        }
++        val catalog = AureaCatalog(entries())
++        assertEquals(listOf(listOf("Blur", 4), listOf("Light", 2), listOf("Audio", 1), listOf("Glow", 1), listOf("Sharpen", 1), listOf("Stylize", 1)).map { it[0] to it[1] },
++            catalog.categories())
++        assertEquals(listOf(listOf("Blur", 4), listOf("Light", 2), listOf("Glow", 1), listOf("Sharpen", 1)).map { it[0] to it[1] },
++            catalog.categories("shader"))
++    }
++
++    @Test fun coerceMatchesGolden() {
++        val byId = params().associateBy { it.id }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("amount"), 0.53)
++            assertValue(0.55, value)
++            assertEquals("clamped", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("amount"), 2.0)
++            assertValue(1.0, value)
++            assertEquals("clamped", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("amount"), -1.0)
++            assertValue(0.0, value)
++            assertEquals("clamped", note)
++        }
++        try {
++            aureaCoerceValue(byId.getValue("amount"), true)
++            fail("expected rejection for amount")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("amount: not a number", e.message)
++        }
++        try {
++            aureaCoerceValue(byId.getValue("amount"), "high")
++            fail("expected rejection for amount")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("amount: not a number", e.message)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("radius"), 33.333)
++            assertValue(33.333, value)
++            assertEquals(null, note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("enabled"), 0)
++            assertValue(false, value)
++            assertEquals("type-fixed", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("enabled"), 2.5)
++            assertValue(true, value)
++            assertEquals("type-fixed", note)
++        }
++        try {
++            aureaCoerceValue(byId.getValue("enabled"), "yes")
++            fail("expected rejection for enabled")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("enabled: not a boolean", e.message)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("mode"), "Quality")
++            assertValue(1, value)
++            assertEquals("type-fixed", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("mode"), 7)
++            assertValue(2, value)
++            assertEquals("clamped", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("mode"), -2)
++            assertValue(0, value)
++            assertEquals("clamped", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("mode"), 1.9)
++            assertValue(1, value)
++            assertEquals(null, note)
++        }
++        try {
++            aureaCoerceValue(byId.getValue("mode"), "Nope")
++            fail("expected rejection for mode")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("mode: not a choice index", e.message)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("tint"), "#ff8000")
++            assertValue("#FF8000", value)
++            assertEquals("type-fixed", note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("tint"), "#FF800080")
++            assertValue("#FF800080", value)
++            assertEquals(null, note)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("tint"), listOf(0.5, 0.25, 1.0))
++            assertValue("#8040FF", value)
++            assertEquals("type-fixed", note)
++        }
++        try {
++            aureaCoerceValue(byId.getValue("tint"), "red")
++            fail("expected rejection for tint")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("tint: not a colour", e.message)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("center"), listOf(3.0, -5.0))
++            assertValue(listOf(2.0, -1.0), value)
++            assertEquals("clamped", note)
++        }
++        try {
++            aureaCoerceValue(byId.getValue("center"), listOf(0.1))
++            fail("expected rejection for center")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("center: not a point", e.message)
++        }
++        run {
++            val (value, note) = aureaCoerceValue(
++                byId.getValue("layer"), "layer-7")
++            assertValue("layer-7", value)
++            assertEquals(null, note)
++        }
++        run {
++            val rgba = aureaParseColor("#FF8000")!!
++            listOf(1.0, 0.5019607843137255, 0.0, 1.0).forEachIndexed { i, e -> assertEquals(e, rgba[i], 1e-12) }
++            assertEquals("#FF8000", aureaFormatColor(rgba))
++        }
++        run {
++            val rgba = aureaParseColor("#ff800080")!!
++            listOf(1.0, 0.5019607843137255, 0.0, 0.5019607843137255).forEachIndexed { i, e -> assertEquals(e, rgba[i], 1e-12) }
++            assertEquals("#FF800080", aureaFormatColor(rgba))
++        }
++        assertEquals(null, aureaParseColor("#FFF"))
++        run {
++            val rgba = aureaParseColor(listOf(0.5, 0.25, 1.0, 0.5))!!
++            listOf(0.5, 0.25, 1.0, 0.5).forEachIndexed { i, e -> assertEquals(e, rgba[i], 1e-12) }
++            assertEquals("#8040FF80", aureaFormatColor(rgba))
++        }
++        run {
++            val rgba = aureaParseColor(listOf(2.0, -1.0, 0.5))!!
++            listOf(1.0, 0.0, 0.5, 1.0).forEachIndexed { i, e -> assertEquals(e, rgba[i], 1e-12) }
++            assertEquals("#FF0080", aureaFormatColor(rgba))
++        }
++    }
++
++    @Test fun presetApplyAndValidateMatchGolden() {
++        run {
++            val (values, report) = aureaApplyPreset(
++                params(), presets(), "soft", null, 1.0)
++            assertEquals(listOf("amount", "radius", "enabled", "mode", "tint", "center", "v3ShowColor", "hue", "sat", "orphan", "layer"), values.keys.toList())
++            assertValue(0.25, values["amount"])
++            assertValue(100.0, values["radius"])
++            assertValue(false, values["enabled"])
++            assertValue(2, values["mode"])
++            assertValue("#FF0080", values["tint"])
++            assertValue(listOf(2.0, 0.25), values["center"])
++            assertValue(false, values["v3ShowColor"])
++            assertValue(0.0, values["hue"])
++            assertValue(1.0, values["sat"])
++            assertValue(0.25, values["orphan"])
++            assertValue("", values["layer"])
++            assertEquals(listOf("amount", "radius", "mode", "tint", "center", "enabled"), report.applied)
++            assertEquals(listOf("radius", "center"), report.clamped)
++            assertEquals(listOf("mode", "tint", "enabled"), report.typeFixed)
++            assertEquals(listOf("bogus"), report.unknown)
++            assertEquals(listOf("hue"), report.rejected)
++        }
++        run {
++            val (values, report) = aureaApplyPreset(
++                params(), presets(), "soft", mapOf("amount" to 0.9, "mode" to 0, "tint" to "#000000", "center" to listOf(0.0, 0.0)), 0.5)
++            assertEquals(listOf("amount", "radius", "enabled", "mode", "tint", "center", "v3ShowColor", "hue", "sat", "orphan", "layer"), values.keys.toList())
++            assertValue(0.55, values["amount"])
++            assertValue(55.0, values["radius"])
++            assertValue(false, values["enabled"])
++            assertValue(2, values["mode"])
++            assertValue("#800040", values["tint"])
++            assertValue(listOf(1.0, 0.125), values["center"])
++            assertValue(false, values["v3ShowColor"])
++            assertValue(0.0, values["hue"])
++            assertValue(1.0, values["sat"])
++            assertValue(0.25, values["orphan"])
++            assertValue("", values["layer"])
++            assertEquals(listOf("amount", "radius", "mode", "tint", "center", "enabled"), report.applied)
++            assertEquals(listOf("radius", "center"), report.clamped)
++            assertEquals(listOf("mode", "tint", "enabled"), report.typeFixed)
++            assertEquals(listOf("bogus"), report.unknown)
++            assertEquals(listOf("hue"), report.rejected)
++        }
++        run {
++            val (values, report) = aureaApplyPreset(
++                params(), presets(), "hard", null, 1.0)
++            assertEquals(listOf("amount", "radius", "enabled", "mode", "tint", "center", "v3ShowColor", "hue", "sat", "orphan", "layer"), values.keys.toList())
++            assertValue(1.0, values["amount"])
++            assertValue(10.0, values["radius"])
++            assertValue(true, values["enabled"])
++            assertValue(2, values["mode"])
++            assertValue("#00FF0080", values["tint"])
++            assertValue(listOf(0.5, 0.5), values["center"])
++            assertValue(false, values["v3ShowColor"])
++            assertValue(0.0, values["hue"])
++            assertValue(1.0, values["sat"])
++            assertValue(0.25, values["orphan"])
++            assertValue("", values["layer"])
++            assertEquals(listOf("amount", "mode", "tint"), report.applied)
++            assertEquals(listOf("mode"), report.clamped)
++            assertEquals(listOf(), report.typeFixed)
++            assertEquals(listOf(), report.unknown)
++            assertEquals(listOf(), report.rejected)
++        }
++        run {
++            val (values, report) = aureaApplyPreset(
++                params(), presets(), "soft", null, 0.25)
++            assertEquals(listOf("amount", "radius", "enabled", "mode", "tint", "center", "v3ShowColor", "hue", "sat", "orphan", "layer"), values.keys.toList())
++            assertValue(0.45, values["amount"])
++            assertValue(32.5, values["radius"])
++            assertValue(true, values["enabled"])
++            assertValue(1, values["mode"])
++            assertValue("#FF6020", values["tint"])
++            assertValue(listOf(0.875, 0.4375), values["center"])
++            assertValue(false, values["v3ShowColor"])
++            assertValue(0.0, values["hue"])
++            assertValue(1.0, values["sat"])
++            assertValue(0.25, values["orphan"])
++            assertValue("", values["layer"])
++            assertEquals(listOf("amount", "radius", "mode", "tint", "center", "enabled"), report.applied)
++            assertEquals(listOf("radius", "center"), report.clamped)
++            assertEquals(listOf("mode", "tint", "enabled"), report.typeFixed)
++            assertEquals(listOf("bogus"), report.unknown)
++            assertEquals(listOf("hue"), report.rejected)
++        }
++        assertEquals(listOf("amount: value 5.0 out of range", "unknown parameter 'nope'", "mode: not a choice index"), aureaValidateValues(params(), mapOf("amount" to 5.0, "nope" to 1, "mode" to "x")))
++        assertEquals(listOf(), aureaValidateValues(params(), mapOf("amount" to 0.5, "mode" to 2)))
++    }
++
++    @Test fun paramUiSchemaMatchesGolden() {
++        run {
++            val schema = aureaParamUiSchema("x.test", "Test Effect", params(), null, "")
++            assertEquals(10, schema.controlCount)
++            assertEquals(6, schema.visibleCount)
++            assertEquals(11, schema.paramCount)
++            assertEquals(listOf("main", "v3ShowColor", "mode", "advanced"), schema.sections.map { it.id })
++            assertEquals(listOf("Main", "Color", "Mode", "Advanced"), schema.sections.map { it.title })
++            assertEquals(listOf(true, false, true, false), schema.sections.map { it.expanded })
++            assertEquals(listOf("amount", "radius", "enabled", "tint", "center", "layer"), schema.sections[0].controls.map { it.id })
++            assertEquals(listOf(true, true, true, true, true, true), schema.sections[0].controls.map { it.visible })
++            assertEquals(listOf("hue", "sat"), schema.sections[1].controls.map { it.id })
++            assertEquals(listOf(false, false), schema.sections[1].controls.map { it.visible })
++            assertEquals("v3ShowColor", schema.sections[1].gate?.id)
++            assertEquals(false, schema.sections[1].gate?.value)
++            assertEquals(listOf("sat"), schema.sections[2].controls.map { it.id })
++            assertEquals(listOf(false), schema.sections[2].controls.map { it.visible })
++            assertEquals("mode", schema.sections[2].gate?.id)
++            assertEquals(true, schema.sections[2].gate?.value)
++            assertEquals(listOf("orphan"), schema.sections[3].controls.map { it.id })
++            assertEquals(listOf(false), schema.sections[3].controls.map { it.visible })
++        }
++        run {
++            val schema = aureaParamUiSchema("x.test", "Test Effect", params(), mapOf("v3ShowColor" to true), "")
++            assertEquals(10, schema.controlCount)
++            assertEquals(9, schema.visibleCount)
++            assertEquals(11, schema.paramCount)
++            assertEquals(listOf("main", "v3ShowColor", "mode", "advanced"), schema.sections.map { it.id })
++            assertEquals(listOf("Main", "Color", "Mode", "Advanced"), schema.sections.map { it.title })
++            assertEquals(listOf(true, true, true, false), schema.sections.map { it.expanded })
++            assertEquals(listOf("amount", "radius", "enabled", "tint", "center", "layer"), schema.sections[0].controls.map { it.id })
++            assertEquals(listOf(true, true, true, true, true, true), schema.sections[0].controls.map { it.visible })
++            assertEquals(listOf("hue", "sat"), schema.sections[1].controls.map { it.id })
++            assertEquals(listOf(true, true), schema.sections[1].controls.map { it.visible })
++            assertEquals("v3ShowColor", schema.sections[1].gate?.id)
++            assertEquals(true, schema.sections[1].gate?.value)
++            assertEquals(listOf("sat"), schema.sections[2].controls.map { it.id })
++            assertEquals(listOf(true), schema.sections[2].controls.map { it.visible })
++            assertEquals("mode", schema.sections[2].gate?.id)
++            assertEquals(true, schema.sections[2].gate?.value)
++            assertEquals(listOf("orphan"), schema.sections[3].controls.map { it.id })
++            assertEquals(listOf(false), schema.sections[3].controls.map { it.visible })
++        }
++        run {
++            val schema = aureaParamUiSchema("x.test", "Test Effect", params(), mapOf("v3ShowColor" to true, "mode" to 0), "")
++            assertEquals(10, schema.controlCount)
++            assertEquals(7, schema.visibleCount)
++            assertEquals(11, schema.paramCount)
++            assertEquals(listOf("main", "v3ShowColor", "mode", "advanced"), schema.sections.map { it.id })
++            assertEquals(listOf("Main", "Color", "Mode", "Advanced"), schema.sections.map { it.title })
++            assertEquals(listOf(true, true, false, false), schema.sections.map { it.expanded })
++            assertEquals(listOf("amount", "radius", "enabled", "tint", "center", "layer"), schema.sections[0].controls.map { it.id })
++            assertEquals(listOf(true, true, true, true, true, true), schema.sections[0].controls.map { it.visible })
++            assertEquals(listOf("hue", "sat"), schema.sections[1].controls.map { it.id })
++            assertEquals(listOf(true, false), schema.sections[1].controls.map { it.visible })
++            assertEquals("v3ShowColor", schema.sections[1].gate?.id)
++            assertEquals(true, schema.sections[1].gate?.value)
++            assertEquals(listOf("sat"), schema.sections[2].controls.map { it.id })
++            assertEquals(listOf(false), schema.sections[2].controls.map { it.visible })
++            assertEquals("mode", schema.sections[2].gate?.id)
++            assertEquals(false, schema.sections[2].gate?.value)
++            assertEquals(listOf("orphan"), schema.sections[3].controls.map { it.id })
++            assertEquals(listOf(false), schema.sections[3].controls.map { it.visible })
++        }
++        run {
++            val schema = aureaParamUiSchema("x.test", "Test Effect", params(), null, "hue")
++            assertEquals(1, schema.controlCount)
++            assertEquals(0, schema.visibleCount)
++            assertEquals(11, schema.paramCount)
++            assertEquals(listOf("v3ShowColor"), schema.sections.map { it.id })
++            assertEquals(listOf("Color"), schema.sections.map { it.title })
++            assertEquals(listOf(true), schema.sections.map { it.expanded })
++            assertEquals(listOf("hue"), schema.sections[0].controls.map { it.id })
++            assertEquals(listOf(false), schema.sections[0].controls.map { it.visible })
++            assertEquals("v3ShowColor", schema.sections[0].gate?.id)
++            assertEquals(false, schema.sections[0].gate?.value)
++        }
++        run {
++            val schema = aureaParamUiSchema("x.test", "Test Effect", params(), null, "zzz")
++            assertEquals(0, schema.controlCount)
++            assertEquals(0, schema.visibleCount)
++            assertEquals(11, schema.paramCount)
++            assertEquals(listOf(), schema.sections.map { it.id })
++            assertEquals(listOf(), schema.sections.map { it.title })
++            assertEquals(listOf(), schema.sections.map { it.expanded })
++        }
++        assertEquals(listOf("bcc", "lens", "flare", "3d"), aureaTokens("BCC Lens Flare 3D!"))
++        assertEquals(listOf("uni", "directional", "blur"), aureaTokens("Uni.Directional Blur"))
++        assertEquals(listOf("s", "blurchannels"), aureaTokens("S_BlurChannels"))
++        assertEquals(listOf(), aureaTokens(""))
++    }
++
++    // Wiring: EffectDefinition.instance(preset) coerces through the
++    // core -- out-of-range clamps, unusable values keep the default.
++    @Test fun instancePresetCoercionIsWired() {
++        val definition = EffectDefinition(
++            id = "absent.x.test", key = "x.test", name = "Test",
++            category = null, description = "",
++            params = listOf(
++                EffectParam("amount", "Amount", "float", "0.500000", 0f, 1f, 0.01f),
++                EffectParam("mode", "Mode", "choice", "1.000000", 0f, 2f, 1f,
++                    options = listOf("Fast", "Quality", "Ultra")),
++                EffectParam("tint", "Tint", "color", "#ffff8000"),
++                EffectParam("enabled", "Enabled", "switch", "true"),
++            ),
++            presets = listOf(EffectPreset("Wild", mapOf(
++                "amount" to "2.500000", "mode" to "7.000000",
++                "tint" to "#8000ff00", "enabled" to "maybe"), emptyMap())),
++        )
++        val node = definition.instance(definition.presets[0], 1000)
++        val values = node.children.associate { it["name"] to it["value"] }
++        assertEquals("1.000000", values["amount"])
++        assertEquals("2.000000", values["mode"])
++        assertEquals("#8000ff00", values["tint"])
++        assertEquals("true", values["enabled"])
++    }
++
++    // Wiring: compat entries adapt into the search core and
++    // favourites/recents boost ranking.
++    @Test fun compatEntrySearchBoostIsWired() {
++        fun compat(id: String, name: String) = CompatEntry(
++            id = id, runtimeId = "absent.$id", name = name,
++            category = "Blur", kind = "shader", available = true,
++            vendor = "AE", file = "$id.json", bytes = 0, sha256 = null,
++            params = 1, presets = 0, passes = 1,
++            search = "ae blur " + name.lowercase())
++        val catalog = AureaCatalog(listOf(
++            compat("x.a", "Blur Alpha"), compat("x.b", "Blur Beta"))
++            .map { it.toAureaEntry() })
++        assertEquals("absent.x.a",
++            catalog.search("blur").entries.first().id)
++        catalog.setFavourite("absent.x.b")
++        assertEquals("absent.x.b",
++            catalog.search("blur").entries.first().id)
++        assertTrue(catalog.search("zzqq").entries.isEmpty())
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/effects/AureaCore.kt b/shared/kotlin/app/absentmotion/effects/AureaCore.kt
+new file mode 100644
+index 0000000..ff8a51c
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/effects/AureaCore.kt
+@@ -0,0 +1,712 @@
++package app.absentmotion.effects
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0021): AUREA feature
++// core, ported 1:1 from the Python original editor/apps/aurea.py
++// (original implementation, no app source). AbsentMotion is
++// Apache-2.0; LICENSE/NOTICE are preserved and this file is an
++// addition by the aurea-plugins editor project.
++//
++// Three parts, all wired into real host paths:
++//  * Catalog search/ranking -- CompatCatalog.search delegates here, so
++//    the AUREA catalog browser ranks exact name > name prefix >
++//    token-prefix (+name-hit bonus) > substring, with favourites /
++//    recents boosting and kind/category/vendor/status filters,
++//    facets and pagination over the real catalog index entries.
++//  * Preset application -- EffectDefinition.instance(preset) coerces
++//    preset values through aureaApplyPreset/aureaCoerceValue (range
++//    clamping, choice validation, colour/point handling, explicit
++//    applied/clamped/type-fixed/unknown/rejected report, partial
++//    strength blending) instead of writing raw strings.
++//  * Parameter UI schema -- EffectSettings uses aureaParamUiSchema
++//    for in-panel parameter search over 40+-parameter effects
++//    (sections derived from `when` gates, visibility evaluation).
++//
++// Values are typed as in Python: Double (float), Boolean (switch),
++// Int (choice), String (colour "#RRGGBB[AA]" / opaque host values),
++// List<Double> (point). Adapters at the bottom convert the host's
++// formatted value strings. Golden vectors: editor/verify/
++// golden_aurea.json (tools/gen_golden_aurea.py), drift-checked by
++// tools/golden_aurea_check.py, embedded in AureaCoreTest.
++//
++// Deliberate deviation (one, like patch 0019): aureaCoerceValue takes
++// snapStep (default true = Python semantics); the host preset path
++// passes false because host `step` is UI ruler granularity, and
++// snapping would rewrite ~10% of authored preset values in the
++// converted catalog (measured 11,231 of 114,710 sampled values).
++
++import app.absentmotion.model.formatFloats
++import java.util.Locale
++import kotlin.math.ceil
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.roundToInt
++
++/** Python round(): banker's rounding (half to even), as a Double. */
++private fun pyRound(x: Double): Double = Math.rint(x)
++
++/** Python round(x, 10) approximation used by step snapping. */
++private fun pyRound10(x: Double): Double = Math.rint(x * 1e10) / 1e10
++
++/** Python repr() for the value shapes this core carries. */
++internal fun pyRepr(value: Any?): String = when (value) {
++    null -> "None"
++    is Boolean -> if (value) "True" else "False"
++    is String -> "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
++    is Int -> value.toString()
++    is Double -> when {
++        value.isNaN() -> "nan"
++        value == Double.POSITIVE_INFINITY -> "inf"
++        value == Double.NEGATIVE_INFINITY -> "-inf"
++        value == Math.floor(value) && Math.abs(value) < 1e16 ->
++            String.format(Locale.US, "%.1f", value)
++        else -> value.toString()
++    }
++    is List<*> -> value.joinToString(", ", "[", "]") { pyRepr(it) }
++    else -> value.toString()
++}
++
++/** Python truthiness for the value shapes this core carries. */
++internal fun pyTruthy(value: Any?): Boolean = when (value) {
++    null -> false
++    is Boolean -> value
++    is Number -> value.toDouble() != 0.0
++    is String -> value.isNotEmpty()
++    is List<*> -> value.isNotEmpty()
++    else -> true
++}
++
++// ------------------------------------------------------------ catalog search
++
++private val TokenRegex = Regex("[a-z0-9]+")
++
++fun aureaTokens(text: String): List<String> =
++    TokenRegex.findAll(text.lowercase()).map { it.value }.toList()
++
++data class AureaEntry(
++    val id: String,
++    val name: String,
++    val kind: String = "shader",
++    val category: String = "",
++    val vendor: String = "",
++    val status: String = "available",
++    val params: Int = 0,
++    val presets: Int = 0,
++    val passes: Int = 1,
++    val file: String = "",
++    val search: String = "",
++    val names: Map<String, String> = emptyMap(),
++) {
++    val searchTokens: List<String>
++        get() {
++            val base = search.ifEmpty {
++                listOf(name, category, vendor, kind, id).joinToString(" ")
++            }
++            return aureaTokens(base) + aureaTokens(names.values.joinToString(" "))
++        }
++}
++
++data class AureaSearchResult(
++    val entries: List<AureaEntry>,
++    val total: Int,
++    val page: Int,
++    val pages: Int,
++    val facets: Map<String, Map<String, Int>>,
++)
++
++class AureaCatalog(entries: List<AureaEntry>) {
++    val entries: List<AureaEntry> = entries.toList()
++    private val byId = this.entries.associateBy { it.id }
++    private val tokensById = this.entries.associate { it.id to it.searchTokens }
++    val favourites = LinkedHashSet<String>()
++    val recents = ArrayList<String>() // most recent first
++
++    val size: Int get() = entries.size
++
++    fun get(entryId: String): AureaEntry? = byId[entryId]
++
++    fun setFavourite(entryId: String, fav: Boolean = true) {
++        if (entryId !in byId) throw NoSuchElementException(entryId)
++        if (fav) favourites.add(entryId) else favourites.remove(entryId)
++    }
++
++    fun markUsed(entryId: String) {
++        if (entryId !in byId) throw NoSuchElementException(entryId)
++        recents.remove(entryId)
++        recents.add(0, entryId)
++        while (recents.size > 50) recents.removeAt(recents.size - 1)
++    }
++
++    /** Relevance score, or null if the entry does not match. Every
++     *  query token must prefix-match some entry token (so "lens fl"
++     *  finds Lens Flare), except a full-query substring of the name
++     *  also matches. Ranking favours exact/prefix names, then
++     *  favourites and recency. */
++    private fun score(entry: AureaEntry, query: String, qtokens: List<String>): Double? {
++        var score: Double
++        if (qtokens.isEmpty()) {
++            score = 0.0
++        } else {
++            val etokens = tokensById[entry.id].orEmpty()
++            val nameL = entry.name.lowercase()
++            score = when {
++                query == nameL -> 100.0
++                nameL.startsWith(query) -> 80.0
++                qtokens.all { qt -> etokens.any { it.startsWith(qt) } } -> {
++                    val nameTokens = aureaTokens(entry.name)
++                    val hits = qtokens.count { qt ->
++                        nameTokens.any { it.startsWith(qt) }
++                    }
++                    60.0 + 5.0 * hits
++                }
++                query in nameL -> 40.0
++                else -> return null
++            }
++        }
++        if (entry.id in favourites) score += 10.0
++        val recentIndex = recents.indexOf(entry.id)
++        if (recentIndex >= 0) score += max(0.0, 8.0 - recentIndex * 0.2)
++        if (entry.status != "available") score -= 5.0
++        return score
++    }
++
++    fun search(
++        query: String = "",
++        kind: String? = null,
++        category: String? = null,
++        vendor: String? = null,
++        status: String? = null,
++        minPresets: Int = 0,
++        favouritesOnly: Boolean = false,
++        page: Int = 0,
++        pageSize: Int = 50,
++        sort: String = "relevance",
++    ): AureaSearchResult {
++        require(pageSize >= 1 && page >= 0) {
++            "page >= 0 and page_size >= 1 required"
++        }
++        val q = query.trim().lowercase()
++        val qtokens = aureaTokens(q)
++        val matched = ArrayList<Pair<Double, AureaEntry>>()
++        for (entry in entries) {
++            if (kind != null && entry.kind != kind) continue
++            if (category != null && entry.category != category) continue
++            if (vendor != null && entry.vendor != vendor) continue
++            if (status != null && entry.status != status) continue
++            if (entry.presets < minPresets) continue
++            if (favouritesOnly && entry.id !in favourites) continue
++            val s = score(entry, q, qtokens)
++            if (s != null) matched.add(s to entry)
++        }
++        when (sort) {
++            "relevance" -> matched.sortWith(
++                compareBy({ -it.first }, { it.second.name.lowercase() }))
++            "name" -> matched.sortBy { it.second.name.lowercase() }
++            "presets" -> matched.sortWith(
++                compareBy({ -it.second.presets }, { it.second.name.lowercase() }))
++            "params" -> matched.sortWith(
++                compareBy({ -it.second.params }, { it.second.name.lowercase() }))
++            else -> throw IllegalArgumentException("unknown sort ${pyRepr(sort)}")
++        }
++        val facets = linkedMapOf<String, LinkedHashMap<String, Int>>(
++            "kind" to LinkedHashMap(), "category" to LinkedHashMap(),
++            "vendor" to LinkedHashMap(), "status" to LinkedHashMap())
++        for ((_, entry) in matched) {
++            for ((facet, counts) in facets) {
++                val key = when (facet) {
++                    "kind" -> entry.kind
++                    "category" -> entry.category
++                    "vendor" -> entry.vendor
++                    else -> entry.status
++                }
++                counts[key] = (counts[key] ?: 0) + 1
++            }
++        }
++        val total = matched.size
++        val pages = max(1, ceil(total.toDouble() / pageSize).toInt())
++        val clampedPage = min(page, pages - 1)
++        val start = clampedPage * pageSize
++        return AureaSearchResult(
++            entries = matched.subList(start, min(start + pageSize, total))
++                .map { it.second },
++            total = total, page = clampedPage, pages = pages,
++            facets = facets)
++    }
++
++    fun categories(kind: String? = null): List<Pair<String, Int>> {
++        val counts = LinkedHashMap<String, Int>()
++        for (e in entries) {
++            if (kind == null || e.kind == kind) {
++                counts[e.category] = (counts[e.category] ?: 0) + 1
++            }
++        }
++        return counts.entries.map { it.key to it.value }
++            .sortedWith(compareBy({ -it.second }, { it.first }))
++    }
++}
++
++// ------------------------------------------------------- parameter values
++
++data class AureaParam(
++    val id: String,
++    val label: String = id,
++    val type: String = "float",
++    val default: Any? = null,
++    val hasDefault: Boolean = false,
++    val min: Double? = null,
++    val max: Double? = null,
++    val step: Double? = null,
++    val options: List<String> = emptyList(),
++    val unit: String? = null,
++    val accept: String? = null,
++    val `when`: Map<String, List<Int>>? = null,
++)
++
++private val HexRegex = Regex("^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
++
++fun aureaParseColor(value: Any?): DoubleArray? {
++    if (value is String) {
++        val m = HexRegex.matchEntire(value.trim()) ?: return null
++        val h = m.groupValues[1]
++        val rgb = DoubleArray(3) { h.substring(it * 2, it * 2 + 2).toInt(16) / 255.0 }
++        val alpha = m.groupValues[2].takeIf { it.isNotEmpty() }
++            ?.toInt(16)?.div(255.0) ?: 1.0
++        return doubleArrayOf(rgb[0], rgb[1], rgb[2], alpha)
++    }
++    if (value is List<*> && value.size >= 3) {
++        val vals = value.take(4).map { (it as? Number)?.toDouble() ?: return null }
++            .toMutableList()
++        if (vals.size == 3) vals.add(1.0)
++        return DoubleArray(4) { min(1.0, max(0.0, vals[it])) }
++    }
++    return null
++}
++
++fun aureaFormatColor(rgba: DoubleArray): String {
++    val parts = IntArray(4) { pyRound(min(1.0, max(0.0, rgba[it])) * 255).toInt() }
++    val base = String.format(Locale.US, "#%02X%02X%02X", parts[0], parts[1], parts[2])
++    return if (parts[3] == 255) base
++    else base + String.format(Locale.US, "%02X", parts[3])
++}
++
++fun aureaDefaultValues(params: List<AureaParam>): LinkedHashMap<String, Any?> {
++    val out = LinkedHashMap<String, Any?>()
++    for (p in params) if (p.hasDefault) out[p.id] = p.default
++    return out
++}
++
++/** Coerce one value to a parameter's type/range. Returns the value and
++ *  a note (null when already valid, else "clamped"/"type-fixed").
++ *  Throws IllegalArgumentException only when the value is unusable. */
++fun aureaCoerceValue(
++    param: AureaParam,
++    value: Any?,
++    snapStep: Boolean = true,
++): Pair<Any?, String?> {
++    when (param.type) {
++        "float" -> {
++            if (value is Boolean || value !is Number) {
++                throw IllegalArgumentException("${param.id}: not a number")
++            }
++            val v = value.toDouble()
++            var clamped = v
++            param.min?.let { clamped = max(it, clamped) }
++            param.max?.let { clamped = min(it, clamped) }
++            val step = param.step
++            if (snapStep && step != null && step != 0.0) {
++                val base = param.min ?: 0.0
++                clamped = base + pyRound((clamped - base) / step) * step
++                clamped = pyRound10(clamped)
++                param.min?.let { clamped = max(it, clamped) }
++                param.max?.let { clamped = min(it, clamped) }
++            }
++            return clamped to if (clamped != v) "clamped" else null
++        }
++        "switch" -> {
++            if (value is Boolean) return value to null
++            if (value is Number) return (value.toDouble() != 0.0) to "type-fixed"
++            throw IllegalArgumentException("${param.id}: not a boolean")
++        }
++        "choice" -> {
++            val options = param.options
++            if (value is String && value in options) {
++                return options.indexOf(value) to "type-fixed"
++            }
++            if (value is Boolean || value !is Number) {
++                throw IllegalArgumentException("${param.id}: not a choice index")
++            }
++            val idx = value.toDouble().toInt() // truncates toward zero
++            if (idx !in 0 until max(1, options.size)) {
++                return min(max(0, idx), max(0, options.size - 1)) to "clamped"
++            }
++            return idx to null
++        }
++        "color" -> {
++            val rgba = aureaParseColor(value)
++                ?: throw IllegalArgumentException("${param.id}: not a colour")
++            val formatted = aureaFormatColor(rgba)
++            return formatted to if (formatted == value) null else "type-fixed"
++        }
++        "point" -> {
++            if (value !is List<*> || value.size < 2) {
++                throw IllegalArgumentException("${param.id}: not a point")
++            }
++            val x = (value[0] as? Number)?.toDouble()
++                ?: throw IllegalArgumentException("${param.id}: not a point")
++            val y = (value[1] as? Number)?.toDouble()
++                ?: throw IllegalArgumentException("${param.id}: not a point")
++            val lo = param.min ?: 0.0
++            val hi = param.max ?: 1.0
++            val pt = listOf(min(hi, max(lo, x)), min(hi, max(lo, y)))
++            return pt to if (pt != listOf(x, y)) "clamped" else null
++        }
++        else -> return value to null // opaque host values, untouched
++    }
++}
++
++data class AureaPresetReport(
++    val presetId: String,
++    val applied: MutableList<String> = ArrayList(),
++    val clamped: MutableList<String> = ArrayList(),
++    val typeFixed: MutableList<String> = ArrayList(),
++    val unknown: MutableList<String> = ArrayList(),
++    val rejected: MutableList<String> = ArrayList(),
++    val strength: Double = 1.0,
++)
++
++private fun aureaBlendValue(
++    param: AureaParam,
++    current: Any?,
++    target: Any?,
++    strength: Double,
++): Any? {
++    when (param.type) {
++        "float" -> if (current is Number && target is Number) {
++            val c = current.toDouble()
++            return c + (target.toDouble() - c) * strength
++        }
++        "color" -> {
++            val c0 = aureaParseColor(current)
++            val c1 = aureaParseColor(target)
++            if (c0 != null && c1 != null) {
++                return aureaFormatColor(
++                    DoubleArray(4) { c0[it] + (c1[it] - c0[it]) * strength })
++            }
++        }
++        "point" -> if (current is List<*> && target is List<*>) {
++            return current.zip(target).map { (a, b) ->
++                val av = (a as Number).toDouble()
++                av + ((b as Number).toDouble() - av) * strength
++            }
++        }
++    }
++    return if (strength >= 0.5) target else current
++}
++
++/** Apply a preset onto current values (defaults when omitted).
++ *  Nothing is silently dropped: unknown preset keys, clamped values
++ *  and type fixes are all named in the report. [strength] blends
++ *  toward the preset instead of snapping to it. */
++fun aureaApplyPreset(
++    params: List<AureaParam>,
++    presets: Map<String, Map<String, Any?>>,
++    presetId: String,
++    current: Map<String, Any?>? = null,
++    strength: Double = 1.0,
++    snapStep: Boolean = true,
++): Pair<LinkedHashMap<String, Any?>, AureaPresetReport> {
++    require(strength in 0.0..1.0) { "strength must be 0..1" }
++    val preset = presets[presetId]
++        ?: throw NoSuchElementException("no preset ${pyRepr(presetId)}")
++    val byId = params.associateBy { it.id }
++    val values = aureaDefaultValues(params)
++    if (current != null) values.putAll(current)
++    val report = AureaPresetReport(presetId = presetId, strength = strength)
++    for ((key, raw) in preset) {
++        val param = byId[key]
++        if (param == null) {
++            report.unknown.add(key)
++            continue
++        }
++        var coerced: Any?
++        try {
++            val (c, note) = aureaCoerceValue(param, raw, snapStep)
++            coerced = c
++            when (note) {
++                "clamped" -> report.clamped.add(key)
++                "type-fixed" -> report.typeFixed.add(key)
++            }
++        } catch (e: IllegalArgumentException) {
++            report.rejected.add(key)
++            continue
++        }
++        if (strength < 1.0 && key in values) {
++            val blended = aureaBlendValue(param, values[key], coerced, strength)
++            coerced = aureaCoerceValue(param, blended, snapStep).first
++        }
++        values[key] = coerced
++        report.applied.add(key)
++    }
++    return values to report
++}
++
++/** Problems with a value set (missing defaults are not problems). */
++fun aureaValidateValues(
++    params: List<AureaParam>,
++    values: Map<String, Any?>,
++    snapStep: Boolean = true,
++): List<String> {
++    val problems = ArrayList<String>()
++    val byId = params.associateBy { it.id }
++    for ((key, value) in values) {
++        val param = byId[key]
++        if (param == null) {
++            problems.add("unknown parameter ${pyRepr(key)}")
++            continue
++        }
++        try {
++            val note = aureaCoerceValue(param, value, snapStep).second
++            if (note == "clamped") {
++                problems.add("$key: value ${pyRepr(value)} out of range")
++            }
++        } catch (e: IllegalArgumentException) {
++            problems.add(e.message ?: key)
++        }
++    }
++    return problems
++}
++
++// --------------------------------------------------------- parameter UI schema
++
++val AureaControlTypes = mapOf(
++    "float" to "slider", "switch" to "toggle", "choice" to "segmented",
++    "color" to "color_well", "point" to "point_pad",
++    "layerImage" to "layer_picker", "layer" to "layer_picker",
++    "curve" to "curve_editor", "gradient" to "gradient_editor",
++)
++
++private val GateRegex = Regex("^(?:v\\d+|o\\d+|ext)?[Ss]how(.+)$")
++private val CamelRegex = Regex("(?<=[a-z])(?=[A-Z])")
++
++private fun aureaSectionTitle(gateId: String, gateLabel: String): String {
++    var label = gateLabel.trim()
++    for (prefix in listOf("Show: ", "Show ", "show: ", "show ")) {
++        if (label.startsWith(prefix)) {
++            label = label.removePrefix(prefix)
++            break
++        }
++    }
++    if (label.isNotEmpty() && label.lowercase() !in setOf("section", "advanced")) {
++        return label
++    }
++    val m = GateRegex.matchEntire(gateId)
++    if (m != null) {
++        val words = CamelRegex.replace(m.groupValues[1], " ")
++        return words.trim().ifEmpty { "Advanced" }
++    }
++    return "Advanced"
++}
++
++private fun aureaIsVisible(param: AureaParam, values: Map<String, Any?>): Boolean {
++    val `when` = param.`when` ?: return true
++    for ((gateId, allowed) in `when`) {
++        val raw = values[gateId]
++        val value: Double? = when (raw) {
++            is Boolean -> if (raw) 1.0 else 0.0
++            is Number -> raw.toDouble()
++            else -> null
++        }
++        if (value == null || allowed.none { it.toDouble() == value }) return false
++    }
++    return true
++}
++
++data class AureaControl(
++    val id: String,
++    val label: String,
++    val type: String,
++    val control: String,
++    val value: Any?,
++    val visible: Boolean,
++    val min: Double? = null,
++    val max: Double? = null,
++    val step: Double? = null,
++    val options: List<String>? = null,
++    val unit: String? = null,
++    val accept: String? = null,
++)
++
++data class AureaGate(val id: String, val label: String, val value: Boolean)
++
++data class AureaSection(
++    val id: String,
++    val title: String,
++    val expanded: Boolean,
++    val gate: AureaGate?,
++    val controls: List<AureaControl>,
++)
++
++data class AureaSchema(
++    val effectId: String,
++    val name: String,
++    val sections: List<AureaSection>,
++    val controlCount: Int,
++    val visibleCount: Int,
++    val paramCount: Int,
++)
++
++/** Build a renderable parameter-panel schema from a definition.
++ *  Sections: ungated params form the always-open "Main" section; each
++ *  `when` gate becomes a section headed by its switch param (which is
++ *  consumed as the header, not repeated as a control). With [query],
++ *  only matching controls are returned (sections auto-expanded) --
++ *  the in-panel search a 150-param effect needs. Visibility is
++ *  evaluated against [values] (defaults merged in). */
++fun aureaParamUiSchema(
++    effectId: String,
++    name: String,
++    params: List<AureaParam>,
++    values: Map<String, Any?>? = null,
++    query: String = "",
++): AureaSchema {
++    val merged = aureaDefaultValues(params)
++    if (values != null) merged.putAll(values)
++    val byId = params.associateBy { it.id }
++
++    val gateIds = ArrayList<String>()
++    for (p in params) {
++        for (gateId in p.`when`?.keys.orEmpty()) {
++            if (gateId !in gateIds && gateId in byId) gateIds.add(gateId)
++        }
++    }
++    val gateSet = gateIds.toSet()
++
++    fun control(p: AureaParam) = AureaControl(
++        id = p.id, label = p.label, type = p.type,
++        control = AureaControlTypes[p.type] ?: "slider",
++        value = if (p.id in merged) merged[p.id] else p.default,
++        visible = aureaIsVisible(p, merged),
++        min = p.min, max = p.max, step = p.step,
++        options = p.options.takeIf { p.type == "choice" },
++        unit = p.unit, accept = p.accept,
++    )
++
++    val queryL = query.trim().lowercase()
++    fun matches(p: AureaParam) = queryL.isEmpty() ||
++        queryL in p.label.lowercase() || queryL in p.id.lowercase()
++
++    val sections = ArrayList<AureaSection>()
++    val main = params.filter {
++        it.`when`.isNullOrEmpty() && it.id !in gateSet && matches(it)
++    }.map(::control)
++    if (main.isNotEmpty() || queryL.isEmpty()) {
++        sections.add(AureaSection("main", "Main", true, null, main))
++    }
++    for (gateId in gateIds) {
++        val gate = byId.getValue(gateId)
++        val members = params.filter {
++            gateId in it.`when`?.keys.orEmpty() && it.id !in gateSet && matches(it)
++        }
++        if (queryL.isNotEmpty() && members.isEmpty()) continue
++        val gateValue = if (gateId in merged) merged[gateId] else gate.default
++        sections.add(AureaSection(
++            id = gateId,
++            title = aureaSectionTitle(gateId, gate.label),
++            expanded = pyTruthy(gateValue) || queryL.isNotEmpty(),
++            gate = AureaGate(gateId, gate.label, pyTruthy(gateValue)),
++            controls = members.map(::control),
++        ))
++    }
++    // Params gated by an unknown gate: keep them visible in an
++    // "Advanced" section rather than dropping them.
++    val orphaned = params.filter {
++        !it.`when`.isNullOrEmpty() &&
++            it.`when`!!.keys.none { g -> g in gateSet } &&
++            it.id !in gateSet && matches(it)
++    }.map(::control)
++    if (orphaned.isNotEmpty()) {
++        sections.add(AureaSection(
++            "advanced", "Advanced", queryL.isNotEmpty(), null, orphaned))
++    }
++    return AureaSchema(
++        effectId = effectId, name = name, sections = sections,
++        controlCount = sections.sumOf { it.controls.size },
++        visibleCount = sections.sumOf { s -> s.controls.count { it.visible } },
++        paramCount = params.size)
++}
++
++// ------------------------------------------------------------ host adapters
++
++/** Compat index entry -> search entry (runtime id is the host id, so
++ *  favourites/recents share the native browser's history keys). */
++fun CompatEntry.toAureaEntry() = AureaEntry(
++    id = runtimeId, name = name, kind = kind, category = category,
++    vendor = vendor, status = if (available) "available" else "pending",
++    params = params, presets = presets, passes = passes,
++    file = file ?: "", search = search)
++
++/** Host parameter -> core parameter. Kinds the core does not model
++ *  (wheel/text/layerImage/layer/curve/gradient) pass through as
++ *  opaque values, exactly like the Python original. */
++fun EffectParam.toAureaParam(): AureaParam {
++    val type = when (kind) {
++        "float", "angle" -> "float"
++        else -> kind
++    }
++    fun bound(v: Float): Double? =
++        v.toDouble().takeIf { it.isFinite() && Math.abs(it) < Float.MAX_VALUE / 2 }
++    return AureaParam(
++        id = id, label = label, type = type,
++        default = aureaParseHostValue(this, default), hasDefault = true,
++        min = if (type == "float" || type == "point") bound(min) else null,
++        max = if (type == "float" || type == "point") bound(max) else null,
++        step = if (type == "float") step.toDouble() else null,
++        options = options,
++        unit = unit.takeIf { it.isNotEmpty() },
++        `when` = showWhen?.mapValues { it.value.toList() })
++}
++
++/** Host formatted value string -> typed core value (null if the
++ *  string does not parse for the parameter kind). */
++fun aureaParseHostValue(param: EffectParam, raw: String): Any? = when (param.kind) {
++    "float", "angle" -> raw.toDoubleOrNull()
++    "choice" -> raw.toDoubleOrNull()?.roundToInt()
++    "switch" -> when (raw) {
++        "true" -> true
++        "false" -> false
++        else -> null
++    }
++    "color" -> {
++        // Host "#aarrggbb" -> core "#RRGGBB[AA]".
++        val hex = raw.removePrefix("#")
++        when (hex.length) {
++            8 -> {
++                val alpha = hex.substring(0, 2)
++                val rgb = hex.substring(2).uppercase(Locale.US)
++                if (alpha.equals("ff", true)) "#$rgb"
++                else "#$rgb${alpha.uppercase(Locale.US)}"
++            }
++            6 -> "#" + hex.uppercase(Locale.US)
++            else -> raw
++        }
++    }
++    "point" -> raw.split(',').mapNotNull { it.trim().toDoubleOrNull() }
++        .takeIf { it.size >= 2 }
++    else -> raw
++}
++
++/** Typed core value -> host formatted value string. */
++fun aureaFormatHostValue(param: EffectParam, value: Any?): String = when (param.kind) {
++    "float", "angle", "choice" ->
++        formatFloats(floatArrayOf((value as Number).toFloat()))
++    "switch" -> (value as Boolean).toString()
++    "color" -> {
++        // Core "#RRGGBB[AA]" -> host "#aarrggbb".
++        val hex = (value as String).removePrefix("#")
++        val rgb = hex.substring(0, 6).lowercase(Locale.US)
++        val alpha = if (hex.length == 8) hex.substring(6).lowercase(Locale.US) else "ff"
++        "#$alpha$rgb"
++    }
++    "point" -> formatFloats(
++        (value as List<*>).map { (it as Number).toFloat() }.toFloatArray())
++    else -> value?.toString() ?: ""
++}
+diff --git a/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt b/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
+index d9185b1..ea5a8b1 100644
+--- a/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
++++ b/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
+@@ -118,22 +118,34 @@ class CompatCatalog private constructor(
+         entries.filter { it.category == category }
+             .sortedWith(compareBy({ !it.available }, { it.name.lowercase() }))
+ 
+-    /** Token search over the index's normalized search field. Every
+-     *  query token must prefix-match an entry token; exact name and
+-     *  name-prefix matches rank first (same spirit as EffectCatalog). */
+-    fun search(query: String, limit: Int = 200): List<CompatEntry> {
+-        val tokens = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+-        if (tokens.isEmpty()) return emptyList()
+-        val q = query.trim().lowercase()
+-        return entries.asSequence()
+-            .filter { e -> tokens.all { t -> e.search.split(' ').any { it.startsWith(t) } } }
+-            .sortedWith(compareBy(
+-                { e: CompatEntry -> if (!e.available) 1 else 0 },
+-                { e: CompatEntry -> searchRank(q, e.name) },
+-                { e: CompatEntry -> e.name.lowercase() },
+-            ))
+-            .take(limit)
+-            .toList()
++    // Search/ranking core (patch 0021, AureaCore.kt): token-prefix
++    // matching with exact/prefix/name-hit/substring tiers plus
++    // favourites/recents boosting, over precomputed entry tokens
++    // (the previous inline search re-split every entry's search field
++    // per query and had no substring tier or user-state boosting).
++    private val aureaCatalog by lazy(LazyThreadSafetyMode.PUBLICATION) {
++        AureaCatalog(entries.map { it.toAureaEntry() })
++    }
++
++    /** Ranked token search over the index. [favourites]/[recents] are
++     *  runtime ids from the browser's shared history preferences;
++     *  unknown ids (native effects share the same lists) are ignored. */
++    fun search(
++        query: String,
++        limit: Int = 200,
++        favourites: Set<String> = emptySet(),
++        recents: List<String> = emptyList(),
++    ): List<CompatEntry> {
++        if (aureaTokens(query).isEmpty()) return emptyList()
++        val catalog = aureaCatalog
++        synchronized(catalog) {
++            catalog.favourites.clear()
++            catalog.favourites.addAll(favourites.filter { catalog.get(it) != null })
++            catalog.recents.clear()
++            catalog.recents.addAll(recents.filter { catalog.get(it) != null }.take(50))
++            return catalog.search(query, pageSize = limit).entries
++                .mapNotNull { byRuntimeId[it.id] }
++        }
+     }
+ 
+     /** Lazily load (extract + hash-check + parse + register) one
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index 24193c1..15221d9 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -242,15 +242,45 @@ data class EffectDefinition(
+         val plain = instance()
+         if (preset == null) return plain
+         val seconds = lengthMs.coerceAtLeast(1) / 1000f
++        // Preset values are coerced/validated through the AUREA core
++        // (patch 0021) instead of written raw: out-of-range floats and
++        // choice indices clamp to the parameter range, unusable values
++        // are rejected and keep the default. snapStep=false because
++        // host step is UI ruler granularity (see AureaCore.kt). The
++        // report's applied set decides which nodes are rewritten;
++        // clamped/type-fixed/unknown/rejected are recorded there.
++        val byId = params.associateBy { it.id }
++        val typed = LinkedHashMap<String, Any?>()
++        for ((id, raw) in preset.values) {
++            val param = byId[id]
++            typed[id] = if (param == null) raw else aureaParseHostValue(param, raw)
++        }
++        val (coerced, report) = aureaApplyPreset(
++            params.map { it.toAureaParam() },
++            mapOf(preset.slug to typed), preset.slug,
++            snapStep = false)
++        val applied = report.applied.toSet()
+         return plain.copy(children = plain.children.map { node ->
+-            val keys = preset.keys[node["name"]]
+-            val value = preset.values[node["name"]]
++            val name = node["name"]
++            val keys = preset.keys[name]
++            val param = name?.let { byId[it] }
+             when {
+-                keys != null -> {
++                keys != null && param != null -> {
+                     val fit = minOf(1f, seconds / keys.maxOf { it.t }.coerceAtLeast(1e-3f))
+-                    node.withKeyframes(keys.map { it.copy(t = (it.t * fit / seconds).coerceIn(0f, 1f)) })
++                    node.withKeyframes(keys.map { key ->
++                        val value = runCatching {
++                            val parsed = aureaParseHostValue(param, key.v)
++                                ?: error("unparsable")
++                            aureaFormatHostValue(param,
++                                aureaCoerceValue(param.toAureaParam(), parsed,
++                                    snapStep = false).first)
++                        }.getOrDefault(key.v)
++                        key.copy(t = (key.t * fit / seconds).coerceIn(0f, 1f),
++                            v = value)
++                    })
+                 }
+-                value != null -> node.with("value", value)
++                name != null && name in applied && param != null ->
++                    node.with("value", aureaFormatHostValue(param, coerced[name]))
+                 else -> node
+             }
+         })
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt b/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
+index 3ef212e..e639369 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
+@@ -34,9 +34,13 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
++import androidx.compose.ui.res.stringResource
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.R
+ import app.absentmotion.effects.CompatEntry
+ import app.absentmotion.effects.EffectCatalog
+ import app.absentmotion.effects.EffectDefinition
++import app.absentmotion.ui.editor.FavouriteStar
+ import app.absentmotion.ui.editor.SearchField
+ import app.absentmotion.ui.theme.Am
+ import kotlinx.coroutines.Dispatchers
+@@ -64,12 +68,38 @@ internal fun CompatCatalogBrowser(
+     var loading by remember { mutableStateOf<String?>(null) }
+     var failed by remember { mutableStateOf<String?>(null) }
+     val scope = rememberCoroutineScope()
++    // Favourites/recents share the native browser's history
++    // preferences and id space (compat runtime ids); they feed the
++    // AureaCore search ranking boost (patch 0021).
++    val context = LocalContext.current
++    val history = remember { context.getSharedPreferences("effects", 0) }
++    var recent by remember {
++        mutableStateOf(history.getString("recent", "")!!.split('|').filter { it.isNotEmpty() })
++    }
++    var favourites by remember {
++        mutableStateOf(history.getStringSet("favourites", emptySet())!!.toSet())
++    }
++
++    fun markUsed(entry: CompatEntry) {
++        recent = (listOf(entry.runtimeId) + recent.filterNot { it == entry.runtimeId }).take(40)
++        history.edit().putString("recent", recent.joinToString("|")).apply()
++    }
++
++    fun toggleFavourite(entry: CompatEntry) {
++        favourites = if (entry.runtimeId in favourites) {
++            favourites - entry.runtimeId
++        } else {
++            favourites + entry.runtimeId
++        }
++        history.edit().putStringSet("favourites", favourites).apply()
++    }
+ 
+     fun open(entry: CompatEntry, detail: Boolean) {
+         if (!entry.available || loading != null) return
+         // Panels open in the panel sheet, not as layer effects
+         // (batch 7 panel adapter).
+         if (entry.kind == "panel") {
++            markUsed(entry)
+             onPanel(entry)
+             return
+         }
+@@ -81,13 +111,16 @@ internal fun CompatCatalogBrowser(
+             }
+             loading = null
+             if (definition == null) failed = entry.name
+-            else if (detail) onDetail(definition) else onPick(definition)
++            else {
++                markUsed(entry)
++                if (detail) onDetail(definition) else onPick(definition)
++            }
+         }
+     }
+ 
+-    val results = remember(query, category, kind, compat) {
++    val results = remember(query, category, kind, compat, favourites, recent) {
+         val base = when {
+-            query.isNotBlank() -> compat.search(query)
++            query.isNotBlank() -> compat.search(query, favourites = favourites, recents = recent)
+             category != null -> compat.byCategory(category!!)
+             else -> compat.entries.filter { it.available }
+                 .sortedBy { it.name.lowercase() }.take(200)
+@@ -168,6 +201,11 @@ internal fun CompatCatalogBrowser(
+                                 .padding(8.dp),
+                             color = Am.Accent, fontSize = 13.sp)
+                     }
++                    if (entry.available) FavouriteStar(
++                        entry.runtimeId in favourites,
++                        { toggleFavourite(entry) },
++                        stringResource(R.string.effectbrowser_favorite),
++                        Modifier.size(40.dp))
+                 }
+             }
+         }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+index b95b566..22ac002 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+@@ -76,6 +76,10 @@ import app.absentmotion.editor.KeypadField
+ import app.absentmotion.editor.KeypadRequest
+ import app.absentmotion.effects.EffectDefinition
+ import app.absentmotion.effects.EffectParam
++import app.absentmotion.effects.aureaParamUiSchema
++import app.absentmotion.effects.aureaParseHostValue
++import app.absentmotion.effects.toAureaParam
++import app.absentmotion.ui.editor.SearchField
+ import app.absentmotion.effects.PalettePreset
+ import app.absentmotion.effects.Palettes
+ import app.absentmotion.model.*
+@@ -142,8 +146,36 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
+         }
+     }
+     if (definition.key == "splittone") HotColorWheel(state, layer, instance, definition, enabled, active, select, effectIndex = index)
+-    val visible = definition.params.filter { definition.shown(it, instance, layer.t) }
+-    val shown = visible.filter { p -> !p.header && (p.section == null || EffectSections.isOpen(definition.key, p.section)) }
++    // In-panel parameter search for large effects (patch 0021): the
++    // AUREA core schema (aureaParamUiSchema) decides which controls
++    // match the query; sections auto-expand while searching, as in
++    // the Python original. Small effects keep the plain list.
++    var paramQuery by remember(definition.id) { mutableStateOf("") }
++    val searchingParams = paramQuery.isNotBlank()
++    if (definition.params.size >= 40) {
++        SearchField(paramQuery, { paramQuery = it },
++            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).height(36.dp),
++            hint = "Search ${definition.params.size} parameters", background = Am.Panel)
++    }
++    val matchedIds = remember(definition, paramQuery, instance) {
++        if (paramQuery.isBlank()) null else {
++            val values = definition.params.associate { p ->
++                p.id to aureaParseHostValue(p, raw(p))
++            }
++            aureaParamUiSchema(
++                definition.id, definition.name,
++                definition.params.map { it.toAureaParam() }, values, paramQuery)
++                .sections.flatMap { it.controls }.map { it.id }.toSet()
++        }
++    }
++    val matchedSections = if (matchedIds == null) null else
++        definition.params.filter { it.id in matchedIds }.mapNotNull { it.section }.toSet()
++    val visible = definition.params.filter {
++        definition.shown(it, instance, layer.t) &&
++            (matchedIds == null || it.id in matchedIds ||
++                (it.header && it.section in matchedSections!!))
++    }
++    val shown = visible.filter { p -> !p.header && (searchingParams || p.section == null || EffectSections.isOpen(definition.key, p.section)) }
+     val cut = rowCut(scroll, "${layer.id}:$index:${definition.id}", shown.count { it.tall })
+     CompositionLocalProvider(LocalRowCut provides cut) {
+         val drawn = mutableSetOf<String>()
+@@ -156,7 +188,7 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
+             if (!drawn.add(section)) return@forEach
+             val members = visible.filter { it.section == section }
+             val toggle = members.firstOrNull { it.header }
+-            val open = EffectSections.isOpen(definition.key, section)
++            val open = searchingParams || EffectSections.isOpen(definition.key, section)
+             // Modified 2026-12-27 (aurea-plugins editor, batch 1 remainder):
+             // an element toggle-list section (BCC lens flare elements)
+             // shows its on-count in the bar and renders as a chip list

@@ -1,0 +1,1209 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/Patch0029WireTest.kt b/android/src/test/kotlin/app/absentmotion/editor/Patch0029WireTest.kt
+new file mode 100644
+index 0000000..45d62fb
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/Patch0029WireTest.kt
+@@ -0,0 +1,158 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0029 wiring): pure
++// logic behind connecting GroupB morph/rig/pose to the point editor
++// (morph bake over shape keys) and the puppet panel (pose capture/
++// apply/mirror, IK chain drag). No JVM was available where this was
++// written; this is the in-tree version for CI.
++
++import app.absentmotion.model.Contour
++import app.absentmotion.model.Knot
++import app.absentmotion.model.Layer
++import app.absentmotion.model.Pt
++import app.absentmotion.model.ShapeKey
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.puppetPins
++import app.absentmotion.model.shapeKeys
++import app.absentmotion.model.withEffectProperty
++import app.absentmotion.model.withPuppetPin
++import app.absentmotion.model.withShapeKeys
++import app.absentmotion.model.withoutPuppetPin
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class Patch0029WireTest {
++
++    private fun square(x: Float, s: Float, start: Int = 0): Contour {
++        val pts = listOf(
++            Pt(x, 0f), Pt(x + s, 0f), Pt(x + s, s), Pt(x, s),
++        )
++        val rotated = pts.drop(start) + pts.take(start)
++        return Contour(rotated.map { Knot(it) }, closed = true)
++    }
++
++    @Test fun morphBakeInsertsCorrespondenceSamples() {
++        // Same square, start vertex rotated and moved: index morph
++        // would twist; the bake must keep the midpoint a square of
++        // the same area, halfway across.
++        val layer = Layer(XmlNode("layer")).withShapeKeys(
++            listOf(
++                ShapeKey(0f, listOf(square(0f, 10f))),
++                ShapeKey(1f, listOf(square(30f, 10f, start = 1))),
++            ),
++        ).copy(t = 0.5f)
++        val baked = layer.withMorphBaked(intervals = 8)
++        val keys = baked.shapeKeys
++        assertEquals(9, keys.size)
++        for (i in keys.indices) {
++            assertEquals(i / 8f, keys[i].t, 1e-6f)
++            // Every key carries the same knot count, so host index
++            // interpolation follows the morph.
++            assertEquals(
++                keys[0].contours[0].knots.size,
++                keys[i].contours[0].knots.size,
++            )
++        }
++        val mid = keys[4].contours[0].knots.map { it.p }
++        val cx = mid.sumOf { it.x.toDouble() } / mid.size
++        val cy = mid.sumOf { it.y.toDouble() } / mid.size
++        assertEquals(20.0, cx, 0.5)
++        assertEquals(5.0, cy, 0.5)
++        var area = 0.0
++        for (i in mid.indices) {
++            val p = mid[i]
++            val q = mid[(i + 1) % mid.size]
++            area += p.x * q.y - q.x * p.y
++        }
++        assertEquals(100.0, kotlin.math.abs(area / 2), 5.0)
++    }
++
++    @Test fun morphBakeNoSegmentIsNoOp() {
++        val layer = Layer(XmlNode("layer")).withShapeKeys(
++            listOf(ShapeKey(0f, listOf(square(0f, 10f)))),
++        )
++        assertEquals(1, layer.withMorphBaked().shapeKeys.size)
++    }
++
++    private fun puppetInstance(): XmlNode =
++        XmlNode("effect")
++            .withPuppetPin(Pt(5f, 5f), Pt(0f, 0f))
++            .withPuppetPin(Pt(15f, -5f), Pt(10f, 0f))
++            .withPuppetPin(Pt(20f, 10f), Pt(20f, 0f))
++
++    @Test fun puppetPoseCaptureApplyMirror() {
++        val snap = 0f..0f
++        var node = puppetInstance()
++        assertFalse(node.hasCapturedPuppetPose(0f))
++        node = node.withCapturedPuppetPose(0f)
++        assertTrue(node.hasCapturedPuppetPose(0f))
++
++        // Move every pin to rest, then apply: pins return to the
++        // captured pose exactly.
++        for (pin in node.puppetPins(0f)) {
++            node = node.withEffectProperty(
++                pin.name, "vec2",
++                formatFloats(floatArrayOf(pin.rest.x, pin.rest.y)),
++                0f, snap,
++            )
++        }
++        val applied = node.withAppliedPuppetPose(0f, snap)
++        val pins = applied.puppetPins(0f)
++        assertEquals(Pt(5f, 5f), pins[0].at)
++        assertEquals(Pt(15f, -5f), pins[1].at)
++        assertEquals(Pt(20f, 10f), pins[2].at)
++
++        // Half-weight apply blends halfway from rest.
++        val half = node.withAppliedPuppetPose(0f, snap, weight = 0.5f)
++        assertEquals(Pt(2.5f, 2.5f), half.puppetPins(0f)[0].at)
++
++        // Mirror negates x offsets, keeps y.
++        val mirrored = applied.withMirroredPuppetPose(0f, snap)
++        val mp = mirrored.puppetPins(0f)
++        assertEquals(Pt(-5f, 5f), mp[0].at)
++        assertEquals(Pt(5f, -5f), mp[1].at)
++        assertEquals(Pt(20f, 10f), mp[2].at)
++
++        // Deleting a pin drops its captured slot too.
++        val deleted = applied.withoutPuppetPin(1)
++        assertTrue(
++            deleted.children.none {
++                it["name"] in setOf("posePin1", "poseRot1", "poseScale1")
++            },
++        )
++    }
++
++    @Test fun pinIkSolvePreservesSegmentLengths() {
++        val pins = XmlNode("effect")
++            .withPuppetPin(Pt(0f, 0f), Pt(0f, 0f))
++            .withPuppetPin(Pt(10f, 0f), Pt(10f, 0f))
++            .withPuppetPin(Pt(20f, 0f), Pt(20f, 0f))
++            .puppetPins(0f)
++        val solved = pinIkSolve(pins, 2, Pt(12f, 8f))
++        assertNotNull(solved)
++        if (solved == null) return
++        assertEquals(1, solved.midIndex)
++        // Golden elbow/tip (golden_groupb.json ik_bend+1).
++        assertEquals(2.156924f, solved.midAt.x, 1e-3f)
++        assertEquals(9.764614f, solved.midAt.y, 1e-3f)
++        assertEquals(12f, solved.tipAt.x, 1e-3f)
++        assertEquals(8f, solved.tipAt.y, 1e-3f)
++        assertEquals(
++            10f, pins[0].at.distanceTo(solved.midAt), 1e-3f,
++        )
++        assertEquals(
++            10f, solved.midAt.distanceTo(solved.tipAt), 1e-3f,
++        )
++        // Out-of-reach target clamps to full extension.
++        val far = pinIkSolve(pins, 2, Pt(100f, 0f))!!
++        assertEquals(20f, far.tipAt.x, 1e-3f)
++        assertEquals(0f, far.tipAt.y, 1e-3f)
++        // No chain for the first two pins.
++        assertNull(pinIkSolve(pins, 1, Pt(0f, 0f)))
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/features/GroupBCoreTest.kt b/android/src/test/kotlin/app/absentmotion/features/GroupBCoreTest.kt
+new file mode 100644
+index 0000000..95b54ff
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/features/GroupBCoreTest.kt
+@@ -0,0 +1,263 @@
++package app.absentmotion.features
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0029): golden
++// vectors for the GroupB morph/rig/pose core, generated from the
++// Python originals (editor/features/group-b) by
++// editor/tools/gen_golden_groupb.py into
++// editor/verify/golden_groupb.json. Kotlin is Float, Python is
++// double, so tolerances are ~1e-3, not exact. No JVM was available
++// where this was written; this is the in-tree version for CI.
++
++import app.absentmotion.model.Contour
++import app.absentmotion.model.Knot
++import app.absentmotion.model.Pt
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.sin
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class GroupBCoreTest {
++
++    private fun square(
++        x: Float = 0f, y: Float = 0f, s: Float = 10f,
++        start: Int = 0, ccw: Boolean = true,
++    ): Contour {
++        var pts = listOf(
++            Pt(x, y), Pt(x + s, y), Pt(x + s, y + s), Pt(x, y + s),
++        )
++        if (!ccw) pts = pts.reversed()
++        pts = pts.drop(start) + pts.take(start)
++        return Contour(pts.map { Knot(it) }, closed = true)
++    }
++
++    private fun circle(cx: Float, cy: Float, r: Float, n: Int = 32) =
++        Contour(
++            (0 until n).map { i ->
++                val a = 2.0 * PI * i / n
++                Knot(Pt(
++                    cx + (r * cos(a)).toFloat(),
++                    cy + (r * sin(a)).toFloat(),
++                ))
++            },
++            closed = true,
++        )
++
++    private fun armRig(): Rig2D {
++        val rig = Rig2D()
++        rig.add(Bone2D("upper.L", Pt(0f, 0f), Pt(10f, 0f)))
++        rig.add(Bone2D("fore.L", Pt(10f, 0f), Pt(20f, 0f), "upper.L"))
++        rig.add(Bone2D("hand.L", Pt(20f, 0f), Pt(25f, 0f), "fore.L"))
++        rig.add(Bone2D("upper.R", Pt(0f, 0f), Pt(-10f, 0f)))
++        rig.add(Bone2D("fore.R", Pt(-10f, 0f), Pt(-20f, 0f), "upper.R"))
++        return rig
++    }
++
++    private fun assertPt(expected: Pt, actual: Pt, tol: Float = 1e-3f) {
++        assertEquals(expected.x, actual.x, tol)
++        assertEquals(expected.y, actual.y, tol)
++    }
++
++    @Test fun morphEaseMatchesGolden() {
++        val golden = mapOf(
++            "linear" to floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
++            "smooth" to floatArrayOf(0f, 0.15625f, 0.5f, 0.84375f, 1f),
++            "ease-in" to floatArrayOf(0f, 0.0625f, 0.25f, 0.5625f, 1f),
++            "ease-out" to floatArrayOf(0f, 0.4375f, 0.75f, 0.9375f, 1f),
++            "ease-in-out" to floatArrayOf(0f, 0.125f, 0.5f, 0.875f, 1f),
++        )
++        val ts = floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
++        for ((name, expected) in golden) {
++            for (i in ts.indices) {
++                assertEquals(expected[i], morphEase(name, ts[i]), 1e-6f)
++            }
++        }
++    }
++
++    @Test fun morphContourArcMatchesGolden() {
++        val mid = morphContour(
++            square(), circle(30f, 5f, 8f), 0.35f,
++            count = 16, easing = "ease-in-out", arc = 0.4f,
++        )
++        val expected = listOf(
++            Pt(5.778710f, 1.484097f), Pt(8.417929f, 1.081999f),
++            Pt(11.091190f, 0.976346f), Pt(13.682458f, 1.157598f),
++            Pt(16.088179f, 1.572539f), Pt(16.490277f, 4.211758f),
++            Pt(16.595931f, 6.885019f), Pt(16.414679f, 9.476286f),
++            Pt(15.999738f, 11.882008f), Pt(13.360519f, 12.284106f),
++            Pt(10.687258f, 12.389759f), Pt(8.095990f, 12.208507f),
++            Pt(5.690269f, 11.793566f), Pt(5.288171f, 9.154347f),
++            Pt(5.182517f, 6.481086f), Pt(5.363769f, 3.889819f),
++        )
++        assertEquals(expected.size, mid.knots.size)
++        for (i in expected.indices) assertPt(expected[i], mid.knots[i].p)
++        assertTrue(mid.closed)
++    }
++
++    @Test fun morphTravelCorrespondence() {
++        // Start-vertex rotation and winding flip cost ~zero travel.
++        assertEquals(
++            0f, morphTravel(square(start = 0), square(start = 1), 40),
++            1e-3f,
++        )
++        assertEquals(
++            0f, morphTravel(square(ccw = true), square(ccw = false), 40),
++            1e-3f,
++        )
++        assertEquals(
++            25.054799f,
++            morphTravel(square(), circle(30f, 5f, 8f), 40),
++            1e-3f,
++        )
++    }
++
++    @Test fun morphShapesMatchAndGrowMatchesGolden() {
++        val out = morphShapes(
++            listOf(square(s = 40f), square(x = 15f, y = 15f, s = 10f)),
++            listOf(
++                square(x = 50f, s = 40f),
++                square(x = 65f, y = 15f, s = 10f),
++                circle(140f, 60f, 5f),
++            ),
++            0.5f, count = 12,
++        )
++        assertEquals(3, out.size)
++        // (area, centroid, first, last) from golden_groupb.json
++        val expected = listOf(
++            listOf(1600f, 45f, 20f, 25f, 0f, 25f, 13.333333f),
++            listOf(100f, 45f, 20f, 40f, 15f, 40f, 18.333333f),
++            listOf(
++                18.643146f, 140f, 60f, 142.5f, 60f,
++                142.155682f, 58.755147f,
++            ),
++        )
++        for (i in out.indices) {
++            val pts = out[i].knots.map { it.p }
++            var area = 0f
++            for (j in pts.indices) {
++                val p = pts[j]
++                val q = pts[(j + 1) % pts.size]
++                area += p.x * q.y - q.x * p.y
++            }
++            area /= 2f
++            val centroid = Pt(
++                pts.sumOf { it.x.toDouble() }.toFloat() / pts.size,
++                pts.sumOf { it.y.toDouble() }.toFloat() / pts.size,
++            )
++            val e = expected[i]
++            assertEquals(e[0], area, 0.01f)
++            assertPt(Pt(e[1], e[2]), centroid, 0.01f)
++            assertPt(Pt(e[3], e[4]), pts.first())
++            assertPt(Pt(e[5], e[6]), pts.last())
++            assertTrue(out[i].closed)
++        }
++        // At t=0 the grown contour is collapsed to its centroid.
++        val at0 = morphShapes(
++            listOf(square(s = 40f)),
++            listOf(square(x = 50f, s = 40f), circle(140f, 60f, 5f)),
++            0f, count = 12,
++        )
++        assertEquals(2, at0.size)
++        for (knot in at0[1].knots) assertPt(Pt(140f, 60f), knot.p, 0.01f)
++    }
++
++    @Test fun twoBoneIkMatchesGolden() {
++        val rig = armRig()
++        val plus = rig.twoBoneIk(
++            "upper.L", "fore.L", Pt(12f, 8f), emptyMap(), bend = 1,
++        )
++        assertEquals(1.353395f, plus.getValue("upper.L").angle, 1e-4f)
++        assertEquals(-1.530786f, plus.getValue("fore.L").angle, 1e-4f)
++        val joints = rig.jointPositions(plus)
++        assertPt(Pt(2.156924f, 9.764614f), joints.getValue("fore.L").first)
++        assertPt(Pt(12f, 8f), joints.getValue("fore.L").second)
++
++        val minus = rig.twoBoneIk(
++            "upper.L", "fore.L", Pt(12f, 8f), emptyMap(), bend = -1,
++        )
++        assertEquals(-0.177390f, minus.getValue("upper.L").angle, 1e-4f)
++        assertEquals(1.530786f, minus.getValue("fore.L").angle, 1e-4f)
++        assertPt(
++            Pt(9.843076f, -1.764614f),
++            rig.jointPositions(minus).getValue("fore.L").first,
++        )
++
++        val far = rig.twoBoneIk(
++            "upper.L", "fore.L", Pt(100f, 0f), emptyMap(),
++        )
++        assertPt(
++            Pt(20f, 0f),
++            rig.jointPositions(far).getValue("fore.L").second,
++            1e-3f,
++        )
++    }
++
++    @Test fun fabrikMatchesGolden() {
++        val rig = armRig()
++        val solved = rig.fabrik(
++            "upper.L", "hand.L", Pt(10f, 12f), emptyMap(),
++        )
++        assertEquals(-0.122117f, solved.getValue("upper.L").angle, 1e-3f)
++        assertEquals(1.352899f, solved.getValue("fore.L").angle, 1e-3f)
++        assertEquals(1.050373f, solved.getValue("hand.L").angle, 1e-3f)
++        assertPt(
++            Pt(10f, 12f),
++            rig.jointPositions(solved).getValue("hand.L").second,
++            1e-3f,
++        )
++    }
++
++    @Test fun poseBlendAdditiveMirrorBakeMatchGolden() {
++        val a = mapOf(
++            "upper.L" to BonePose2D(
++                (170.0 * PI / 180.0).toFloat(), Pt(1f, 2f), Pt(0.5f, 2f),
++            ),
++            "fore.L" to BonePose2D(0.3f),
++        )
++        val b = mapOf(
++            "upper.L" to BonePose2D(
++                (-170.0 * PI / 180.0).toFloat(), Pt(3f, -2f), Pt(2f, 0.5f),
++            ),
++            "hand.L" to BonePose2D(-0.6f, Pt(4f, 4f), Pt(1.5f, 1.5f)),
++        )
++        val blended = blendPoses(a, b, 0.5f)
++        // Shortest arc 170 -> -170 passes through 180.
++        assertEquals(
++            PI.toFloat(), abs(blended.getValue("upper.L").angle), 1e-4f,
++        )
++        assertPt(Pt(2f, 0f), blended.getValue("upper.L").offset)
++        assertPt(Pt(1f, 1f), blended.getValue("upper.L").scale)
++        assertEquals(-0.3f, blended.getValue("hand.L").angle, 1e-6f)
++        assertPt(
++            Pt(1.224745f, 1.224745f), blended.getValue("hand.L").scale,
++        )
++        assertEquals(0.3f, blended.getValue("fore.L").angle, 1e-6f)
++
++        val added = additivePose(a, b, 0.5f)
++        assertEquals(1.483530f, added.getValue("upper.L").angle, 1e-4f)
++        assertPt(Pt(2.5f, 1f), added.getValue("upper.L").offset)
++        assertPt(Pt(0.75f, 1.5f), added.getValue("upper.L").scale)
++
++        val mirrored = mirrorPose(a)
++        assertEquals(
++            -2.967060f, mirrored.getValue("upper.R").angle, 1e-4f,
++        )
++        assertPt(Pt(-1f, 2f), mirrored.getValue("upper.R").offset)
++        assertEquals(-0.3f, mirrored.getValue("fore.R").angle, 1e-6f)
++
++        val baked = bakePoseSequence(
++            listOf(0f to a, 2f to b), listOf(0f, 1f, 2f),
++        )
++        assertEquals(2.967060f, baked.getValue("upper.L")[0].second.angle, 1e-4f)
++        assertEquals(
++            PI.toFloat(),
++            abs(baked.getValue("upper.L")[1].second.angle),
++            1e-4f,
++        )
++        assertEquals(-2.967060f, baked.getValue("upper.L")[2].second.angle, 1e-4f)
++        assertEquals(-0.3f, baked.getValue("hand.L")[1].second.angle, 1e-4f)
++        assertEquals(0.3f, baked.getValue("fore.L")[1].second.angle, 1e-6f)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/PointActions.kt b/shared/kotlin/app/absentmotion/editor/PointActions.kt
+index 61aa058..e38be2d 100644
+--- a/shared/kotlin/app/absentmotion/editor/PointActions.kt
++++ b/shared/kotlin/app/absentmotion/editor/PointActions.kt
+@@ -16,6 +16,10 @@ import app.absentmotion.model.withPointCurveToggled
+ import app.absentmotion.model.withPointInserted
+ import app.absentmotion.model.withPointMoved
+ import app.absentmotion.model.withPointRemoved
++import app.absentmotion.model.Layer
++import app.absentmotion.model.ShapeKey
++import app.absentmotion.model.withShapeKeys
++import app.absentmotion.features.morphShapes
+ import app.absentmotion.features.reversedContour
+ import app.absentmotion.features.simplified
+ import app.absentmotion.features.withNodeCorner
+@@ -245,3 +249,60 @@ fun EditorState.reverseContour(mode: PointMode) {
+     }
+     mode.handle = Handle.Main
+ }
++
++// ---------------------------------------------------------------------
++// Patch 0029: GroupB morph bake. The host interpolates shape keys by
++// knot index only, so morphing between keys with different point
++// counts / start vertices / winding twists through itself.
++// bakeMorph replaces the shape-key segment under the playhead with
++// correspondence-matched morph samples (features.morphShapes:
++// arc-length resample + cyclic-shift/winding search + multi-contour
++// matching with grow/shrink), endpoints included, so the host's own
++// index interpolation then follows the morph. Handles are dropped
++// (shape is carried by point density); undo restores the segment.
++// ---------------------------------------------------------------------
++
++/** True when the layer has a shape-key segment to bake. */
++fun EditorState.canBakeMorph(mode: PointMode): Boolean =
++    (scene.layer(mode.layerId)?.shapeKeys?.size ?: 0) >= 2
++
++/** Bake the segment bracketing [Layer.t] into [intervals] morph
++ *  samples. Returns the layer unchanged when there is no segment. */
++internal fun Layer.withMorphBaked(intervals: Int = 8): Layer {
++    val keys = shapeKeys
++    if (keys.size < 2 || intervals < 1) return this
++    var i = keys.indexOfLast { it.t <= t }
++    if (i < 0) i = 0
++    if (i >= keys.lastIndex) i = keys.lastIndex - 1
++    val from = keys[i]
++    val to = keys[i + 1]
++    if (to.t <= from.t) return this
++    if (from.contours.all { it.knots.isEmpty() } ||
++        to.contours.all { it.knots.isEmpty() }) return this
++    val maxKnots = (from.contours + to.contours)
++        .maxOfOrNull { it.knots.size } ?: 0
++    val count = (maxKnots * 2).coerceIn(24, 96)
++    val baked = (0..intervals).map { step ->
++        val f = step / intervals.toFloat()
++        ShapeKey(
++            from.t + (to.t - from.t) * f,
++            morphShapes(from.contours, to.contours, f, count),
++            when (step) {
++                0 -> from.e
++                intervals -> to.e
++                else -> null
++            },
++        )
++    }
++    return withShapeKeys(
++        keys.subList(0, i) + baked + keys.subList(i + 2, keys.size))
++}
++
++fun EditorState.bakeMorph(mode: PointMode) {
++    edit { s ->
++        s.update(mode.layerId, sampleMs, drawn = true) { l ->
++            l.withMorphBaked()
++        }
++    }
++    mode.handle = Handle.Main
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/PuppetPose.kt b/shared/kotlin/app/absentmotion/editor/PuppetPose.kt
+new file mode 100644
+index 0000000..52b47d8
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/PuppetPose.kt
+@@ -0,0 +1,234 @@
++package app.absentmotion.editor
++
++// Patch 0029 (aurea-plugins editor): GroupB rig/pose wiring for the
++// puppet effect. A pin's pose is its offset from rest plus its bend
++// rotation/scale, i.e. exactly a features.BonePose2D keyed by pin
++// name, so capture/apply/mirror run the ported pose.py maths
++// (blendPoses shortest-arc + geometric scale, mirrorPose) instead of
++// a parallel implementation. The captured pose lives in static
++// effect properties (posePin<N>/poseRot<N>/poseScale<N>) in the
++// project XML; applying writes the live pin properties through
++// withEffectProperty at the playhead, like dragging a pin, so it
++// keyframes and undoes the same way.
++//
++// IK chain: with pinIk on, dragging a pin that has two predecessors
++// solves the last three pins as a two-bone rig (bind pose = rest
++// positions, features.Rig2D.twoBoneIk) and moves the middle pin to
++// the solved elbow, so segment lengths from rest are preserved
++// instead of stretching freely.
++
++import app.absentmotion.features.Bone2D
++import app.absentmotion.features.BonePose2D
++import app.absentmotion.features.Rig2D
++import app.absentmotion.features.blendPoses
++import app.absentmotion.features.mirrorPose
++import app.absentmotion.model.Pt
++import app.absentmotion.model.PuppetPin
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.allPuppetPins
++import app.absentmotion.model.effectProperty
++import app.absentmotion.model.finiteFloat
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.puppetPins
++import app.absentmotion.model.valueAt
++import app.absentmotion.model.withEffectProperty
++import kotlin.math.PI
++import kotlin.math.atan2
++import kotlin.math.cos
++import kotlin.math.sin
++
++private val DEG = (180.0 / PI).toFloat()
++private val RAD = (PI / 180.0).toFloat()
++
++private fun PuppetPin.pose(): BonePose2D = BonePose2D(
++    angle = rotation * RAD,
++    offset = at - rest,
++    scale = Pt(scale, scale),
++)
++
++private fun XmlNode.staticProperty(name: String): String? =
++    children.firstOrNull { it.name == "property" && it["name"] == name }
++        ?.get("value")
++
++private fun XmlNode.withStaticProperty(
++    name: String,
++    type: String,
++    value: String,
++): XmlNode {
++    val node = XmlNode(
++        "property",
++        linkedMapOf("name" to name, "type" to type, "value" to value),
++    )
++    val exists = children.any { it.name == "property" && it["name"] == name }
++    return copy(children = if (exists) {
++        children.map {
++            if (it.name == "property" && it["name"] == name) node else it
++        }
++    } else {
++        children + node
++    })
++}
++
++private fun parsePt(text: String?): Pt? {
++    val parts = text?.split(',')?.map { it.trim().finiteFloat() }
++        ?: return null
++    val x = parts.getOrNull(0) ?: return null
++    val y = parts.getOrNull(1) ?: return null
++    return Pt(x, y)
++}
++
++/** The captured pose, or null when nothing was captured for the
++ *  current pins. Pins added after capture are simply absent. */
++internal fun XmlNode.capturedPuppetPose(
++    t: Float,
++): Map<String, BonePose2D>? {
++    val out = LinkedHashMap<String, BonePose2D>()
++    for (pin in puppetPins(t)) {
++        val offset = parsePt(staticProperty("posePin${pin.number}"))
++            ?: continue
++        val rot = staticProperty("poseRot${pin.number}")
++            ?.finiteFloat() ?: 0f
++        val scale = staticProperty("poseScale${pin.number}")
++            ?.finiteFloat() ?: 1f
++        out[pin.name] = BonePose2D(rot * RAD, offset, Pt(scale, scale))
++    }
++    return out.ifEmpty { null }
++}
++
++internal fun XmlNode.hasCapturedPuppetPose(t: Float): Boolean =
++    capturedPuppetPose(t) != null
++
++/** Store the current pin pose as the captured pose (static props,
++ *  not keyframed: it is a library slot, not animation). */
++internal fun XmlNode.withCapturedPuppetPose(t: Float): XmlNode {
++    var node = this
++    for (pin in puppetPins(t)) {
++        val pose = pin.pose()
++        node = node
++            .withStaticProperty(
++                "posePin${pin.number}", "vec2",
++                formatFloats(floatArrayOf(pose.offset.x, pose.offset.y)),
++            )
++            .withStaticProperty(
++                "poseRot${pin.number}", "float", pin.rotation.toString(),
++            )
++            .withStaticProperty(
++                "poseScale${pin.number}", "float", pin.scale.toString(),
++            )
++    }
++    return node
++}
++
++private fun XmlNode.withPinPoses(
++    t: Float,
++    snap: ClosedFloatingPointRange<Float>,
++    poses: Map<String, BonePose2D>,
++): XmlNode {
++    var node = this
++    for (pin in puppetPins(t)) {
++        val pose = poses[pin.name] ?: continue
++        val at = pin.rest + pose.offset
++        node = node.withEffectProperty(
++            pin.name, "vec2",
++            formatFloats(floatArrayOf(at.x, at.y)), t, snap,
++        )
++        if (pin.mode == 1) {
++            node = node
++                .withEffectProperty(
++                    "pinRotation${pin.number}", "float",
++                    (pose.angle * DEG).toString(), t, snap,
++                )
++                .withEffectProperty(
++                    "pinScale${pin.number}", "float",
++                    pose.scale.x.toString(), t, snap,
++                )
++        }
++    }
++    return node
++}
++
++/** Blend the captured pose over the current pins by [weight]
++ *  (1 = full pose). No-op when nothing is captured. */
++internal fun XmlNode.withAppliedPuppetPose(
++    t: Float,
++    snap: ClosedFloatingPointRange<Float>,
++    weight: Float = 1f,
++): XmlNode {
++    val captured = capturedPuppetPose(t) ?: return this
++    val current = puppetPins(t).associate { it.name to it.pose() }
++    return withPinPoses(t, snap, blendPoses(current, captured, weight))
++}
++
++/** Mirror the current pin pose: x offsets and bend rotations
++ *  negate (features.mirrorPose). Pin names carry no left/right
++ *  marker, so pins keep their identity and flip in place. */
++internal fun XmlNode.withMirroredPuppetPose(
++    t: Float,
++    snap: ClosedFloatingPointRange<Float>,
++): XmlNode {
++    val current = puppetPins(t).associate { it.name to it.pose() }
++    if (current.isEmpty()) return this
++    return withPinPoses(t, snap, mirrorPose(current))
++}
++
++internal data class PinIkResult(
++    val midIndex: Int,
++    val midAt: Pt,
++    val tipAt: Pt,
++)
++
++private fun wrapPi(angle: Float): Float =
++    atan2(sin(angle), cos(angle))
++
++/** Solve pins[tipIndex-2..tipIndex] as a two-bone chain whose bind
++ *  pose is the pins' rest positions, tip dragged to [target].
++ *  Returns the solved middle/tip positions, or null when the chain
++ *  is degenerate (zero-length rest segment). */
++internal fun pinIkSolve(
++    pins: List<PuppetPin>,
++    tipIndex: Int,
++    target: Pt,
++): PinIkResult? {
++    if (tipIndex < 2 || tipIndex >= pins.size) return null
++    val root = pins[tipIndex - 2]
++    val mid = pins[tipIndex - 1]
++    val tip = pins[tipIndex]
++    if (root.rest.distanceTo(mid.rest) < 1e-3f ||
++        mid.rest.distanceTo(tip.rest) < 1e-3f) return null
++    val rig = Rig2D()
++    val rootBone = rig.add(Bone2D("root", root.rest, mid.rest))
++    val midBone = rig.add(Bone2D("mid", mid.rest, tip.rest, "root"))
++    val dir1 = atan2(mid.at.y - root.at.y, mid.at.x - root.at.x)
++    val dir2 = atan2(tip.at.y - mid.at.y, tip.at.x - mid.at.x)
++    val pose = mapOf(
++        "root" to BonePose2D(
++            angle = wrapPi(dir1 - rootBone.bindAngle),
++            offset = root.at - root.rest,
++        ),
++        "mid" to BonePose2D(
++            angle = wrapPi(dir2 - dir1 -
++                (midBone.bindAngle - rootBone.bindAngle)),
++        ),
++    )
++    // Elbow side from the current pose: bend +1 puts the elbow
++    // counter-clockwise of root->target (cross product > 0).
++    val toTip = tip.at - root.at
++    val toMid = mid.at - root.at
++    val cross = toTip.x * toMid.y - toTip.y * toMid.x
++    val solved = rig.twoBoneIk(
++        "root", "mid", target, pose, bend = if (cross < 0f) -1 else 1,
++    )
++    val joints = rig.jointPositions(solved)
++    return PinIkResult(
++        midIndex = tipIndex - 1,
++        midAt = joints.getValue("mid").first,
++        tipAt = joints.getValue("mid").second,
++    )
++}
++
++/** Whether the IK chain toggle is on for this puppet instance. */
++internal fun XmlNode.pinIkOn(t: Float): Boolean =
++    (effectProperty("pinIk")?.valueAt(t)?.finiteFloat() ?: 0f) >= 0.5f
++
++/** Pin count visible to the pose UI (all pins, not just rendered). */
++internal fun XmlNode.puppetPinCount(t: Float): Int = allPuppetPins(t).size
+diff --git a/shared/kotlin/app/absentmotion/features/GroupB.kt b/shared/kotlin/app/absentmotion/features/GroupB.kt
+index 64cb91c..1c48f82 100644
+--- a/shared/kotlin/app/absentmotion/features/GroupB.kt
++++ b/shared/kotlin/app/absentmotion/features/GroupB.kt
+@@ -17,9 +17,9 @@ package app.absentmotion.features
+ //     simplify by outline deviation, reverse/split/join);
+ //   * character poses: blend (shortest arc), additive layering,
+ //     left/right mirroring, pose-to-pose baking to keyframes.
+-// UI wiring (panels/gestures) is intentionally not in this patch; it
+-// consumes these functions the same way PointActions consumes
+-// VectorEdit.
++// UI wiring: vector ops via PointActions/PointEditor (0017); morph
++// bake via PointActions.bakeMorph and rig/pose via
++// editor/PuppetPose + the puppet panel chips/IK drag (0029).
+ 
+ import app.absentmotion.model.Contour
+ import app.absentmotion.model.Knot
+@@ -144,18 +144,205 @@ fun bestCorrespondence(src: List<Pt>, dst: List<Pt>, closed: Boolean): List<Pt>
+     return best
+ }
+ 
+-fun morphContour(a: Contour, b: Contour, t: Float, count: Int = 64): Contour {
++// Patch 0029: the rest of morph.py (easing variants, arc bow,
++// multi-contour matching, travel metric) ported 1:1; the 0014 core
++// only had smooth-eased single-contour morphing. Golden vectors:
++// editor/verify/golden_groupb.json (tools/gen_golden_groupb.py).
++
++/** morph.py `ease`: named easing curves, t clamped to 0..1. */
++fun morphEase(name: String, t: Float): Float {
++    val x = t.coerceIn(0f, 1f)
++    return when (name) {
++        "linear" -> x
++        "smooth" -> x * x * (3f - 2f * x)
++        "ease-in" -> x * x
++        "ease-out" -> 1f - (1f - x) * (1f - x)
++        "ease-in-out" -> if (x < 0.5f) 2f * x * x
++            else 1f - (-2f * x + 2f) * (-2f * x + 2f) / 2f
++        else -> throw IllegalArgumentException("unknown easing $name")
++    }
++}
++
++/** Interpolate corresponding points; [arc] (radians, signed) bows
++ *  each point's travel path sideways, peaking mid-morph. */
++fun morphPoints(
++    src: List<Pt>,
++    dst: List<Pt>,
++    t: Float,
++    easing: String = "smooth",
++    arc: Float = 0f,
++): List<Pt> {
++    val e = morphEase(easing, t)
++    return src.indices.map { i ->
++        val a = src[i]
++        val b = dst[i]
++        val p = lerp(a, b, e)
++        if (arc == 0f || e == 0f || e == 1f) p else {
++            val bow = sin(PI.toFloat() * e) * arc
++            val d = b - a
++            val c = cos(bow)
++            val s = sin(bow)
++            lerp(a, a + Pt(d.x * c - d.y * s, d.x * s + d.y * c), e)
++        }
++    }
++}
++
++fun morphContour(
++    a: Contour,
++    b: Contour,
++    t: Float,
++    count: Int = 64,
++    easing: String = "smooth",
++    arc: Float = 0f,
++): Contour {
+     val closed = a.closed && b.closed
+     val src = resampleContour(a, count)
+     val dst = bestCorrespondence(src, resampleContour(b, count), closed)
+-    val e = smoothEase(t)
+     return Contour(
+-        src.indices.map { Knot(lerp(src[it], dst[it], e)) },
++        morphPoints(src, dst, t, easing, arc).map { Knot(it) },
+         closed,
+         a.exclude,
+     )
+ }
+ 
++private fun contourCentroid(contour: Contour): Pt {
++    val pts = flattenContour(contour)
++    if (pts.isEmpty()) return Pt(0f, 0f)
++    var sx = 0f
++    var sy = 0f
++    for (p in pts) {
++        sx += p.x
++        sy += p.y
++    }
++    return Pt(sx / pts.size, sy / pts.size)
++}
++
++private fun contourArea(contour: Contour): Float {
++    val pts = flattenContour(contour)
++    var sum = 0f
++    for (i in pts.indices) {
++        val p = pts[i]
++        val q = pts[(i + 1) % pts.size]
++        sum += p.x * q.y - q.x * p.y
++    }
++    return sum / 2f
++}
++
++/** morph.py `_match_contours`: optimal assignment (brute force up to
++ *  8 contours a side, greedy beyond) by centroid distance normalised
++ *  by size; unmatched contours pay a flat penalty so a bad pairing
++ *  loses to grow/shrink. Returns (pairs, onlyA, onlyB). */
++private fun matchContours(
++    aList: List<Contour>,
++    bList: List<Contour>,
++): Triple<List<Pair<Int, Int>>, List<Int>, List<Int>> {
++    val aKeys = aList.map { contourCentroid(it) to abs(contourArea(it)) }
++    val bKeys = bList.map { contourCentroid(it) to abs(contourArea(it)) }
++    fun cost(i: Int, j: Int): Float =
++        aKeys[i].first.distanceTo(bKeys[j].first) +
++            2f * abs(kotlin.math.sqrt(aKeys[i].second) -
++                kotlin.math.sqrt(bKeys[j].second))
++    fun unmatchedA(i: Int) = 4f * kotlin.math.sqrt(aKeys[i].second) + 20f
++    fun unmatchedB(j: Int) = 4f * kotlin.math.sqrt(bKeys[j].second) + 20f
++    val n = aList.size
++    val m = bList.size
++    val pairs: List<Pair<Int, Int>>
++    if (max(n, m) <= 8) {
++        var bestPairs: List<Pair<Int, Int>> = emptyList()
++        var bestTotal = Float.POSITIVE_INFINITY
++        fun search(i: Int, used: Set<Int>, total: Float,
++                   acc: List<Pair<Int, Int>>) {
++            if (total >= bestTotal) return
++            if (i == n) {
++                var sum = total
++                for (j in 0 until m) if (j !in used) sum += unmatchedB(j)
++                if (sum < bestTotal) {
++                    bestTotal = sum
++                    bestPairs = acc
++                }
++                return
++            }
++            search(i + 1, used, total + unmatchedA(i), acc)
++            for (j in 0 until m) {
++                if (j !in used) {
++                    search(i + 1, used + j, total + cost(i, j),
++                        acc + (i to j))
++                }
++            }
++        }
++        search(0, emptySet(), 0f, emptyList())
++        pairs = bestPairs
++    } else {
++        val scored = (0 until n).flatMap { i ->
++            (0 until m).map { j -> Triple(cost(i, j), i, j) }
++        }.sortedBy { it.first }
++        val acc = ArrayList<Pair<Int, Int>>()
++        val usedA = HashSet<Int>()
++        val usedB = HashSet<Int>()
++        for ((_, i, j) in scored) {
++            if (i !in usedA && j !in usedB) {
++                acc.add(i to j)
++                usedA.add(i)
++                usedB.add(j)
++            }
++        }
++        pairs = acc
++    }
++    val usedA = pairs.map { it.first }.toSet()
++    val usedB = pairs.map { it.second }.toSet()
++    return Triple(
++        pairs,
++        (0 until n).filter { it !in usedA },
++        (0 until m).filter { it !in usedB },
++    )
++}
++
++/** Morph a whole shape (several contours). Contours present on only
++ *  one side shrink into / grow out of their own centroid. */
++fun morphShapes(
++    aList: List<Contour>,
++    bList: List<Contour>,
++    t: Float,
++    count: Int = 64,
++    easing: String = "smooth",
++    arc: Float = 0f,
++): List<Contour> {
++    val e = morphEase(easing, t)
++    val (pairs, onlyA, onlyB) = matchContours(aList, bList)
++    val out = ArrayList<Contour>()
++    for ((i, j) in pairs) {
++        out.add(morphContour(aList[i], bList[j], t, count, easing, arc))
++    }
++    for (i in onlyA) {          // disappearing: collapse to centroid
++        val c = aList[i]
++        val cen = contourCentroid(c)
++        out.add(Contour(
++            resampleContour(c, count).map { Knot(lerp(it, cen, e)) },
++            c.closed, c.exclude,
++        ))
++    }
++    for (j in onlyB) {          // appearing: grow from centroid
++        val c = bList[j]
++        val cen = contourCentroid(c)
++        out.add(Contour(
++            resampleContour(c, count).map { Knot(lerp(cen, it, e)) },
++            c.closed, c.exclude,
++        ))
++    }
++    return out
++}
++
++/** Mean point travel under the chosen correspondence; a quality
++ *  metric for comparing correspondence strategies. */
++fun morphTravel(a: Contour, b: Contour, count: Int = 64): Float {
++    val src = resampleContour(a, count)
++    val dst = bestCorrespondence(src, resampleContour(b, count),
++        a.closed && b.closed)
++    var sum = 0f
++    for (i in src.indices) sum += src[i].distanceTo(dst[i])
++    return sum / max(count, 1)
++}
++
+ // ---------------------------------------------------------------------
+ // Vector editing operations missing from the base
+ // ---------------------------------------------------------------------
+diff --git a/shared/kotlin/app/absentmotion/model/Puppet.kt b/shared/kotlin/app/absentmotion/model/Puppet.kt
+index 5f0d9a5..9635031 100644
+--- a/shared/kotlin/app/absentmotion/model/Puppet.kt
++++ b/shared/kotlin/app/absentmotion/model/Puppet.kt
+@@ -47,7 +47,9 @@ fun XmlNode.withPuppetPinAt(at: Pt, t: Float): XmlNode? =
+     if (allPuppetPins(t).size >= MAX_PINS) null else withPuppetPin(at, PuppetBend(puppetPins(t), puppetFalloff(t)).source(at))
+ 
+ fun XmlNode.withoutPuppetPin(number: Int): XmlNode =
+-    copy(children = children.filterNot { it.name == "property" && it["name"] in setOf("pin$number", "rest$number", "swayPin$number", "pinMode$number", "pinRotation$number", "pinScale$number") })
++    // Patch 0029: also drop the captured-pose slot for this pin, so a
++    // later pin reusing the number does not inherit a stale pose.
++    copy(children = children.filterNot { it.name == "property" && it["name"] in setOf("pin$number", "rest$number", "swayPin$number", "pinMode$number", "pinRotation$number", "pinScale$number", "posePin$number", "poseRot$number", "poseScale$number") })
+ 
+ fun XmlNode.puppetNumber(name: String, t: Float, fallback: Float, low: Float, high: Float): Float {
+     val value = effectProperty(name)?.valueAt(t)
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt b/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt
+index 495ea8a..c791bca 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/PointEditor.kt
+@@ -58,6 +58,8 @@ import app.absentmotion.editor.inverseMap
+ import app.absentmotion.editor.moveSelectedTo
+ import app.absentmotion.editor.onionShape
+ import app.absentmotion.editor.placePoint
++import app.absentmotion.editor.bakeMorph
++import app.absentmotion.editor.canBakeMorph
+ import app.absentmotion.editor.makeNodeCorner
+ import app.absentmotion.editor.makeNodeSmooth
+ import app.absentmotion.editor.pointContours
+@@ -352,6 +354,21 @@ internal fun PointPanel(state: EditorState, mode: PointMode) {
+             false, Modifier.weight(1f),
+         ) { state.reverseContour(mode) }
+     }
++    // Patch 0029: morph bake — replace the shape-key segment under
++    // the playhead with correspondence-matched morph samples
++    // (PointActions.bakeMorph), so keys with different point counts
++    // or start vertices stop twisting through themselves.
++    Row(
++        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp, vertical = 4.dp),
++        horizontalArrangement = Arrangement.spacedBy(6.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        PointOpChip(
++            stringResource(R.string.point_morph_bake),
++            state.canBakeMorph(mode),
++            false, Modifier.weight(1f),
++        ) { state.bakeMorph(mode) }
++    }
+     }
+ }
+ 
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/PathPins.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/PathPins.kt
+index da0573d..339dee6 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/PathPins.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/PathPins.kt
+@@ -3,6 +3,7 @@ package app.absentmotion.ui.editor.panels
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import app.absentmotion.ui.editor.DeskTip
++import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -30,6 +31,12 @@ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.KeypadField
+ import app.absentmotion.editor.KeypadRequest
+ import app.absentmotion.editor.LayerPoints
++import app.absentmotion.editor.hasCapturedPuppetPose
++import app.absentmotion.editor.pinIkOn
++import app.absentmotion.editor.pinIkSolve
++import app.absentmotion.editor.withAppliedPuppetPose
++import app.absentmotion.editor.withCapturedPuppetPose
++import app.absentmotion.editor.withMirroredPuppetPose
+ import app.absentmotion.effects.EffectDefinition
+ import app.absentmotion.effects.EffectParam
+ import app.absentmotion.model.Layer
+@@ -151,7 +158,29 @@ internal fun puppetPoints(state: EditorState, layer: Layer, index: Int, instance
+     return LayerPoints(pins.map { it.at }, pins.indexOfFirst { it.name == pin }, pick = { onPin(pins[it].name) }, tap = add, source = source) { i, to ->
+         pins.getOrNull(i)?.takeIf { it.mode != 2 }?.let { p ->
+             val offset = instance.puppetOffset(p, t, state.timeMs)
+-            state.movePin(index, p, to - offset, "puppet-$index-${p.name}")
++            // Patch 0029: IK chain — dragging a pin with two
++            // predecessors solves the three as a two-bone rig
++            // (editor/PuppetPose.pinIkSolve) and moves the middle
++            // pin to the elbow, preserving rest segment lengths.
++            val ik = if (instance.pinIkOn(t) && i >= 2 &&
++                pins[i - 1].mode != 2) {
++                pinIkSolve(pins, i, to)
++            } else {
++                null
++            }
++            if (ik != null) {
++                val mid = pins[ik.midIndex]
++                state.movePin(
++                    index, mid,
++                    ik.midAt - instance.puppetOffset(mid, t, state.timeMs),
++                    "puppet-$index-ik",
++                )
++                state.movePin(index, p, ik.tipAt - offset,
++                    "puppet-$index-ik")
++            } else {
++                state.movePin(index, p, to - offset,
++                    "puppet-$index-${p.name}")
++            }
+         }
+     }
+ }
+@@ -169,6 +198,69 @@ internal fun PuppetSection(state: EditorState, layer: Layer, index: Int, instanc
+             }
+         }
+     }
++    // Patch 0029: pose capture/apply/mirror + IK chain toggle
++    // (editor/PuppetPose.kt, GroupB pose/rig maths). Capture stores
++    // a static pose slot in the project; apply/mirror write pin
++    // properties at the playhead like a pin drag.
++    if (pins.isNotEmpty()) {
++        val captured = instance.hasCapturedPuppetPose(layer.t)
++        val ikOn = instance.pinIkOn(layer.t)
++        Row(
++            Modifier.fillMaxWidth().height(44.dp)
++                .padding(horizontal = 6.dp, vertical = 2.dp),
++            horizontalArrangement = Arrangement.spacedBy(4.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            PuppetPoseChip(
++                stringResource(R.string.puppet_pose_capture),
++                enabled = true, chosen = captured,
++                modifier = Modifier.weight(1f),
++            ) {
++                state.editSelected { current ->
++                    current.withEffect(index) {
++                        it.withCapturedPuppetPose(current.t)
++                    }
++                }
++            }
++            PuppetPoseChip(
++                stringResource(R.string.puppet_pose_apply),
++                enabled = captured, chosen = false,
++                modifier = Modifier.weight(1f),
++            ) {
++                state.editSelected { current ->
++                    current.withEffect(index) {
++                        it.withAppliedPuppetPose(current.t, current.snap)
++                    }
++                }
++            }
++            PuppetPoseChip(
++                stringResource(R.string.puppet_pose_mirror),
++                enabled = true, chosen = false,
++                modifier = Modifier.weight(1f),
++            ) {
++                state.editSelected { current ->
++                    current.withEffect(index) {
++                        it.withMirroredPuppetPose(current.t, current.snap)
++                    }
++                }
++            }
++            PuppetPoseChip(
++                stringResource(R.string.puppet_ik_chain),
++                enabled = pins.size >= 3, chosen = ikOn,
++                modifier = Modifier.weight(1f),
++            ) {
++                state.editSelected { current ->
++                    current.withEffect(index) {
++                        it.withEffectProperty(
++                            "pinIk", "float",
++                            if (ikOn) "0" else "1",
++                            current.t, current.snap,
++                        )
++                    }
++                }
++            }
++        }
++    }
+     if (pins.isEmpty() || adding) Text(stringResource(R.string.puppet_pins_hint), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = Am.Caption, fontSize = 12.sp, lineHeight = 15.sp)
+     if (all.size > MAX_PINS) Text(stringResource(R.string.puppet_pins_full, "$MAX_PINS"), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = Am.Caption, fontSize = 12.sp, lineHeight = 15.sp)
+     for (p in pins) {
+@@ -242,6 +334,34 @@ internal fun PuppetSection(state: EditorState, layer: Layer, index: Int, instanc
+     }
+ }
+ 
++@Composable
++private fun PuppetPoseChip(
++    label: String,
++    enabled: Boolean,
++    chosen: Boolean,
++    modifier: Modifier,
++    onClick: () -> Unit,
++) {
++    Box(
++        modifier.fillMaxHeight().clip(PanelShape)
++            .background(if (chosen) PanelDark else Am.Button)
++            .clickable(enabled = enabled, onClick = onClick)
++            .padding(horizontal = 4.dp),
++        contentAlignment = Alignment.Center,
++    ) {
++        Text(
++            label,
++            color = when {
++                !enabled -> Am.Caption
++                chosen -> Am.Accent
++                else -> Am.OnDark
++            },
++            fontSize = 12.sp, maxLines = 1,
++        )
++        HoldName(label)
++    }
++}
++
+ @Composable
+ internal fun rememberPinsFull(): () -> Unit {
+     val context = LocalContext.current
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 73c6bc1..5d9ae83 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -1500,6 +1500,7 @@
+     <string name="point_smooth">Smooth</string>
+     <string name="point_simplify">Simplify</string>
+     <string name="point_reverse">Reverse</string>
++    <string name="point_morph_bake">Morph Bake</string>
+     <string name="preset_back">Back</string>
+     <string name="preset_applied">Preset applied</string>
+     <string name="preset_play">Play</string>
+@@ -2641,6 +2642,10 @@
+     <string name="a11y_pivot_bottom">Pivot: bottom</string>
+     <string name="a11y_pivot_bottom_right">Pivot: bottom right</string>
+     <string name="puppet_add_pins">Add Pins</string>
++    <string name="puppet_pose_capture">Capture Pose</string>
++    <string name="puppet_pose_apply">Apply Pose</string>
++    <string name="puppet_pose_mirror">Mirror Pose</string>
++    <string name="puppet_ik_chain">IK Chain</string>
+     <string name="puppet_pin_name">Pin %1$s</string>
+     <string name="puppet_pins_hint">Turn on Add Pins, then tap the layer where it should bend. Drag a pin to bend the layer; pins you do not move hold it in place.</string>
+     <string name="puppet_reset_pin">Put this pin back where it was placed</string>

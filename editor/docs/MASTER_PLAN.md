@@ -40,7 +40,7 @@ True Motion)과 데스크톱급 토대(After Effects, Blender, FL Studio)의
 | 영역 | 상태 |
 |---|---|
 | 변환 카탈로그 | 3,126항목 (shader 2,540 / shader3d 15 / panel 446 / audio 115 / template 10), pending 0. SkSL 컴파일 3,707/3,707 패스 |
-| 호스트 패치 | 0001~0016, 깨끗한 v5.7.1에 순서 적용 검증 완료. Kotlin/C++ 컴파일은 CI 담당, 로컬 미검증 |
+| 호스트 패치 | 0001~0034, 깨끗한 v5.7.1에 순서 적용 검증 완료(2026-12-28). 0017~0034로 Keyflow/AE·ML·FL DSP/시퀀서·NodeVideo·AUREA·Blender·Maki/Nova·True Motion·노드 그래프·GroupB/C·템플릿 삽입·파티클 포스필드/라이브 PBR까지 이식+진입점 연결(상세 STATE.md). 0017~0034 미푸시. Kotlin/C++ 컴파일은 CI 담당, 로컬 미검증(not-run) |
 | True Motion 기능 | 전 항목 자체 구현 코어 완료 (group-a~d, 테스트 100개). UI 연결·컴파일·디바이스 잔여 |
 | 플레어/글로우 | 코어 44 + 글로우 63 렌더 검증 통과. 요소별 편집 UI 스키마·더트 텍스처·HDR 재측정 진행, 색 공간 정합 잔여 |
 | AI/트래킹/3D/시간/파티클/panel/audio/템플릿 | 인터페이스·참조 구현 완료, 실추론·씬 패스·Metal 백엔드·호스트 삽입 등 잔여 (STATE 배치 2~11) |

@@ -1,0 +1,1411 @@
+diff --git a/android/src/main/kotlin/app/absentmotion/engine/EngineThread.kt b/android/src/main/kotlin/app/absentmotion/engine/EngineThread.kt
+index 75f2f13..41645a1 100644
+--- a/android/src/main/kotlin/app/absentmotion/engine/EngineThread.kt
++++ b/android/src/main/kotlin/app/absentmotion/engine/EngineThread.kt
+@@ -355,6 +355,11 @@ class EngineThread(private val background: Int, context: Context? = null, privat
+                 }
+             }).let(::checked).also {
+                 app.absentmotion.Tier.openGl = it.openGl
++                // ML backend for compat ml passes (patch 0018): the
++                // AiNet callback registration; failure only means ml
++                // passes keep their classical fallback.
++                val mlContext = appContext
++                if (mlContext != null) runCatching { it.registerMlBackend(mlContext) }
+                 if (waitForProof && it.openGl) VulkanProbe.startOnce(appContext)
+                 gpuCheck?.trying(it.openGl)
+                 appContext?.getSystemService(android.app.ActivityManager::class.java)?.let { manager ->
+diff --git a/android/src/main/kotlin/app/absentmotion/engine/NativeEngine.kt b/android/src/main/kotlin/app/absentmotion/engine/NativeEngine.kt
+index d403a3e..eeebad6 100644
+--- a/android/src/main/kotlin/app/absentmotion/engine/NativeEngine.kt
++++ b/android/src/main/kotlin/app/absentmotion/engine/NativeEngine.kt
+@@ -35,6 +35,16 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
+ 
+     fun loadEffect(xml: String): String = nativeLoadEffect(handle, xml.toByteArray())
+ 
++    /**
++     * Register the Kotlin AiNet ML backend for compat ml passes
++     * (patch 0018). Native code holds a global ref to the application
++     * context and calls MlEffectBackend.runBlocking on its ML worker
++     * thread. Returns false when registration failed; ml passes then
++     * keep their classical fallback. Call right after creation.
++     */
++    fun registerMlBackend(context: android.content.Context): Boolean =
++        handle != 0L && nativeRegisterMlBackend(handle, context.applicationContext)
++
+     fun forgetHeld() = nativeForgetHeld(handle)
+ 
+     val maxPictureSize: Int get() = nativeMaxPictureSize(handle)
+@@ -182,6 +192,7 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
+         @JvmStatic private external fun nativeSetScene(engine: Long, xml: ByteArray, keepHeld: Boolean): String?
+         @JvmStatic private external fun nativeSetSceneFile(engine: Long, path: ByteArray, keepHeld: Boolean): String?
+         @JvmStatic private external fun nativeLoadEffect(engine: Long, xml: ByteArray): String
++        @JvmStatic private external fun nativeRegisterMlBackend(engine: Long, context: android.content.Context): Boolean
+         @JvmStatic private external fun nativeForgetHeld(engine: Long)
+         @JvmStatic private external fun nativeMaxPictureSize(engine: Long): Int
+         @JvmStatic private external fun nativeSetPicture(engine: Long, uri: ByteArray, layerId: Long,
+diff --git a/ios/native/CMakeLists.txt b/ios/native/CMakeLists.txt
+index ccf7efe..bcd90dc 100644
+--- a/ios/native/CMakeLists.txt
++++ b/ios/native/CMakeLists.txt
+@@ -13,7 +13,7 @@ endforeach()
+ set(SRC "${AM_ROOT}/shared/cpp")
+ set(SKIA "${AM_ROOT}/third_party/skia" CACHE PATH "Skia source")
+ set(SKIA_LIBS "" CACHE PATH "Skia libraries for this target")
+-set(ENGINE audio_dsp camera depth drawing easing effects interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
++set(ENGINE audio_dsp camera depth drawing easing effects ml_backend_bridge ml_jni_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
+ list(TRANSFORM ENGINE PREPEND "${SRC}/")
+ list(TRANSFORM ENGINE APPEND ".cpp")
+ add_library(AmEngine SHARED ${ENGINE} "${AM_ROOT}/pc/native/desktop_jni.cpp" "${AM_ROOT}/pc/native/priority.cpp" "${AM_ROOT}/macos/native/gpu_metal.mm" "${AM_ROOT}/pc/native/video_ffamp.cpp" "${AM_ROOT}/macos/native/video_ffamp.mm" "${AM_ROOT}/pc/native/media_ffamp.cpp" ffamp_ios.cpp jni_shim.cpp "${SRC}/audio_fx_jni.cpp" am_desktopnative.h am_ffampnative.h am_nativefxjni.h)
+diff --git a/ios/src/standins/kotlin/app/absentmotion/engine/NativeEngine.kt b/ios/src/standins/kotlin/app/absentmotion/engine/NativeEngine.kt
+index 16155df..061d79c 100644
+--- a/ios/src/standins/kotlin/app/absentmotion/engine/NativeEngine.kt
++++ b/ios/src/standins/kotlin/app/absentmotion/engine/NativeEngine.kt
+@@ -25,6 +25,11 @@ class NativeEngine(backend: Backend = Backend.GANESH, processor: Boolean = false
+ 
+     fun loadEffect(xml: String): String = DesktopNative.loadEffect(handle, xml)
+ 
++    /** Register the AiNet ML backend for compat ml passes
++     *  (patch 0018); false on iOS, where ml passes fall back. */
++    fun registerMlBackend(context: android.content.Context): Boolean =
++        handle != 0L && DesktopNative.registerMlBackend(handle, context.applicationContext)
++
+     fun setPicture(uri: String, bitmap: Bitmap?, layerId: Long = 0): Boolean {
+         if (bitmap == null) { DesktopNative.dropPicture(handle, uri); return true }
+         val px = bitmap.pixels
+diff --git a/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt b/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
+index 6bb439e..e72edf7 100644
+--- a/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
++++ b/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
+@@ -21,6 +21,10 @@ object DesktopNative {
+     fun gpuName(): String = jniText(Java_app_absentmotion_pc_engine_DesktopNative_gpuName(jniEnv, null)) ?: ""
+     fun destroy(handle: Long): Unit = Java_app_absentmotion_pc_engine_DesktopNative_destroy(jniEnv, null, handle)
+     fun loadEffect(handle: Long, xml: String): String = jni { jniText(Java_app_absentmotion_pc_engine_DesktopNative_loadEffect(jniEnv, null, handle, s(xml))) ?: "" }
++    // Patch 0018: the iOS JNI shim cannot call back into Kotlin, so
++    // no ML backend registers here and ml passes keep their
++    // classical fallback (see shared/cpp/ml_jni_backend.h).
++    fun registerMlBackend(handle: Long, context: android.content.Context): Boolean = false
+     fun setScene(handle: Long, xml: String, keepHeld: Boolean = false): String? = jni { jniText(Java_app_absentmotion_pc_engine_DesktopNative_setScene(jniEnv, null, handle, s(xml), keepHeld.jni())) }
+     fun setSceneFile(handle: Long, path: String, keepHeld: Boolean): String? = jni { jniText(Java_app_absentmotion_pc_engine_DesktopNative_setSceneFile(jniEnv, null, handle, s(path), keepHeld.jni())) }
+     fun setPicture(handle: Long, uri: String, path: String, raw: Boolean): Boolean = jni { Java_app_absentmotion_pc_engine_DesktopNative_setPicture(jniEnv, null, handle, s(uri), s(path), raw.jni()).jni() }
+diff --git a/pc/native/CMakeLists.txt b/pc/native/CMakeLists.txt
+index ad1a0da..136700c 100644
+--- a/pc/native/CMakeLists.txt
++++ b/pc/native/CMakeLists.txt
+@@ -16,7 +16,7 @@ set(OUT "${AM_ROOT}/pc/build/native")
+ if(AM_ARCH)
+     set(OUT "${OUT}-${AM_ARCH}")
+ endif()
+-set(ENGINE audio_dsp audio_fx_jni camera depth drawing easing effects interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
++set(ENGINE audio_dsp audio_fx_jni camera depth drawing easing effects ml_backend_bridge ml_jni_backend interpolation model motion particles pieces3d preview scene shapes styles text textanim warp xml)
+ list(TRANSFORM ENGINE PREPEND "${SRC}/")
+ list(TRANSFORM ENGINE APPEND ".cpp")
+ add_library(amdesktop SHARED ${ENGINE} desktop_jni.cpp priority.cpp)
+diff --git a/pc/native/desktop_jni.cpp b/pc/native/desktop_jni.cpp
+index 6508307..bd3f976 100644
+--- a/pc/native/desktop_jni.cpp
++++ b/pc/native/desktop_jni.cpp
+@@ -13,6 +13,7 @@
+ #include <string>
+ #include <vector>
+ #include "effects.h"
++#include "ml_jni_backend.h"  // Added 2026-12-28 (patch 0018 ML backend path)
+ #include "interpolation.h"
+ #include "scene.h"
+ #include "easing.h"
+@@ -393,6 +394,17 @@ JNIEXPORT void JNICALL JNI(destroy)(JNIEnv*, jobject, jlong h) {
+ JNIEXPORT jstring JNICALL JNI(loadEffect)(JNIEnv* e, jobject, jlong h, jstring xml) {
+     return e->NewStringUTF(ptr(h)->runtime.load(str(e, xml)).c_str());
+ }
++// ML backend registration (patch 0018): installs the Kotlin AiNet
++// callback backend on this desktop runtime. On iOS MakeJniMlBackend
++// returns empty (the JNI shim cannot call back into Kotlin), so this
++// returns false and ml passes keep their classical fallback there.
++JNIEXPORT jboolean JNICALL JNI(registerMlBackend)(JNIEnv* e, jobject, jlong h, jobject context) {
++    if (!h || !context) return JNI_FALSE;
++    am::MlBackend backend = am::MakeJniMlBackend(e, context);
++    if (!backend) return JNI_FALSE;
++    ptr(h)->runtime.setMlBackend(std::move(backend));
++    return JNI_TRUE;
++}
+ JNIEXPORT jstring JNICALL JNI(setScene)(JNIEnv* e, jobject, jlong h, jstring xml, jboolean keepHeld) {
+     std::string error;
+     if (!am::ParseScene(str(e, xml), &ptr(h)->scene, &error, &ptr(h)->sceneKeys)) return e->NewStringUTF(error.c_str());
+diff --git a/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopEngine.kt b/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopEngine.kt
+index 79acce0..64f3bc7 100644
+--- a/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopEngine.kt
++++ b/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopEngine.kt
+@@ -17,7 +17,10 @@ import java.nio.ByteBuffer
+ import java.nio.ByteOrder
+ 
+ class DesktopEngine(val assets: File, private val repo: File?, private val bundledEmoji: Boolean = true) : AutoCloseable {
+-    private val handle = DesktopNative.create()
++    private val handle = DesktopNative.create().also {
++        // ML backend for compat ml passes (patch 0018).
++        runCatching { DesktopNative.registerMlBackend(it, android.content.Desk.context) }
++    }
+     val definitions: List<EffectDefinition>
+     val loadErrors = linkedMapOf<String, String>()
+     private val videos = linkedMapOf<String, VideoSource>()
+diff --git a/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopNative.kt b/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
+index dd446ce..c274431 100644
+--- a/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
++++ b/pc/src/main/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
+@@ -58,6 +58,10 @@ object DesktopNative {
+     external fun gpuName(): String
+     external fun destroy(handle: Long)
+     external fun loadEffect(handle: Long, xml: String): String
++    // ML backend for compat ml passes (patch 0018): native code
++    // holds a global ref to the context and calls
++    // MlEffectBackend.runBlocking on its ML worker thread.
++    external fun registerMlBackend(handle: Long, context: android.content.Context): Boolean
+     external fun setScene(handle: Long, xml: String, keepHeld: Boolean = false): String?
+     external fun setSceneFile(handle: Long, path: String, keepHeld: Boolean): String?
+     external fun setPicture(handle: Long, uri: String, path: String, raw: Boolean): Boolean
+diff --git a/pc/src/standins/kotlin/app/absentmotion/engine/DeskEngineThread.kt b/pc/src/standins/kotlin/app/absentmotion/engine/DeskEngineThread.kt
+index 1190264..678ddb3 100644
+--- a/pc/src/standins/kotlin/app/absentmotion/engine/DeskEngineThread.kt
++++ b/pc/src/standins/kotlin/app/absentmotion/engine/DeskEngineThread.kt
+@@ -250,6 +250,9 @@ class EngineThread(private val background: Int, private val context: Context? =
+         }
+         return engine ?: NativeEngine(processor = processor).also { next ->
+             engine = next
++            // ML backend for compat ml passes (patch 0018); failure
++            // (including iOS) only means the classical fallback.
++            runCatching { next.registerMlBackend(context ?: android.content.Desk.context) }
+             effectCatalog.value.loadInto(next::loadEffect)
+             effectCatalog.value.registerCompatInto(next::loadEffect)
+         }
+diff --git a/pc/src/standins/kotlin/app/absentmotion/engine/DeskNativeEngine.kt b/pc/src/standins/kotlin/app/absentmotion/engine/DeskNativeEngine.kt
+index 193e7a2..891a85d 100644
+--- a/pc/src/standins/kotlin/app/absentmotion/engine/DeskNativeEngine.kt
++++ b/pc/src/standins/kotlin/app/absentmotion/engine/DeskNativeEngine.kt
+@@ -29,6 +29,11 @@ class NativeEngine(backend: Backend = Backend.GANESH, processor: Boolean = false
+ 
+     fun loadEffect(xml: String): String = DesktopNative.loadEffect(handle, xml)
+ 
++    /** Register the AiNet ML backend for compat ml passes
++     *  (patch 0018); false on iOS, where ml passes fall back. */
++    fun registerMlBackend(context: android.content.Context): Boolean =
++        handle != 0L && DesktopNative.registerMlBackend(handle, context.applicationContext)
++
+     fun setPicture(uri: String, bitmap: Bitmap?, layerId: Long = 0): Boolean {
+         if (bitmap == null) { DesktopNative.dropPicture(handle, uri); return true }
+         val px = bitmap.image.getRGB(0, 0, bitmap.width, bitmap.height, null, 0, bitmap.width)
+diff --git a/shared/cpp/CMakeLists.txt b/shared/cpp/CMakeLists.txt
+index 48ac674..a69c5c4 100644
+--- a/shared/cpp/CMakeLists.txt
++++ b/shared/cpp/CMakeLists.txt
+@@ -49,7 +49,7 @@ add_library(deep_filter OBJECT deepfilter/deepfilter.cpp)
+ set_target_properties(deep_filter PROPERTIES POSITION_INDEPENDENT_CODE ON)
+ target_compile_options(deep_filter PRIVATE -O3 -fvisibility=hidden)
+ 
+-add_library(amengine SHARED ndk_images.cpp preview.cpp camera.cpp depth.cpp drawing.cpp effects.cpp easing.cpp encoder_copy.cpp engine.cpp gl_yuv.cpp interpolation.cpp jni.cpp model.cpp motion.cpp particles.cpp pieces3d.cpp scene.cpp shapes.cpp styles.cpp text.cpp textanim.cpp warp.cpp xml.cpp denoise_jni.cpp audio_dsp.cpp audio_fx_jni.cpp)
++add_library(amengine SHARED ndk_images.cpp preview.cpp camera.cpp depth.cpp drawing.cpp effects.cpp ml_backend_bridge.cpp ml_jni_backend.cpp easing.cpp encoder_copy.cpp engine.cpp gl_yuv.cpp interpolation.cpp jni.cpp model.cpp motion.cpp particles.cpp pieces3d.cpp scene.cpp shapes.cpp styles.cpp text.cpp textanim.cpp warp.cpp xml.cpp denoise_jni.cpp audio_dsp.cpp audio_fx_jni.cpp)
+ target_include_directories(amengine PRIVATE ${SKIA_DIR} ${SKIA_DIR}/third_party/externals/expat/expat/lib ${SKIA_DIR}/third_party/externals/icu/source/common)
+ target_compile_definitions(amengine PRIVATE
+     NDEBUG SK_GANESH SK_GRAPHITE SK_VULKAN SK_GL SK_ENABLE_PRECOMPILE SK_DISABLE_TRACING
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index f9ea755..b9de40f 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -1,4 +1,5 @@
+ #include "effects.h"
++#include "ml_backend_bridge.h"  // Added 2026-12-28 (patch 0018 ML backend path)
+ #include "audio_spectrum.h"  // Added 2026-12-27 (batch 8 audio)
+ #include "depth.h"
+ 
+@@ -37,6 +38,7 @@
+ 
+ #include <regex>
+ #include <algorithm>
++#include <chrono>  // Added 2026-12-28 (patch 0018 ML negative cache)
+ #include <array>
+ #include <cctype>
+ #include <climits>
+@@ -1702,6 +1704,59 @@ sk_sp<SkImage> Owned(std::vector<uint8_t>&& pixels, int w, int h) {
+     return SkImages::RasterFromData(info, std::move(data), (size_t)w * 4);
+ }
+ 
++// ML frame readback (patch 0018): rasterise one graph input at the
++// planned size into unpremultiplied sRGB RGBA8. `filter` is the chain
++// prefix (or a bound external such as aurea_history); `source` is the
++// layer body paint draw() installed for this draw, drawn inside the
++// filter's saveLayer exactly as the final composite does, so a
++// null-input prefix sees the real layer pixels and a picture-based
++// prefix ignores them. The host grab (GPU surface + readback, the
++// same path pixelsort/diffuse capture through) is preferred; without
++// one a CPU raster surface is used, which cannot read GPU-backed
++// pictures -- then this returns false and the ml pass falls back.
++// Runs on the render thread, on a result-cache miss only.
++bool RasterizeMlInput(const sk_sp<SkImageFilter>& filter,
++                      const std::function<void(SkCanvas*)>& source, const Grab& grab,
++                      const SkRect& bounds, int width, int height,
++                      std::vector<uint8_t>* rgba) {
++    if (!rgba || width <= 0 || height <= 0 || bounds.isEmpty() ||
++        !bounds.isFinite() || (!filter && !source)) {
++        return false;
++    }
++    const auto paint = [&](SkCanvas* c) {
++        c->scale((float)width / bounds.width(), (float)height / bounds.height());
++        c->translate(-bounds.left(), -bounds.top());
++        if (filter) {
++            SkPaint p;
++            p.setImageFilter(filter);
++            c->saveLayer(&bounds, &p);
++            if (source) source(c);
++            c->restore();
++        } else {
++            source(c);
++        }
++    };
++    if (grab) {
++        return grab(width, height, paint, rgba) &&
++               rgba->size() == (size_t)width * (size_t)height * 4;
++    }
++    const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType,
++                                               kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
++    sk_sp<SkSurface> surface = SkSurfaces::Raster(info);
++    if (!surface) return false;
++    surface->getCanvas()->clear(SK_ColorTRANSPARENT);
++    paint(surface->getCanvas());
++    rgba->resize((size_t)width * (size_t)height * 4);
++    return surface->readPixels(info.makeAlphaType(kUnpremul_SkAlphaType), rgba->data(),
++                               (size_t)width * 4, 0, 0);
++}
++
++int64_t MlNowMs() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(
++               std::chrono::steady_clock::now().time_since_epoch())
++        .count();
++}
++
+ // Added 2026-12-27 (aurea-plugins editor, batch 8 audio): 64x1 spectrum
+ // image for the aurea_audio_spectrum shader child. R/G/B carry the band
+ // level (normalised -90..0 dBFS), alpha is opaque so effects sampling
+@@ -2651,6 +2706,26 @@ void EffectRuntime::setSimBackend(SimBackend backend) {
+ void EffectRuntime::setMlBackend(MlBackend backend) {
+     std::lock_guard<std::mutex> lock(fMl->lock);
+     fMl->backend = std::move(backend);
++    // Results from a previous backend (or a previous registration of
++    // the same one) must not bind under the new registration.
++    fMl->cache.clear();
++    fMl->pending.clear();
++    fMl->failedUntil.clear();
++    fMl->generation++;
++}
++
++void EffectRuntime::setMlFrameReadback(MlFrameReadback readback) {
++    std::lock_guard<std::mutex> lock(fMl->lock);
++    fMl->readback = std::move(readback);
++    fMl->cache.clear();
++    fMl->pending.clear();
++    fMl->failedUntil.clear();
++    fMl->generation++;
++}
++
++bool EffectRuntime::mlBackendRegistered() const {
++    std::lock_guard<std::mutex> lock(fMl->lock);
++    return static_cast<bool>(fMl->backend);
+ }
+ 
+ void EffectRuntime::setMlExportQuality(bool exportQuality) {
+@@ -2671,6 +2746,8 @@ void EffectRuntime::forgetHeld(bool caches) {
+         std::lock_guard<std::mutex> lock(fMl->lock);
+         fMl->cache.clear();
+         fMl->pending.clear();
++        fMl->failedUntil.clear();
++        fMl->generation++;
+     }
+     fTimeCache.clear();
+     fTimeOrder.clear();
+@@ -3350,21 +3427,31 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                                 if (frame + warm[i].second >= 0) resolve(warm[i].first, frame + warm[i].second);
+                         }
+                     }
+-                    // ML passes (batch 2): cache hit binds the result
+-                    // image; a miss binds blank with availability 0 so
+-                    // the shader's classical path runs, and enqueues an
+-                    // async inference (scrubbing never blocks on it).
+-                    // With no backend registered -- the default until
+-                    // frame readback + an ncnn link land -- every frame
+-                    // is a miss and the fallback is exact.
++                    // ML passes (batch 2; backend path wired in patch
++                    // 0018): cache hit binds the result image mapped
++                    // onto graphBounds; a miss binds blank with
++                    // availability 0 so the shader's classical path
++                    // runs, rasterises the effect input at the planned
++                    // size, and enqueues async inference on a detached
++                    // worker (scrubbing never blocks on inference; the
++                    // one-off readback on a miss is the same grab the
++                    // pixelsort/diffuse captures already pay). With no
++                    // backend registered every frame is a miss and the
++                    // fallback is exact. A failed request (model not
++                    // downloaded, inference error, unreadable input)
++                    // is negative-cached briefly instead of retrying
++                    // every rendered frame.
+                     for (const MlPass& pass : d->mlPasses) {
+                         const int inputW = std::max(1, (int)std::lround(graphBounds.width()));
+                         const int inputH = std::max(1, (int)std::lround(graphBounds.height()));
+                         bool exportQuality = false;
++                        MlFrameReadback readback;
+                         {
+                             std::lock_guard<std::mutex> lock(fMl->lock);
+                             exportQuality = fMl->exportQuality;
++                            readback = fMl->readback;
+                         }
++                        if (!readback) readback = mlbridge::GetFrameReadback();
+                         const MlPlan plan = PlanMl(pass, inputW, inputH, exportQuality);
+                         std::string key = std::to_string(layer.id) + "|" + std::to_string((int)k) + "|" + pass.target +
+                                           "|" + pass.model + "|" + std::to_string((long long)std::llround(timeMs)) +
+@@ -3376,42 +3463,124 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                             key += "|" + name + "=" + std::to_string(v);
+                         }
+                         sk_sp<SkImage> result;
++                        bool enqueue = false;
++                        uint64_t generation = 0;
+                         {
+                             std::lock_guard<std::mutex> lock(fMl->lock);
+                             const auto hit = fMl->cache.find(key);
+                             if (hit != fMl->cache.end()) result = hit->second.image;
+-                            else if (fMl->backend && !fMl->pending.count(key)) {
+-                                fMl->pending.insert(key);
+-                                MlRequest request;
+-                                request.pass = pass;
+-                                request.cacheKey = key;
+-                                request.inputWidth = plan.width;
+-                                request.inputHeight = plan.height;
+-                                request.tiles = plan.tiles;
+-                                request.params = keyValues;
+-                                // request.rgba stays empty until frame
+-                                // readback supplies the input snapshot.
++                            else if (fMl->backend && plan.width > 0 && plan.height > 0 &&
++                                     !fMl->pending.count(key)) {
++                                const auto failed = fMl->failedUntil.find(key);
++                                if (failed == fMl->failedUntil.end() || failed->second <= MlNowMs()) {
++                                    fMl->pending.insert(key);
++                                    generation = fMl->generation;
++                                    enqueue = true;
++                                }
++                            }
++                        }
++                        if (enqueue) {
++                            MlRequest request;
++                            request.pass = pass;
++                            request.cacheKey = key;
++                            request.inputWidth = plan.width;
++                            request.inputHeight = plan.height;
++                            request.tiles = plan.tiles;
++                            request.params = keyValues;
++                            // Primary input: the declared "image" source
++                            // is the chain prefix `f` over the layer
++                            // body. A registered readback gets first
++                            // refusal by source name; the built-in
++                            // rasteriser is the default provider.
++                            const auto primary = pass.inputs.find("image");
++                            const std::string primarySource =
++                                primary != pass.inputs.end() ? primary->second : "image";
++                            bool haveInput = readback &&
++                                readback(primarySource, plan.width, plan.height, &request.rgba) &&
++                                request.rgba.size() ==
++                                    (size_t)plan.width * (size_t)plan.height * 4;
++                            if (!haveInput) {
++                                request.rgba.clear();
++                                haveInput = RasterizeMlInput(f, fMlSource, fMlGrab, graphBounds,
++                                                             plan.width, plan.height, &request.rgba);
++                            }
++                            // Second declared input (RIFE history, inpaint
++                            // mask, ...): only when the graph actually
++                            // bound that source as an external. It is
++                            // rasterised without the layer body -- a
++                            // history/mask filter must stand on its own;
++                            // a fully transparent result means the
++                            // binding was a blank placeholder, so the
++                            // input is dropped rather than invented and
++                            // the backend decides (fallback) from there.
++                            if (haveInput) {
++                                for (const auto& [inputName, sourceName] : pass.inputs) {
++                                    if (inputName == "image" || sourceName == primarySource) continue;
++                                    std::vector<uint8_t> second;
++                                    bool haveSecond = readback &&
++                                        readback(sourceName, plan.width, plan.height, &second) &&
++                                        second.size() ==
++                                            (size_t)plan.width * (size_t)plan.height * 4;
++                                    if (!haveSecond) {
++                                        const auto bound = externals.find(sourceName);
++                                        if (bound != externals.end() && bound->second) {
++                                            second.clear();
++                                            haveSecond = RasterizeMlInput(
++                                                bound->second, nullptr, fMlGrab, graphBounds,
++                                                plan.width, plan.height, &second);
++                                        }
++                                    }
++                                    if (haveSecond) {
++                                        bool anyAlpha = false;
++                                        for (size_t i = 3; i < second.size(); i += 4) {
++                                            if (second[i] != 0) { anyAlpha = true; break; }
++                                        }
++                                        if (anyAlpha) request.rgba2 = std::move(second);
++                                    }
++                                    break;  // one second input is the contract
++                                }
++                            }
++                            if (!haveInput) {
++                                std::lock_guard<std::mutex> lock(fMl->lock);
++                                if (generation == fMl->generation) {
++                                    fMl->pending.erase(key);
++                                    fMl->failedUntil[key] = MlNowMs() + 5000;
++                                }
++                            } else {
+                                 const std::shared_ptr<MlState> state = fMl;
+-                                std::thread([state, request] {
++                                std::thread([state, request, generation] {
+                                     MlBackend backend;
+                                     {
+                                         std::lock_guard<std::mutex> lock(state->lock);
+-                                        backend = state->backend;
++                                        if (generation == state->generation) backend = state->backend;
+                                     }
+                                     MlResult out;
+                                     const bool ok = backend && backend(request, &out) && out.image;
+                                     std::lock_guard<std::mutex> lock(state->lock);
++                                    if (generation != state->generation) return;
+                                     state->pending.erase(request.cacheKey);
+                                     if (ok) {
+-                                        if (state->cache.size() > 128) state->cache.clear();
++                                        state->failedUntil.erase(request.cacheKey);
++                                        // Bounded: results can be multi-MB
++                                        // (4x upscale), so the frame cache
++                                        // stays small and clears wholesale.
++                                        if (state->cache.size() >= 32) state->cache.clear();
+                                         state->cache[request.cacheKey] = std::move(out);
++                                    } else {
++                                        state->failedUntil[request.cacheKey] = MlNowMs() + 5000;
+                                     }
+                                 }).detach();
+                             }
+                         }
+                         mlAvailable[pass.target] = result ? 1.0f : 0.0f;
++                        // Map the result (planned size, or a multiple of
++                        // it for upscale) onto the graph bounds the
++                        // shader samples in; binding it at its raw
++                        // pixel size would crop/offset capped plans.
+                         externals[pass.target] = result
+-                            ? SkImageFilters::Image(result, SkSamplingOptions(SkFilterMode::kLinear))
++                            ? SkImageFilters::Image(
++                                  result, SkRect::Make(result->bounds()), graphBounds,
++                                  SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear))
+                             : BlankFilter();
+                     }
+                     // Simulation state (batch 6, simulation.h):
+@@ -3713,6 +3882,31 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+         bool near = tNearFrame;
+         ~Keep() { tUpload = std::move(upload); tPixel = pixel; tEffectScale = scale; tZoom = zoom; tVisible = visible; tNearFrame = near; }
+     } keep;
++    // ML readback provider (patch 0018): when a backend is registered
++    // and this layer carries an ml pass, chain() rasterises the
++    // effect input through the layer source + host grab installed
++    // here. Nested draw() calls (time re-render, sharp zoom) save and
++    // restore the outer pair; layers without ml passes pay nothing.
++    struct MlSourceScope {
++        const EffectRuntime* self;
++        std::function<void(SkCanvas*)> previousSource;
++        Grab previousGrab;
++        bool installed = false;
++        ~MlSourceScope() {
++            if (!installed) return;
++            self->fMlSource = std::move(previousSource);
++            self->fMlGrab = std::move(previousGrab);
++        }
++    } mlSourceScope{this, fMlSource, fMlGrab, false};
++    if (mlBackendRegistered() &&
++        std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
++            const Definition* d = e.hidden ? nullptr : find(e.id);
++            return d && !d->mlPasses.empty();
++        })) {
++        fMlSource = source;
++        fMlGrab = grab;
++        mlSourceScope.installed = true;
++    }
+     tUpload = upload;
+     tZoom = tZoomNext > 0 ? tZoomNext : 1;
+     tZoomNext = 0;
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index cb6a8cc..b0bb1f3 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -56,16 +56,23 @@ struct MlPass {
+     std::vector<std::string> keyParams;         // params hashed into the cache key
+ };
+ // One inference request handed to the backend on its worker thread.
+-// `rgba` is the planned-size input snapshot; it stays empty until the
+-// host gains frame readback in the effect graph (amengine does not link
+-// ncnn in v5.7.1), so no backend is registered by default and every ml
+-// pass falls back. The fields are the contract that readback fills.
++// `rgba` is the planned-size input snapshot (patch 0018): chain()
++// rasterises the effect input at the planned size on a cache miss --
++// through a registered MlFrameReadback when one is installed, else by
++// drawing the chain prefix + layer source into the host grab surface
++// (or a raster surface) -- so a registered backend always receives
++// real pixels. With no backend registered every ml pass falls back.
++// `rgba2` is the second declared input at the same planned size when
++// the pass names one the graph can supply (aurea_history for RIFE, a
++// mask layer input for inpaint); empty when it cannot, and backends
++// that need it must then return false (fallback), never invent it.
+ struct MlRequest {
+     MlPass pass;
+     std::string cacheKey;
+     int inputWidth = 0, inputHeight = 0;
+     std::vector<SkIRect> tiles;                 // empty = whole frame
+-    std::vector<uint8_t> rgba;                  // inputWidth*inputHeight*4 when supplied
++    std::vector<uint8_t> rgba;                  // inputWidth*inputHeight*4, unpremul sRGB
++    std::vector<uint8_t> rgba2;                 // second input, same size/format, or empty
+     std::map<std::string, float> params;        // keyParams values at frame time
+ };
+ struct MlResult {
+@@ -73,6 +80,13 @@ struct MlResult {
+ };
+ // Return true and fill `result` on success. Called off the render thread.
+ using MlBackend = std::function<bool(const MlRequest&, MlResult*)>;
++// Rasterise the graph source named by `source` (a pass input source
++// such as "image" or "aurea_history") at width x height into tightly
++// packed unpremultiplied sRGB RGBA8. Called on the render thread from
++// chain() on a cache miss only; return false to let chain() try its
++// built-in rasteriser. See ml_backend_bridge.h for the global form.
++using MlFrameReadback = std::function<bool(const std::string& source, int width, int height,
++                                           std::vector<uint8_t>* rgba)>;
+ 
+ // Compute backend for declared simulation passes (batch 6): step the
+ // state buffers by one substep. Return true when handled; false (or no
+@@ -90,6 +104,12 @@ public:
+     // resolution policy: preview caps inference size per MlPass, export
+     // uses the export cap / full size. Default: no backend, preview.
+     void setMlBackend(MlBackend backend);
++    // Install (or clear with nullptr) a per-runtime frame readback
++    // provider; takes precedence over the mlbridge global and over
++    // chain()'s built-in rasteriser. Registering either half clears
++    // the result cache so stale-backend frames are never bound.
++    void setMlFrameReadback(MlFrameReadback readback);
++    bool mlBackendRegistered() const;
+     void setMlExportQuality(bool exportQuality);
+     std::string load(const std::string& xml);
+     bool active(const Layer& layer) const;
+@@ -232,11 +252,27 @@ private:
+     struct MlState {
+         std::mutex lock;
+         MlBackend backend;
++        MlFrameReadback readback;
+         bool exportQuality = false;
+         std::map<std::string, MlResult> cache;
+         std::set<std::string> pending;
++        // Negative cache: key -> steady-clock ms before which a failed
++        // request (model not downloaded, inference error) is not
++        // retried, so an uninstalled model costs one attempt per
++        // interval instead of one per rendered frame.
++        std::map<std::string, int64_t> failedUntil;
++        // Bumped whenever the cache is invalidated (backend/readback
++        // swap, forgetHeld); workers from an older generation drop
++        // their result instead of repopulating the cleared cache.
++        uint64_t generation = 0;
+     };
+     std::shared_ptr<MlState> fMl = std::make_shared<MlState>();
++    // Set for the duration of draw() when the layer carries an ml pass
++    // and a backend is registered: the layer source paint and host
++    // grab that chain()'s built-in readback rasteriser draws through.
++    // Restored by a scope guard in draw(); empty otherwise.
++    mutable std::function<void(SkCanvas*)> fMlSource;
++    mutable Grab fMlGrab;
+     // Simulation checkpoints + optional compute backend (batch 6).
+     // Cleared with the other caches in forgetHeld().
+     mutable simulation::Checkpoints fSimCheckpoints;
+diff --git a/shared/cpp/engine.cpp b/shared/cpp/engine.cpp
+index d25e6ed..b60ce2e 100644
+--- a/shared/cpp/engine.cpp
++++ b/shared/cpp/engine.cpp
+@@ -213,6 +213,13 @@ public:
+         return ParseScene(source, &fScene, error);
+     }
+     std::string loadEffect(const std::string& xml) override { return fEffects.load(xml); }
++    // ML backend path (patch 0018): registration forwards to the
++    // effect runtime; the JNI shim registers the Kotlin AiNet
++    // backend here right after engine creation.
++    void setMlBackend(MlBackend backend) override { fEffects.setMlBackend(std::move(backend)); }
++    void setMlFrameReadback(MlFrameReadback readback) override {
++        fEffects.setMlFrameReadback(std::move(readback));
++    }
+     void forgetHeld() override { fEffects.forgetHeld(); }
+     int maxPictureSize() const override { return fGraphite ? fGraphite->maxTextureSize() : fGanesh->maxTextureSize(); }
+     bool setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
+diff --git a/shared/cpp/engine.h b/shared/cpp/engine.h
+index f63d1ac..e7b31ca 100644
+--- a/shared/cpp/engine.h
++++ b/shared/cpp/engine.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <cstdint>
++#include <functional>
+ #include <memory>
+ #include <string>
+ #include <iosfwd>
+@@ -63,6 +64,12 @@ struct MoshParams {
+ 
+ void SetPipelineDir(const std::string& dir);
+ 
++// ML pass types (effects.h); forward-declared so this header does not
++// pull the effect runtime into every consumer. The std::function
++// signatures below are exactly am::MlBackend / am::MlFrameReadback.
++struct MlRequest;
++struct MlResult;
++
+ class Engine {
+ public:
+     static std::unique_ptr<Engine> Make(Backend backend, std::string* error);
+@@ -81,6 +88,19 @@ public:
+ 
+     virtual std::string loadEffect(const std::string& xml) = 0;
+ 
++    // ML backend registration (patch 0018): forwards to the effect
++    // runtime's setMlBackend / setMlFrameReadback. Default no-op so
++    // engine implementations without an effect runtime stay valid;
++    // with no backend registered ml passes use their classical
++    // fallback. The backend is called on a detached worker thread.
++    virtual void setMlBackend(std::function<bool(const MlRequest&, MlResult*)> backend) {
++        (void)backend;
++    }
++    virtual void setMlFrameReadback(
++        std::function<bool(const std::string&, int, int, std::vector<uint8_t>*)> readback) {
++        (void)readback;
++    }
++
+     virtual void forgetHeld() = 0;
+ 
+     virtual int maxPictureSize() const = 0;
+diff --git a/shared/cpp/jni.cpp b/shared/cpp/jni.cpp
+index b6daec1..2ccadb0 100644
+--- a/shared/cpp/jni.cpp
++++ b/shared/cpp/jni.cpp
+@@ -16,6 +16,7 @@
+ #include "easing.h"
+ #include "engine.h"
+ #include "gl_yuv.h"
++#include "ml_jni_backend.h"  // Added 2026-12-28 (patch 0018 ML backend path)
+ #include "scene.h"
+ #include "text.h"
+ #include "textanim.h"
+@@ -126,6 +127,21 @@ JNIEXPORT void JNICALL JNI_FN(nativeForgetHeld)(JNIEnv*, jclass, jlong engine) {
+     engineOf(engine)->forgetHeld();
+ }
+ 
++// ML backend registration (patch 0018): builds the Kotlin AiNet
++// callback backend (ml_jni_backend.cpp) holding a global ref to the
++// application context, and installs it on the engine. Called from
++// NativeEngine.registerMlBackend right after engine creation.
++// Returns false when the callback class/method cannot be resolved;
++// ml passes then keep their classical fallback.
++JNIEXPORT jboolean JNICALL JNI_FN(nativeRegisterMlBackend)(JNIEnv* env, jclass, jlong engine,
++                                                           jobject context) {
++    if (!engine || !context) return JNI_FALSE;
++    am::MlBackend backend = am::MakeJniMlBackend(env, context);
++    if (!backend) return JNI_FALSE;
++    engineOf(engine)->setMlBackend(std::move(backend));
++    return JNI_TRUE;
++}
++
+ JNIEXPORT jint JNICALL JNI_FN(nativeMaxPictureSize)(JNIEnv*, jclass, jlong engine) {
+     return engineOf(engine)->maxPictureSize();
+ }
+diff --git a/shared/cpp/ml_backend_bridge.cpp b/shared/cpp/ml_backend_bridge.cpp
+new file mode 100644
+index 0000000..c2c2128
+--- /dev/null
++++ b/shared/cpp/ml_backend_bridge.cpp
+@@ -0,0 +1,42 @@
++// Added 2026-12-28 (aurea-plugins editor, patch 0018: ML backend
++// call path). AbsentMotion is Apache-2.0; LICENSE/NOTICE are
++// preserved and this file is an addition by the aurea-plugins editor
++// project.
++//
++// Definitions for the global frame-readback registry declared in
++// ml_backend_bridge.h. One process-wide provider behind a mutex;
++// readers copy the std::function out under the lock and call it
++// unlocked, so registration never blocks a render thread that is
++// already rasterising and a swap cannot tear an in-flight call.
++
++#include "ml_backend_bridge.h"
++
++#include <mutex>
++#include <utility>
++
++namespace am::mlbridge {
++namespace {
++
++std::mutex& ReadbackLock() {
++    static std::mutex lock;
++    return lock;
++}
++
++FrameReadback& ReadbackSlot() {
++    static FrameReadback readback;
++    return readback;
++}
++
++}  // namespace
++
++void SetFrameReadback(FrameReadback readback) {
++    std::lock_guard<std::mutex> lock(ReadbackLock());
++    ReadbackSlot() = std::move(readback);
++}
++
++FrameReadback GetFrameReadback() {
++    std::lock_guard<std::mutex> lock(ReadbackLock());
++    return ReadbackSlot();
++}
++
++}  // namespace am::mlbridge
+diff --git a/shared/cpp/ml_backend_bridge.h b/shared/cpp/ml_backend_bridge.h
+index 5f74c8a..074ea6f 100644
+--- a/shared/cpp/ml_backend_bridge.h
++++ b/shared/cpp/ml_backend_bridge.h
+@@ -1,33 +1,30 @@
+ #pragma once
+ 
+ // Added 2026-12-27 (aurea-plugins editor, batches 11-12 residual
+-// interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
+-// and this file is an addition by the aurea-plugins editor project.
++// interfaces); completed 2026-12-28 (patch 0018: ML backend call path).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project.
+ //
+ // Frame readback + ML backend registration contract.
+ //
+-// State after patch 0004: ml passes are declared, planned (resolution /
+-// tiling), cached asynchronously and fall back to the classical shader
+-// (<target>_available_f == 0). What is missing for real inference:
+-//   1. frame readback: MlRequest.rgba is never filled, because the
+-//      effect graph renders with SkImageFilters and never rasterises
+-//      the graph input at the planned size;
+-//   2. backend registration: EffectRuntime::setMlBackend exists but
+-//      nothing registers a backend (amengine does not link ncnn; the
+-//      ncnn stack lives in the absent_ai library behind AiNative).
++// Patch 0018 wired the whole path: chain() rasterises the effect
++// input at the planned size on a cache miss (registered readback
++// first, else the built-in grab/raster rasteriser in effects.cpp),
++// the request runs on a detached worker, and the registered backend
++// answers it. The shells register the Kotlin AiNet backend through
++// the JNI shim in ml_jni_backend.h (Android NativeEngine / PC
++// DesktopNative registerMlBackend, called right after engine
++// creation); iOS cannot call back into Kotlin through its JNI shim
++// (no CallStatic*/GetJavaVM in ios/native/jni/jni.h), so there the
++// registration returns false and ml passes keep the classical
++// fallback until a C++-direct ncnn backend is registered instead.
+ //
+-// Chosen route (no new link dependency for amengine): the Kotlin side
+-// registers a backend through the JNI shim. The shim owns an AiNet
+-// (ncnn) per manifest model and answers MlRequest-shaped calls; the
+-// C++ side only needs the readback below. Registering the backend from
+-// C++ directly would require linking absent_ai into amengine on every
+-// platform shell, which is the rejected alternative.
+-//
+-// This header fixes the contract; the rasterising implementation and
+-// the JNI registration are the residual work (see
+-// editor/batches/catalog-ipa.md). Nothing here changes behaviour until
+-// a provider and a backend are installed: with neither, every ml pass
+-// keeps the exact classical fallback.
++// This header keeps the global readback registry for hosts that can
++// rasterise a named graph source themselves. A per-runtime provider
++// (EffectRuntime::setMlFrameReadback) takes precedence over this
++// global, and both take precedence over the built-in rasteriser.
++// With no backend registered, every ml pass keeps the exact
++// classical fallback.
+ 
+ #include <cstdint>
+ #include <functional>
+@@ -38,26 +35,24 @@
+ 
+ namespace am::mlbridge {
+ 
+-// Rasterise the graph source named by `source` (a pass target or host
+-// input such as "image") at the planned size into tightly packed
+-// RGBA8, row-major, top-left origin, premultiplied linear values
+-// clamped to [0,1] * 255. Returns false when the source cannot be
+-// rasterised this frame (caller keeps the fallback and retries on the
+-// next render; it must not block the render thread on inference).
+-// Called on the ML worker thread, never during chain() construction.
+-using FrameReadback = std::function<bool(const std::string& source,
+-                                         int width, int height,
+-                                         std::vector<uint8_t>* rgba)>;
+-
+-// Install (or clear with nullptr) the readback provider. The provider
+-// is captured by the same shared state as the backend, so in-flight
+-// requests keep a consistent pair.
++// Rasterise the graph source named by `source` (a pass input source
++// such as "image" or "aurea_history") at the planned size into tightly
++// packed unpremultiplied sRGB RGBA8, row-major, top-left origin.
++// Called on the render thread from chain(), on a cache miss only;
++// return false when the source cannot be rasterised this frame and
++// chain() falls through to its built-in rasteriser. It must not run
++// inference itself: the backend call happens on the ML worker.
++using FrameReadback = MlFrameReadback;
++
++// Install (or clear with nullptr) the global readback provider.
++// Thread-safe; GetFrameReadback returns a copy so a provider swap
++// never races an in-flight call. Defined in ml_backend_bridge.cpp.
+ void SetFrameReadback(FrameReadback readback);
+ FrameReadback GetFrameReadback();
+ 
+ // Convenience for the engine shells: install both halves at once.
+-// `backend` is the Kotlin/ncnn shim described above; passing nullptr
+-// for either half restores the pure-fallback behaviour.
++// Passing nullptr for either half clears that half (a cleared backend
++// restores the pure-fallback behaviour).
+ inline void RegisterMlStack(EffectRuntime& runtime, MlBackend backend,
+                             FrameReadback readback) {
+     SetFrameReadback(std::move(readback));
+diff --git a/shared/cpp/ml_jni_backend.cpp b/shared/cpp/ml_jni_backend.cpp
+new file mode 100644
+index 0000000..b1832de
+--- /dev/null
++++ b/shared/cpp/ml_jni_backend.cpp
+@@ -0,0 +1,224 @@
++// Added 2026-12-28 (aurea-plugins editor, patch 0018: ML backend
++// call path). AbsentMotion is Apache-2.0; LICENSE/NOTICE are
++// preserved and this file is an addition by the aurea-plugins editor
++// project.
++//
++// See ml_jni_backend.h. The backend runs on the detached ML worker
++// thread spawned by effects.cpp, which is not a Java thread: every
++// call attaches to the VM (and detaches again) unless the thread is
++// already attached. All local references are released through a
++// pushed local frame. Any Java exception is cleared and reported as
++// a plain false so the classical fallback binds; nothing here throws
++// across the std::function boundary (the engine builds with
++// -fno-exceptions).
++
++#include "ml_jni_backend.h"
++
++#if defined(AM_IOS)
++
++// The iOS JNI shim cannot call back into Kotlin (see header).
++namespace am {
++MlBackend MakeJniMlBackend(JNIEnv*, jobject) { return nullptr; }
++}  // namespace am
++
++#else
++
++#include <cstdint>
++#include <memory>
++#include <utility>
++#include <vector>
++
++#include "include/core/SkColorSpace.h"
++#include "include/core/SkData.h"
++#include "include/core/SkImage.h"
++
++namespace am {
++namespace {
++
++// MlEffectBackend.runBlocking(Context, String model, String task,
++//   int width, int height, byte[] rgba, byte[] rgba2, int[] tiles,
++//   String[] paramNames, float[] paramValues, int[] outDims)
++//   -> byte[] output RGBA8 (outDims = {width, height}), or null.
++constexpr const char* kBackendClass = "app/absentmotion/ai/MlEffectBackend";
++constexpr const char* kBackendMethod = "runBlocking";
++constexpr const char* kBackendSignature =
++    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;II[B[B[I[Ljava/lang/String;[F[I)[B";
++// Sanity cap on a returned frame (matches the request-side planner
++// caps with headroom for a 4x upscale of a capped input).
++constexpr int64_t kMaxOutputPixels = 64LL * 1024 * 1024;
++
++struct JniMlHolder {
++    JavaVM* vm = nullptr;
++    jobject context = nullptr;  // global ref
++    jclass cls = nullptr;       // global ref
++    jmethodID method = nullptr;
++
++    ~JniMlHolder() {
++        if (!vm || (!context && !cls)) return;
++        JNIEnv* env = nullptr;
++        bool attached = false;
++        if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) {
++            JavaVMAttachArgs args{JNI_VERSION_1_6, "am-ml-backend", nullptr};
++            if (vm->AttachCurrentThread(&env, &args) != JNI_OK || !env) return;
++            attached = true;
++        }
++        if (context) env->DeleteGlobalRef(context);
++        if (cls) env->DeleteGlobalRef(cls);
++        if (env->ExceptionCheck()) env->ExceptionClear();
++        if (attached) vm->DetachCurrentThread();
++    }
++};
++
++struct EnvScope {
++    JavaVM* vm;
++    JNIEnv* env = nullptr;
++    bool attached = false;
++    bool framed = false;
++
++    explicit EnvScope(JavaVM* vmIn) : vm(vmIn) {
++        if (!vm) return;
++        if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) {
++            JavaVMAttachArgs args{JNI_VERSION_1_6, "am-ml-worker", nullptr};
++            if (vm->AttachCurrentThread(&env, &args) != JNI_OK) {
++                env = nullptr;
++                return;
++            }
++            attached = true;
++        }
++        framed = env->PushLocalFrame(24) == JNI_OK;
++        if (!framed && env->ExceptionCheck()) env->ExceptionClear();
++    }
++    ~EnvScope() {
++        if (!env) return;
++        if (env->ExceptionCheck()) env->ExceptionClear();
++        if (framed) env->PopLocalFrame(nullptr);
++        if (attached) vm->DetachCurrentThread();
++    }
++    explicit operator bool() const { return env != nullptr; }
++};
++
++jbyteArray ByteArray(JNIEnv* env, const std::vector<uint8_t>& bytes) {
++    if (bytes.empty()) return nullptr;
++    jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
++    if (out) {
++        env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
++                                reinterpret_cast<const jbyte*>(bytes.data()));
++    }
++    return out;
++}
++
++bool RunJniMl(const std::shared_ptr<JniMlHolder>& holder, const MlRequest& request,
++              MlResult* result) {
++    if (!holder || !result || request.rgba.empty() || request.inputWidth <= 0 ||
++        request.inputHeight <= 0) {
++        return false;
++    }
++    EnvScope scope(holder->vm);
++    if (!scope) return false;
++    JNIEnv* env = scope.env;
++
++    jstring model = env->NewStringUTF(request.pass.model.c_str());
++    jstring task = env->NewStringUTF(request.pass.task.c_str());
++    jbyteArray rgba = ByteArray(env, request.rgba);
++    jbyteArray rgba2 = ByteArray(env, request.rgba2);
++    if (!model || !task || !rgba) return false;
++
++    jintArray tiles = env->NewIntArray(static_cast<jsize>(request.tiles.size() * 4));
++    if (!tiles) return false;
++    if (!request.tiles.empty()) {
++        std::vector<jint> quads;
++        quads.reserve(request.tiles.size() * 4);
++        for (const SkIRect& tile : request.tiles) {
++            quads.push_back(tile.left());
++            quads.push_back(tile.top());
++            quads.push_back(tile.width());
++            quads.push_back(tile.height());
++        }
++        env->SetIntArrayRegion(tiles, 0, static_cast<jsize>(quads.size()), quads.data());
++    }
++
++    jclass stringCls = env->FindClass("java/lang/String");
++    if (!stringCls) return false;
++    jobjectArray names = env->NewObjectArray(static_cast<jsize>(request.params.size()),
++                                             stringCls, nullptr);
++    jfloatArray values = env->NewFloatArray(static_cast<jsize>(request.params.size()));
++    jintArray dims = env->NewIntArray(2);
++    if (!names || !values || !dims) return false;
++    {
++        jsize at = 0;
++        std::vector<jfloat> flat;
++        flat.reserve(request.params.size());
++        for (const auto& [name, value] : request.params) {
++            jstring text = env->NewStringUTF(name.c_str());
++            if (!text) return false;
++            env->SetObjectArrayElement(names, at++, text);
++            env->DeleteLocalRef(text);
++            flat.push_back(value);
++        }
++        if (!flat.empty()) {
++            env->SetFloatArrayRegion(values, 0, static_cast<jsize>(flat.size()), flat.data());
++        }
++    }
++
++    jobject out = env->CallStaticObjectMethod(
++        holder->cls, holder->method, holder->context, model, task,
++        static_cast<jint>(request.inputWidth), static_cast<jint>(request.inputHeight),
++        rgba, rgba2, tiles, names, values, dims);
++    if (env->ExceptionCheck()) {
++        env->ExceptionClear();
++        return false;
++    }
++    if (!out) return false;  // model missing / task unsupported: fallback
++
++    jint wh[2] = {0, 0};
++    env->GetIntArrayRegion(dims, 0, 2, wh);
++    const int64_t pixels = static_cast<int64_t>(wh[0]) * static_cast<int64_t>(wh[1]);
++    const jsize length = env->GetArrayLength(static_cast<jbyteArray>(out));
++    if (wh[0] <= 0 || wh[1] <= 0 || pixels > kMaxOutputPixels ||
++        length != static_cast<jsize>(pixels * 4)) {
++        return false;
++    }
++    std::vector<uint8_t> bytes(static_cast<size_t>(length));
++    env->GetByteArrayRegion(static_cast<jbyteArray>(out), 0, length,
++                            reinterpret_cast<jbyte*>(bytes.data()));
++    if (env->ExceptionCheck()) {
++        env->ExceptionClear();
++        return false;
++    }
++    const SkImageInfo info = SkImageInfo::Make(wh[0], wh[1], kRGBA_8888_SkColorType,
++                                               kUnpremul_SkAlphaType, SkColorSpace::MakeSRGB());
++    sk_sp<SkImage> image = SkImages::RasterFromData(
++        info, SkData::MakeWithCopy(bytes.data(), bytes.size()),
++        static_cast<size_t>(wh[0]) * 4);
++    if (!image) return false;
++    result->image = std::move(image);
++    return true;
++}
++
++}  // namespace
++
++MlBackend MakeJniMlBackend(JNIEnv* env, jobject context) {
++    if (!env || !context) return nullptr;
++    auto holder = std::make_shared<JniMlHolder>();
++    if (env->GetJavaVM(&holder->vm) != JNI_OK || !holder->vm) return nullptr;
++    jclass cls = env->FindClass(kBackendClass);
++    if (!cls) {
++        if (env->ExceptionCheck()) env->ExceptionClear();
++        return nullptr;
++    }
++    holder->method = env->GetStaticMethodID(cls, kBackendMethod, kBackendSignature);
++    holder->cls = static_cast<jclass>(env->NewGlobalRef(cls));
++    holder->context = env->NewGlobalRef(context);
++    env->DeleteLocalRef(cls);
++    if (!holder->method || !holder->cls || !holder->context) {
++        if (env->ExceptionCheck()) env->ExceptionClear();
++        return nullptr;  // holder destructor releases any global ref
++    }
++    return [holder](const MlRequest& request, MlResult* result) {
++        return RunJniMl(holder, request, result);
++    };
++}
++
++}  // namespace am
++
++#endif  // AM_IOS
+diff --git a/shared/cpp/ml_jni_backend.h b/shared/cpp/ml_jni_backend.h
+new file mode 100644
+index 0000000..14585b9
+--- /dev/null
++++ b/shared/cpp/ml_jni_backend.h
+@@ -0,0 +1,34 @@
++#pragma once
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0018: ML backend
++// call path). AbsentMotion is Apache-2.0; LICENSE/NOTICE are
++// preserved and this file is an addition by the aurea-plugins editor
++// project.
++//
++// JNI backend factory: builds an MlBackend that calls back into
++// Kotlin MlEffectBackend.runBlocking (shared/kotlin/.../ai/
++// MlEffectBackend.kt), which runs the real AiNet (ncnn) inference.
++// The engine shells call this from their registerMlBackend JNI entry
++// right after engine creation and hand the result to
++// EffectRuntime::setMlBackend (Android via Engine::setMlBackend, PC
++// via the Desktop runtime directly).
++//
++// Ownership: `context` is promoted to a JNI global reference held by
++// the backend; the global refs (context + MlEffectBackend class) are
++// deleted when the last copy of the backend std::function dies,
++// attaching to the VM first if that happens off a Java thread.
++// Returns an empty MlBackend when the class/method cannot be
++// resolved, and always on iOS: the iOS JNI shim
++// (ios/native/jni/jni.h) has no CallStatic*/GetJavaVM, so native code
++// cannot call back into Kotlin there; ml passes keep the classical
++// fallback until a C++-direct backend is registered on iOS.
++
++#include <jni.h>
++
++#include "effects.h"  // MlBackend
++
++namespace am {
++
++MlBackend MakeJniMlBackend(JNIEnv* env, jobject context);
++
++}  // namespace am
+diff --git a/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt b/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
+index bcdbf3f..e8d6d91 100644
+--- a/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
++++ b/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
+@@ -1,29 +1,40 @@
+ package app.absentmotion.ai
+ 
+ // Added 2026-12-27 (aurea-plugins editor, batches 11-12 residual
+-// interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// interfaces); completed 2026-12-28 (patch 0018: ML backend call
++// path). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
+ // and this file is an addition by the aurea-plugins editor project.
+ //
+-// ncnn backend registration seam for compat ml passes (patch 0004).
+-//
+-// The effect graph (amengine) does not link ncnn; inference lives here
+-// behind AiNative/AiNet. The registration route is therefore a JNI
+-// shim: native code calls back into [MlEffectBackend.run] with the
+-// MlRequest fields (model id, planned size, tiles, RGBA snapshot once
+-// frame readback lands) and receives output pixels for the target
+-// texture. This file fixes the Kotlin half of that contract and the
+-// model registry; the JNI shim itself and the readback provider
+-// (shared/cpp/ml_backend_bridge.h) are the residual work. Until both
+-// exist, no backend is registered and every ml pass uses its classical
+-// fallback exactly as today.
++// ncnn backend for compat ml passes (patch 0004), called from native
++// code through the JNI shim in shared/cpp/ml_jni_backend.cpp: the
++// shells register the backend right after engine creation
++// (NativeEngine.registerMlBackend on Android, DesktopNative on PC),
++// chain() rasterises the effect input at the planned size, and the
++// detached ML worker calls [runBlocking] here. Inference is the real
++// AiNet (ncnn) stack behind AiNative; weights are the on-demand
++// AiModel downloads, never bundled. A model that is not downloaded,
++// a task whose extra input the graph could not supply, or any
++// inference failure returns null and the shader's classical fallback
++// binds exactly as before. On iOS the native shim cannot call back
++// into Kotlin, so no backend is registered there yet.
+ //
+ // Model ids are the editor manifest ids (editor/models/models.json).
+ // Only models the base already downloads on demand are mapped here;
+ // depth/face/NAFNet/MODNet entries join the registry when their ncnn
+-// conversions and download entries (sha256-pinned, like AiModels) are
+-// added. Weights are never bundled.
++// conversions and download entries (sha256-pinned, like AiModels)
++// are added.
++//
++// Unverified per model (needs the converted weights on a device to
++// validate): generic-forward input normalisation (mean/std,
++// letterbox), tile stitching for forward-path models, and output
++// range mapping per manifest output kind. The task-specific native
++// paths (upscale/interpolate/inpaint) already handle their tiling
++// and normalisation inside AiNet, which is why they are preferred.
+ 
+ import android.content.Context
++import kotlinx.coroutines.runBlocking as coroutineRunBlocking
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ 
+ /** One inference request, mirroring C++ MlRequest (effects.h). */
+ internal class MlEffectRequest(
+@@ -31,8 +42,12 @@ internal class MlEffectRequest(
+     val task: String,
+     val inputWidth: Int,
+     val inputHeight: Int,
+-    /** Planned-size RGBA8 snapshot; empty until frame readback lands. */
++    /** Planned-size RGBA8 snapshot of the effect input. */
+     val rgba: ByteArray,
++    /** Second declared input (RIFE history frame, inpaint mask) at
++     *  the same planned size; null when the graph could not supply
++     *  it. Backends that need it must return null, never invent it. */
++    val rgba2: ByteArray?,
+     /** Tile rects as x,y,w,h quads; empty = whole frame. */
+     val tiles: IntArray,
+     val params: Map<String, Float>,
+@@ -47,7 +62,9 @@ internal class MlEffectResult(
+     val rgba: ByteArray,
+ )
+ 
+-internal object MlEffectBackend {
++// Public (not internal) so the JNI shim can resolve runBlocking by
++// its unmangled name; see ml_jni_backend.cpp for the exact signature.
++object MlEffectBackend {
+     /** Manifest model id -> base model that already downloads it. */
+     private val baseModels: Map<String, AiModel> = mapOf(
+         "realesrgan-x4plus" to AiModel.DetailMax,
+@@ -59,29 +76,173 @@ internal object MlEffectBackend {
+ 
+     fun supports(model: String): Boolean = model in baseModels
+ 
++    // One inference at a time, process-wide: AiNet handles are not
++    // documented thread-safe and concurrent ncnn GPU work would
++    // contend with the render GPU anyway. Open nets are cached per
++    // model for the process lifetime -- reopening per frame would
++    // reload the weights every frame; the cost is that a model file
++    // replaced on disk is picked up only after a restart.
++    private val inferenceLock = Mutex()
++    private val nets = mutableMapOf<AiModel, AiNet>()
++
++    private fun net(context: Context, model: AiModel): AiNet =
++        nets.getOrPut(model) { AiNet.open(context, model) }
++
+     /**
+-     * Run one request on the caller's (worker) thread. Returns null to
+-     * keep the classical fallback: unknown model, no readback snapshot
+-     * yet, model not downloaded, or inference failure. The generic
+-     * tensor path is AiNet.forward; task-specific native paths
+-     * (upscale/interpolate/inpaint) are preferred where they exist
+-     * because they already handle tiling and overlap blending.
+-     *
+-     * Residual: per-task input normalisation (mean/std, letterbox),
+-     * tile stitching for forward-path models, and output range mapping
+-     * per manifest output kind. Those need the converted weights to
+-     * validate against, so they land with each model's adoption.
++     * Native entry point (ml_jni_backend.cpp), called on the detached
++     * ML worker thread. Blocks that thread until inference finishes.
++     * Returns output RGBA8 and writes {width, height} into [outDims],
++     * or null to keep the classical fallback.
+      */
+-    suspend fun run(context: Context, request: MlEffectRequest): MlEffectResult? {
++    @JvmStatic
++    fun runBlocking(
++        context: Context,
++        model: String,
++        task: String,
++        width: Int,
++        height: Int,
++        rgba: ByteArray,
++        rgba2: ByteArray?,
++        tiles: IntArray,
++        paramNames: Array<String>,
++        paramValues: FloatArray,
++        outDims: IntArray,
++    ): ByteArray? {
++        val params = HashMap<String, Float>(paramNames.size)
++        for (i in paramNames.indices) {
++            if (i < paramValues.size) params[paramNames[i]] = paramValues[i]
++        }
++        val result = coroutineRunBlocking {
++            run(context, MlEffectRequest(model, task, width, height, rgba, rgba2, tiles, params))
++        } ?: return null
++        if (outDims.size >= 2) {
++            outDims[0] = result.width
++            outDims[1] = result.height
++        }
++        return result.rgba
++    }
++
++    /**
++     * Run one request. Returns null to keep the classical fallback:
++     * unknown model, empty snapshot, model not downloaded, a missing
++     * second input the task needs, or inference failure.
++     */
++    internal suspend fun run(context: Context, request: MlEffectRequest): MlEffectResult? {
+         val model = baseModels[request.model] ?: return null
+-        if (request.rgba.isEmpty()) return null // readback not landed yet
++        val w = request.inputWidth
++        val h = request.inputHeight
++        if (w <= 0 || h <= 0 || request.rgba.size < w * h * 4) return null
+         if (!AiNative.loaded) return null
+-        // TODO(batch 2 residual): open AiNet for [model], convert
+-        // request.rgba to the task tensor, run forward/upscale/etc.,
+-        // convert back to MlEffectResult. Deliberately not faked: a
+-        // wrong-normalisation result would silently replace the
+-        // classical fallback with garbage.
+-        return null
++        if (!model.installed(context)) return null
++        return inferenceLock.withLock {
++            runCatching { dispatch(context, model, request) }.getOrNull()
++        }
++    }
++
++    private suspend fun dispatch(
++        context: Context,
++        model: AiModel,
++        request: MlEffectRequest,
++    ): MlEffectResult? {
++        val w = request.inputWidth
++        val h = request.inputHeight
++        return when (request.task) {
++            "upscale" -> {
++                // Manifest scale is 4 for both mapped Real-ESRGAN
++                // models; AiNet's native path tiles internally
++                // (AiNet.TILE/OVERLAP), so request.tiles is advisory.
++                val outScale = 4
++                val output = net(context, model).upscale(rgbaToArgb(request.rgba, w, h), w, h, outScale)
++                argbToResult(output, w * outScale, h * outScale)
++            }
++            "frame-interpolation" -> {
++                // RIFE needs the previous frame as the second input;
++                // without it there is nothing real to interpolate.
++                val first = request.rgba2 ?: return null
++                if (first.size < w * h * 4) return null
++                val t = (request.params["speedRatio"] ?: 0.5f).coerceIn(0.01f, 0.99f)
++                // Padding 64 is AiSmooth's value for the medium model.
++                val output = net(context, model).interpolate(
++                    rgbaToArgb(first, w, h), rgbaToArgb(request.rgba, w, h), w, h, t, 64,
++                )
++                argbToResult(output, w, h)
++            }
++            "inpainting" -> {
++                // LaMa needs the hole mask as the second input; the
++                // mask strength is its alpha (falling back to the
++                // brightest channel for opaque mask layers).
++                val maskRgba = request.rgba2 ?: return null
++                if (maskRgba.size < w * h * 4) return null
++                val mask = ByteArray(w * h)
++                var any = false
++                for (i in 0 until w * h) {
++                    val a = maskRgba[i * 4 + 3].toInt() and 0xFF
++                    val v = if (a > 0) a else maxOf(
++                        maskRgba[i * 4].toInt() and 0xFF,
++                        maskRgba[i * 4 + 1].toInt() and 0xFF,
++                        maskRgba[i * 4 + 2].toInt() and 0xFF,
++                    )
++                    mask[i] = v.toByte()
++                    if (v > 0) any = true
++                }
++                if (!any) return null
++                val output = net(context, model).inpaint(rgbaToArgb(request.rgba, w, h), mask, w, h)
++                argbToResult(output, w, h)
++            }
++            "prompt-segmentation" -> {
++                // MobileSAM is two nets (encoder + prompt decoder)
++                // and needs prompt points the graph does not supply
++                // yet (brushStrokes is not a bound external). A
++                // centre-point prompt would be invented input, so
++                // this stays on the classical fallback until prompt
++                // points reach MlRequest.
++                null
++            }
++            else -> {
++                // Generic single-net forward for future registry
++                // entries (denoise/depth/segmentation conversions).
++                // Normalisation is the plain [0,1] planar layout of
++                // rgbaToTensor and the output is clamped [0,1] by
++                // tensorToRgba; both are per-model unverified (see
++                // file header) and no mapped model reaches this
++                // branch today.
++                val input = rgbaToTensor(request.rgba, w, h)
++                val output = net(context, model).forward(listOf(input), 1, w * h * 3).firstOrNull()
++                    ?: return null
++                if (output.w <= 0 || output.h <= 0 || output.data.isEmpty()) return null
++                tensorToRgba(output)
++            }
++        }
++    }
++
++    /** RGBA8 -> ARGB ints, the layout AiNet upscale/interpolate/
++     *  inpaint take (same packing as Bitmap ARGB_8888 pixels). */
++    internal fun rgbaToArgb(rgba: ByteArray, width: Int, height: Int): IntArray {
++        val out = IntArray(width * height)
++        for (i in out.indices) {
++            val r = rgba[i * 4].toInt() and 0xFF
++            val g = rgba[i * 4 + 1].toInt() and 0xFF
++            val b = rgba[i * 4 + 2].toInt() and 0xFF
++            val a = rgba[i * 4 + 3].toInt() and 0xFF
++            out[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
++        }
++        return out
++    }
++
++    /** ARGB ints -> RGBA8 result. Alpha is forced opaque: the mapped
++     *  models output RGB and their native paths do not preserve the
++     *  input alpha. */
++    internal fun argbToResult(argb: IntArray, width: Int, height: Int): MlEffectResult? {
++        if (width <= 0 || height <= 0 || argb.size < width * height) return null
++        val rgba = ByteArray(width * height * 4)
++        for (i in 0 until width * height) {
++            val px = argb[i]
++            rgba[i * 4] = (px shr 16).toByte()
++            rgba[i * 4 + 1] = (px shr 8).toByte()
++            rgba[i * 4 + 2] = px.toByte()
++            rgba[i * 4 + 3] = 0xFF.toByte()
++        }
++        return MlEffectResult(width, height, rgba)
+     }
+ 
+     /** RGBA8 -> planar float tensor in [0,1], the layout AiNet.forward

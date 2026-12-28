@@ -1,0 +1,1161 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/library/TemplateInsertTest.kt b/android/src/test/kotlin/app/absentmotion/library/TemplateInsertTest.kt
+new file mode 100644
+index 0000000..f193927
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/library/TemplateInsertTest.kt
+@@ -0,0 +1,213 @@
++package app.absentmotion.library
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0030): template pack
++// insert mapping tests.  Expected values are golden vectors from the
++// reference implementation editor/tools/gen_golden_template_insert.py
++// over editor/templates/ (oracle:
++// editor/verify/golden_template_insert.json, drift-checked by
++// editor/tools/golden_template_insert_check.py).
++// AbsentMotion is Apache-2.0; this test file is new work.
++
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.content
++import app.absentmotion.model.keyframes
++import org.json.JSONObject
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class TemplateInsertTest {
++    private val palette = mapOf(
++        "primary" to "#FFD23B", "accent" to "#101820",
++        "bg" to "#101820", "text" to "#FFFFFF")
++
++    private fun template(elements: List<TemplateElement>) = TemplateDef(
++        "Cinematic Bold", "center", "slideLeft", "blocks", palette,
++        elements)
++
++    private val options = TemplateInsertOptions(
++        fields = mapOf(
++            "title" to "YOUR TITLE HERE",
++            "subtitle" to "A short supporting line",
++            "extra" to "PRESENTS"))
++
++    @Test fun backgroundAndMotifMatchGolden() {
++        val specs = templateLayerSpecs(
++            template(listOf(
++                TemplateElement(
++                    "rect", "Background", 0.5, 0.5, "bg", "fade", 0.0,
++                    size = 1.0 to 1.0, optional = "showBg"),
++                TemplateElement(
++                    "shape", "Motif 1", 0.0002, 0.6803, "primary",
++                    "scalePop", 0.0, form = "roundedSquare",
++                    diameter = 0.0692, opacity = 70.0),
++                // Trailing element pins maxDelay so total span matches
++                // the golden template (endMs 5640 at startMs 1000).
++                TemplateElement(
++                    "text", "Title", 0.08, 0.5, "text", "slideLeft",
++                    0.54, field = "title", fontSize = 0.0986,
++                    align = "left", bold = true),
++            )), 1920, 1080, 1000, options)
++        val bg = specs[0]
++        assertEquals("[TPL] Background", bg.label)
++        assertEquals(1000, bg.startMs)
++        assertEquals(5640, bg.endMs)
++        assertEquals(960.0, bg.centerX, 1e-9)
++        assertEquals(540.0, bg.centerY, 1e-9)
++        assertEquals("#101820", bg.color)
++        assertEquals(1920.0, bg.size!!.first, 1e-9)
++        assertEquals(1080.0, bg.size!!.second, 1e-9)
++        assertEquals(0.21551724137931036, bg.opacityKeys[1].first, 1e-12)
++        assertEquals(1.0, bg.opacityKeys[1].second, 1e-12)
++        assertEquals(TemplateEaseOut, bg.opacityKeys[1].third)
++        val motif = specs[1]
++        assertEquals(0.384, motif.centerX, 1e-9)
++        assertEquals(734.724, motif.centerY, 1e-9)
++        assertEquals("#FFD23B", motif.color)
++        assertEquals(0.7, motif.baseOpacity, 1e-12)
++        assertEquals(74.736, motif.size!!.first, 1e-9)
++        assertEquals(".roundrect", motif.shape)
++        assertEquals(0.15086206896551724, motif.scaleKeys[1].first, 1e-12)
++        assertEquals(1.08, motif.scaleKeys[1].second.first, 1e-12)
++    }
++
++    @Test fun slideshowSlotsSequenceInTime() {
++        fun photo(index: Int) = TemplateElement(
++            "rect", "Photo ${index + 1} (replace me)", 0.5, 0.54,
++            if (index % 2 == 0) "accent" else "primary", "fade", 0.0,
++            size = 0.72 to 0.58, opacity = 92.0,
++            slotIndex = index, slotOf = 6,
++            keyframes = mapOf("scale" to listOf(104.0, 112.0)))
++        val specs = templateLayerSpecs(
++            template(listOf(photo(0), photo(1))), 1920, 1080, 1000,
++            options)
++        assertEquals(1000, specs[0].startMs)
++        assertEquals(5100, specs[0].endMs)
++        assertEquals(4500, specs[1].startMs)
++        assertEquals(8600, specs[1].endMs)
++        assertEquals(1382.4, specs[0].size!!.first, 1e-9)
++        assertEquals(626.4, specs[0].size!!.second, 1e-9)
++        assertEquals(0.92, specs[0].baseOpacity, 1e-12)
++        assertEquals(1.04, specs[0].scaleKeys[0].second.first, 1e-12)
++        assertEquals(0.853658536585366, specs[0].scaleKeys[1].first, 1e-12)
++        assertEquals(1.12, specs[0].scaleKeys[1].second.first, 1e-12)
++    }
++
++    @Test fun chartBarScaleYAndTickerScrollMatchGolden() {
++        val bar = templateLayerSpecs(
++            template(listOf(
++                TemplateElement(
++                    "rect", "Bar 1", 0.252, 0.6987, "primary", "fade",
++                    0.15, size = 0.0769 to 0.2427,
++                    keyframes = mapOf("scaleY" to listOf(0.04, 1.0))),
++                TemplateElement(
++                    "text", "Pad", 0.5, 0.5, "text", "fade", 0.78,
++                    field = "title", fontSize = 0.03),
++            )), 1920, 1080, 1000, options)[0]
++        assertEquals(5880, bar.endMs)
++        assertEquals(483.84, bar.centerX, 1e-9)
++        assertEquals(754.596, bar.centerY, 1e-9)
++        assertEquals(0.030737704918032786, bar.scaleKeys[0].first, 1e-12)
++        assertEquals(0.04, bar.scaleKeys[0].second.second, 1e-12)
++        assertEquals(0.23565573770491802, bar.scaleKeys[1].first, 1e-12)
++
++        val ticker = templateLayerSpecs(
++            template(listOf(
++                TemplateElement(
++                    "text", "Ticker", 0.75, 0.955, "text", "fade", 0.3,
++                    field = "extra", fontSize = 0.026,
++                    expression = "scroll-left 220px/s, wrap 1.4*W"),
++            )), 1920, 1080, 1000, options)[0]
++        assertEquals(5400, ticker.endMs)
++        assertEquals(1440.0, ticker.locationKeys[0].second.first, 1e-9)
++        assertEquals(472.0, ticker.locationKeys[1].second.first, 1e-9)
++        assertEquals(1.0, ticker.locationKeys[1].first, 1e-12)
++    }
++
++    @Test fun optionsVariantFiltersAndRescales() {
++        val variant = options.copy(
++            fields = mapOf("title" to "Hello", "subtitle" to "World",
++                "extra" to "2026"),
++            usePalette = false, showBg = false, showMotif = false,
++            scale = 50.0, opacity = 80.0)
++        val specs = templateLayerSpecs(
++            template(listOf(
++                TemplateElement(
++                    "rect", "Background", 0.5, 0.5, "bg", "fade", 0.0,
++                    size = 1.0 to 1.0, optional = "showBg"),
++                TemplateElement(
++                    "shape", "Motif 1", 0.0002, 0.6803, "primary",
++                    "scalePop", 0.0, form = "roundedSquare",
++                    diameter = 0.0692, opacity = 70.0),
++                TemplateElement(
++                    "text", "Kicker", 0.08, 0.33, "accent", "slideLeft",
++                    0.0, field = "extra", fontSize = 0.0288,
++                    align = "left"),
++                TemplateElement(
++                    "text", "Title", 0.08, 0.5, "text", "slideLeft",
++                    0.12, field = "title", fontSize = 0.0986,
++                    align = "left", bold = true),
++            )), 1080, 1920, 0, variant)
++        assertEquals(2, specs.size)
++        val kicker = specs[0]
++        assertEquals("2026", kicker.content)
++        assertEquals(313.2, kicker.centerX, 1e-9)
++        assertEquals(796.8, kicker.centerY, 1e-9)
++        // usePalette off: accent role resolves to the option colour.
++        assertEquals("#FFD23B", kicker.color)
++        assertEquals(0.8, kicker.baseOpacity, 1e-12)
++        assertEquals(15.552, kicker.fontPx, 1e-9)
++        assertEquals(226.8, kicker.locationKeys[0].second.first, 1e-9)
++        val title = specs[1]
++        assertEquals("Hello", title.content)
++        assertEquals(53.244, title.fontPx, 1e-9)
++        assertTrue(title.bold)
++    }
++
++    @Test fun packParseAndLayerMapping() {
++        val pack = TemplatePack.parse(JSONObject("""
++            {"id":"community.templates.title-templates",
++             "name":"Title Templates","kind":"template-pack",
++             "x-template":{"templateKind":"title",
++              "fields":[{"id":"title","label":"Title",
++                         "default":"YOUR TITLE HERE"}],
++              "options":{"tplUsePal":{"default":true},
++                         "tplShowBg":{"default":true},
++                         "tplDur":{"default":1},
++                         "tplHold":{"default":2.5},
++                         "tplOutDur":{"default":0.6}}},
++             "templates":[{"name":"Cinematic Bold","layout":"center",
++              "anim":"slideLeft","motif":"blocks",
++              "palette":{"primary":"#FFD23B","accent":"#101820",
++                         "bg":"#101820","text":"#FFFFFF"},
++              "elements":[
++               {"kind":"rect","name":"Background","at":[0.5,0.5],
++                "color":"bg","anim":"fade","delay":0,
++                "size":[1.0,1.0],"optional":"showBg"},
++               {"kind":"text","name":"Title","at":[0.08,0.5],
++                "color":"text","anim":"slideLeft","delay":0.12,
++                "field":"title","fontSize":0.0986,"align":"left",
++                "bold":true}]}]}
++        """.trimIndent()))
++        assertEquals("title", pack.templateKind)
++        assertEquals(1, pack.templates.size)
++        assertEquals(2, pack.templates[0].elements.size)
++        val defaults = TemplateInsertOptions.defaults(pack)
++        assertEquals("YOUR TITLE HERE", defaults.fields["title"])
++        assertEquals(1.0, defaults.dur, 1e-12)
++        val layers = templateLayers(
++            pack.templates[0], 1920, 1080, 1000, defaults)
++        assertEquals(2, layers.size)
++        assertEquals("[TPL] Background", layers[0].label)
++        assertEquals("shape", layers[0].kind)
++        assertEquals(1000, layers[0].startTime)
++        assertEquals("[TPL] Title", layers[1].label)
++        assertEquals("text", layers[1].kind)
++        assertEquals("YOUR TITLE HERE", layers[1].content)
++        val opacityKeys = layers[1].element(PropRef.Opacity)!!.keyframes
++        assertEquals(5, opacityKeys.size)
++        assertEquals(TemplateKeyTag, opacityKeys[2].gen)
++        val locationKeys = layers[1].element(PropRef.Location)!!.keyframes
++        assertEquals(3, locationKeys.size)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/EditorState.kt b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+index 5d6b736..dcfb912 100644
+--- a/shared/kotlin/app/absentmotion/editor/EditorState.kt
++++ b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+@@ -295,6 +295,8 @@ class EditorState(
+ 
+     /** Open converted panel tool id (batch 7 panel adapter), if any. */
+     var compatPanelId by mutableStateOf<String?>(null)
++    /** Open template pack id (patch 0030), if any. */
++    var compatTemplateId by mutableStateOf<String?>(null)
+     var userTool by mutableStateOf<String?>(null)
+     var userPanel by mutableStateOf<String?>(null)
+     var splitLayer by mutableStateOf<Long?>(null)
+diff --git a/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt b/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
+index ea5a8b1..1e22658 100644
+--- a/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
++++ b/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
+@@ -1,6 +1,7 @@
+ package app.absentmotion.effects
+ 
+ // Modified 2026-12-27 (batch 7 panel adapter): panelDefinition loader.
++// Modified 2026-12-28 (patch 0030): templatePack loader.
+ 
+ // Added 2026-12-27 (aurea-plugins editor, batch 11 catalog integration).
+ // AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
+@@ -183,6 +184,23 @@ class CompatCatalog private constructor(
+         }.getOrNull()
+     }
+ 
++    /** Lazily load one template pack (patch 0030). Same pack/hash
++     *  path as panel definitions; the pack JSON (10 packs, 296
++     *  templates) is parsed by library/TemplateInsert.kt and inserted
++     *  as host layers, not applied as a layer effect. */
++    fun templatePack(id: String): app.absentmotion.library.TemplatePack? {
++        val entry = entry(id) ?: return null
++        if (!entry.available || entry.file == null ||
++            entry.kind != "template") return null
++        val raw = readDefinitionBytes(entry) ?: return null
++        if (entry.sha256 != null && sha256(raw) != entry.sha256) return null
++        return runCatching {
++            app.absentmotion.library.TemplatePack.parse(
++                JSONObject(String(raw, Charsets.UTF_8)),
++            )
++        }.getOrNull()
++    }
++
+     private fun registerLocked(definition: EffectDefinition) {
+         val hook = register ?: return
+         if (registered.add(definition.id)) {
+diff --git a/shared/kotlin/app/absentmotion/library/TemplateInsert.kt b/shared/kotlin/app/absentmotion/library/TemplateInsert.kt
+new file mode 100644
+index 0000000..f960cf3
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/library/TemplateInsert.kt
+@@ -0,0 +1,539 @@
++// Template pack insert execution (patch 0030).
++//
++// The catalog's template kind (10 packs, 296 templates, 5,652
++// elements, editor/templates/*.json staged into the bundled catalog
++// pack) previously had no host execution path: the catalog browser
++// handed template entries to the effect-definition loader, which
++// cannot parse them.  This file is the insert engine the packs'
++// x-template.insert contract describes: parse a pack, map one
++// template's elements to host layers (shape/text, "[TPL]" labels,
++// palette/option colours, field text, entrance/hold/out keyframes,
++// slideshow slot sequencing), and let the caller commit them as one
++// EditorState.edit undo step (ui/editor/panels/CompatTemplateSheet).
++//
++// The mapping arithmetic mirrors the reference implementation in
++// editor/tools/gen_golden_template_insert.py; expected values are
++// golden vectors in editor/verify/golden_template_insert.json
++// (drift-checked by tools/golden_template_insert_check.py) and are
++// embedded in TemplateInsertTest.  Known approximations, recorded
++// rather than hidden: tracking anim uses scaleX (host has no
++// letter-spacing property), blurIn uses scale+opacity (no per-layer
++// blur without an effect), typewriter is stepped opacity, the ticker
++// expression's wrap is dropped (scroll-left keyframes only), and
++// dynamic parts (chart values, map stops, slideshow count) insert at
++// their expanded defaults -- editing fields does not regenerate them.
++
++package app.absentmotion.library
++
++import app.absentmotion.model.HoldEasing
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.withContent
++import app.absentmotion.model.withKeyframes
++import org.json.JSONObject
++import kotlin.math.min
++import kotlin.math.roundToInt
++
++internal data class TemplateField(
++    val id: String,
++    val label: String,
++    val default: String,
++)
++
++internal data class TemplateElement(
++    val kind: String, // rect | shape | text
++    val name: String,
++    val atX: Double,
++    val atY: Double,
++    val color: String,
++    val anim: String,
++    val delay: Double,
++    val size: Pair<Double, Double>? = null,
++    val form: String? = null,
++    val diameter: Double = 0.0,
++    val field: String? = null,
++    val literal: String? = null,
++    val prefix: String = "",
++    val template: String? = null,
++    val fontSize: Double = 0.0,
++    val align: String = "center",
++    val bold: Boolean = false,
++    val opacity: Double = 100.0,
++    val rotation: Double = 0.0,
++    val optional: String? = null,
++    val slotIndex: Int = -1,
++    val slotOf: Int = 0,
++    val keyframes: Map<String, List<Double>> = emptyMap(),
++    val expression: String? = null,
++)
++
++internal data class TemplateDef(
++    val name: String,
++    val layout: String,
++    val anim: String,
++    val motif: String,
++    val palette: Map<String, String>,
++    val elements: List<TemplateElement>,
++)
++
++internal data class TemplatePack(
++    val id: String,
++    val name: String,
++    val templateKind: String,
++    val fields: List<TemplateField>,
++    val optionDefaults: Map<String, Any?>,
++    val templates: List<TemplateDef>,
++) {
++    companion object {
++        fun parse(json: JSONObject): TemplatePack {
++            val x = json.getJSONObject("x-template")
++            val fieldsJson = x.getJSONArray("fields")
++            val fields = List(fieldsJson.length()) { i ->
++                val f = fieldsJson.getJSONObject(i)
++                TemplateField(f.getString("id"), f.optString("label"),
++                    f.optString("default"))
++            }
++            val optionsJson = x.getJSONObject("options")
++            val defaults = HashMap<String, Any?>()
++            for (key in optionsJson.keys()) {
++                defaults[key] = optionsJson.getJSONObject(key)
++                    .opt("default")
++            }
++            val templatesJson = json.getJSONArray("templates")
++            val templates = List(templatesJson.length()) { i ->
++                val t = templatesJson.getJSONObject(i)
++                val paletteJson = t.getJSONObject("palette")
++                val palette = HashMap<String, String>()
++                for (key in paletteJson.keys()) {
++                    palette[key] = paletteJson.getString(key)
++                }
++                val elementsJson = t.getJSONArray("elements")
++                TemplateDef(
++                    name = t.getString("name"),
++                    layout = t.optString("layout"),
++                    anim = t.optString("anim"),
++                    motif = t.optString("motif"),
++                    palette = palette,
++                    elements = List(elementsJson.length()) { j ->
++                        parseElement(elementsJson.getJSONObject(j))
++                    },
++                )
++            }
++            return TemplatePack(
++                id = json.getString("id"),
++                name = json.optString("name"),
++                templateKind = x.optString("templateKind"),
++                fields = fields,
++                optionDefaults = defaults,
++                templates = templates,
++            )
++        }
++
++        private fun parseElement(e: JSONObject): TemplateElement {
++            val at = e.getJSONArray("at")
++            val size = e.optJSONArray("size")?.let {
++                it.getDouble(0) to it.getDouble(1)
++            }
++            val slot = e.optJSONObject("slot")
++            val kfJson = e.optJSONObject("keyframes")
++            val keyframes = HashMap<String, List<Double>>()
++            if (kfJson != null) {
++                for (key in kfJson.keys()) {
++                    val arr = kfJson.optJSONArray(key) ?: continue
++                    keyframes[key] = List(arr.length()) { arr.getDouble(it) }
++                }
++            }
++            return TemplateElement(
++                kind = e.getString("kind"),
++                name = e.getString("name"),
++                atX = at.getDouble(0),
++                atY = at.getDouble(1),
++                color = e.getString("color"),
++                anim = e.optString("anim", "fade"),
++                delay = e.optDouble("delay", 0.0),
++                size = size,
++                form = e.optString("form").takeIf { it.isNotEmpty() },
++                diameter = e.optDouble("diameter", 0.0),
++                field = e.optString("field").takeIf { it.isNotEmpty() },
++                literal = if (e.has("literal")) e.optString("literal")
++                    else null,
++                prefix = e.optString("prefix"),
++                template = e.optString("template")
++                    .takeIf { it.isNotEmpty() },
++                fontSize = e.optDouble("fontSize", 0.0),
++                align = e.optString("align", "center"),
++                bold = e.optBoolean("bold", false),
++                opacity = e.optDouble("opacity", 100.0),
++                rotation = e.optDouble("rotation", 0.0),
++                optional = e.optString("optional")
++                    .takeIf { it.isNotEmpty() },
++                slotIndex = slot?.optInt("index", -1) ?: -1,
++                slotOf = slot?.optInt("of", 0) ?: 0,
++                keyframes = keyframes,
++                expression = e.optString("expression")
++                    .takeIf { it.isNotEmpty() },
++            )
++        }
++    }
++}
++
++/** Insert options; defaults come from the pack's x-template.options. */
++internal data class TemplateInsertOptions(
++    val fields: Map<String, String>,
++    val usePalette: Boolean = true,
++    val primary: String = "#101820",
++    val accent: String = "#FFD23B",
++    val bg: String = "#0B0E14",
++    val textColor: String = "#FFFFFF",
++    val showBg: Boolean = true,
++    val showMotif: Boolean = true,
++    val opacity: Double = 100.0,
++    val fontSize: Double = 100.0,
++    val scale: Double = 100.0,
++    /** Offset as a fraction of comp width/height. */
++    val offX: Double = 0.0,
++    val offY: Double = 0.0,
++    val dur: Double = 1.0,
++    val hold: Double = 2.5,
++    val out: Double = 0.6,
++    /** Host easing string for entrance/fade-out arrival keys. */
++    val ease: String = TemplateEaseOut,
++) {
++    companion object {
++        fun defaults(pack: TemplatePack): TemplateInsertOptions {
++            val d = pack.optionDefaults
++            fun bool(key: String, fallback: Boolean) =
++                d[key] as? Boolean ?: fallback
++            fun num(key: String, fallback: Double) =
++                (d[key] as? Number)?.toDouble() ?: fallback
++            fun str(key: String, fallback: String) =
++                d[key] as? String ?: fallback
++            return TemplateInsertOptions(
++                fields = pack.fields.associate { it.id to it.default },
++                usePalette = bool("tplUsePal", true),
++                primary = str("tplPrimary", "#101820"),
++                accent = str("tplAccent", "#FFD23B"),
++                bg = str("tplBg", "#0B0E14"),
++                textColor = str("tplTextColor", "#FFFFFF"),
++                showBg = bool("tplShowBg", true),
++                showMotif = bool("tplShowMotif", true),
++                opacity = num("tplOpacity", 100.0),
++                fontSize = num("tplFontSize", 100.0),
++                scale = num("tplScale", 100.0),
++                offX = num("tplOffX", 0.0) / 100.0,
++                offY = num("tplOffY", 0.0) / 100.0,
++                dur = num("tplDur", 1.0),
++                hold = num("tplHold", 2.5),
++                out = num("tplOutDur", 0.6),
++            )
++        }
++    }
++}
++
++internal const val TemplateEaseOut = "cubicBezier 0.0 0.0 0.58 1.0"
++internal const val TemplateKeyTag = "template-insert"
++
++private val MotifPrefixes = listOf(
++    "Motif ", "Accent Bar", "Frame ", "Ring", "Line ")
++
++/** One inserted layer's computed spec (golden-checked arithmetic). */
++internal data class TemplateLayerSpec(
++    val label: String,
++    val kind: String,
++    val startMs: Int,
++    val endMs: Int,
++    val centerX: Double,
++    val centerY: Double,
++    val color: String,
++    val baseOpacity: Double,
++    val rotation: Double,
++    val size: Pair<Double, Double>? = null,
++    val shape: String? = null,
++    val content: String? = null,
++    val fontPx: Double = 0.0,
++    val align: String = "center",
++    val bold: Boolean = false,
++    val opacityKeys: List<Triple<Double, Double, String?>> = emptyList(),
++    val locationKeys: List<Triple<Double, Pair<Double, Double>, String?>> =
++        emptyList(),
++    val scaleKeys: List<Triple<Double, Pair<Double, Double>, String?>> =
++        emptyList(),
++    val rotationKeys: List<Triple<Double, Double, String?>> = emptyList(),
++)
++
++internal fun templateLayerSpecs(
++    template: TemplateDef,
++    width: Int,
++    height: Int,
++    startMs: Int,
++    options: TemplateInsertOptions,
++): List<TemplateLayerSpec> {
++    val dur = options.dur
++    val hold = options.hold
++    val out = options.out
++    val elements = template.elements.filter { e ->
++        !(e.optional == "showBg" && !options.showBg) &&
++            !(!options.showMotif &&
++                MotifPrefixes.any { e.name.startsWith(it) })
++    }
++    val slots = elements.maxOfOrNull { it.slotOf } ?: 0
++    val maxDelay = elements.maxOfOrNull { it.delay } ?: 0.0
++    val total = if (slots > 0) slots * (dur + hold) + out
++        else maxDelay + dur + hold + out
++    val scale = options.scale / 100.0
++    val short = min(width, height).toDouble()
++    return elements.map { e ->
++        val layerStart: Double
++        val span: Double
++        if (e.slotIndex >= 0) {
++            layerStart = startMs + e.slotIndex * (dur + hold) * 1000
++            span = dur + hold + out
++        } else {
++            layerStart = startMs.toDouble()
++            span = total
++        }
++        val cx = width / 2.0 + (e.atX * width - width / 2.0) * scale +
++            options.offX * width
++        val cy = height / 2.0 + (e.atY * height - height / 2.0) * scale +
++            options.offY * height
++        val baseOpacity = e.opacity / 100.0 * options.opacity / 100.0
++        fun t(sec: Double) = if (span > 0) sec / span else 0.0
++        val delay = e.delay
++        val ease = options.ease
++
++        val opacityKeys = ArrayList<Triple<Double, Double, String?>>()
++        if (e.anim == "typewriter") {
++            val steps = 4
++            for (i in 0..steps) {
++                opacityKeys += Triple(
++                    t(delay + dur * i / steps),
++                    baseOpacity * i / steps,
++                    if (i > 0) HoldEasing else null)
++            }
++        } else {
++            opacityKeys += Triple(0.0, 0.0, null)
++            if (delay > 0) opacityKeys += Triple(t(delay), 0.0, null)
++            opacityKeys += Triple(t(delay + dur), baseOpacity, ease)
++        }
++        if (out > 0) {
++            opacityKeys += Triple(t(span - out), baseOpacity, null)
++            opacityKeys += Triple(1.0, 0.0, ease)
++        }
++
++        val locationKeys =
++            ArrayList<Triple<Double, Pair<Double, Double>, String?>>()
++        val scroll = e.expression?.let {
++            Regex("""scroll-left ([\d.]+)px/s""").find(it)
++                ?.groupValues?.get(1)?.toDoubleOrNull()
++        }
++        if (scroll != null) {
++            locationKeys += Triple(0.0, cx to cy, null)
++            locationKeys += Triple(1.0, (cx - scroll * span) to cy, null)
++        } else if (e.anim in setOf("slideLeft", "slideUp", "bounce")) {
++            val start = when (e.anim) {
++                "slideLeft" -> (cx - 0.08 * width) to cy
++                "slideUp" -> cx to (cy + 0.06 * height)
++                else -> cx to (cy - 0.12 * height)
++            }
++            if (delay > 0) locationKeys += Triple(0.0, start, null)
++            locationKeys += Triple(t(delay), start, null)
++            locationKeys += Triple(t(delay + dur), cx to cy, ease)
++        }
++
++        val scaleKeys =
++            ArrayList<Triple<Double, Pair<Double, Double>, String?>>()
++        val rotationKeys = ArrayList<Triple<Double, Double, String?>>()
++        val kf = e.keyframes
++        when {
++            kf.containsKey("scale") -> {
++                val a = kf.getValue("scale")[0] / 100.0
++                val b = kf.getValue("scale")[1] / 100.0
++                scaleKeys += Triple(t(delay), a to a, null)
++                scaleKeys += Triple(t(delay + dur + hold), b to b, null)
++            }
++            kf.containsKey("scaleY") -> {
++                scaleKeys += Triple(
++                    t(delay), 1.0 to kf.getValue("scaleY")[0], null)
++                scaleKeys += Triple(
++                    t(delay + dur), 1.0 to kf.getValue("scaleY")[1], ease)
++            }
++            kf.containsKey("scaleX") -> {
++                scaleKeys += Triple(
++                    t(delay), kf.getValue("scaleX")[0] to 1.0, null)
++                scaleKeys += Triple(
++                    t(delay + dur + hold),
++                    kf.getValue("scaleX")[1] to 1.0, null)
++            }
++            e.anim == "scalePop" -> {
++                scaleKeys += Triple(t(delay), 0.0 to 0.0, null)
++                scaleKeys += Triple(
++                    t(delay + dur * 0.7), 1.08 to 1.08, ease)
++                scaleKeys += Triple(t(delay + dur), 1.0 to 1.0, ease)
++            }
++            e.anim == "maskReveal" -> {
++                scaleKeys += Triple(t(delay), 0.0 to 1.0, null)
++                scaleKeys += Triple(t(delay + dur), 1.0 to 1.0, ease)
++            }
++            e.anim == "tracking" -> {
++                scaleKeys += Triple(t(delay), 1.3 to 1.0, null)
++                scaleKeys += Triple(t(delay + dur), 1.0 to 1.0, ease)
++            }
++            e.anim == "blurIn" -> {
++                scaleKeys += Triple(t(delay), 1.15 to 1.15, null)
++                scaleKeys += Triple(t(delay + dur), 1.0 to 1.0, ease)
++            }
++            e.anim == "spinIn" -> {
++                scaleKeys += Triple(t(delay), 0.5 to 0.5, null)
++                scaleKeys += Triple(t(delay + dur), 1.0 to 1.0, ease)
++                rotationKeys += Triple(t(delay), e.rotation - 180.0, null)
++                rotationKeys += Triple(t(delay + dur), e.rotation, ease)
++            }
++        }
++
++        val color = when (e.color) {
++            "primary", "accent", "bg", "text" ->
++                if (options.usePalette) {
++                    template.palette[e.color] ?: "#FFFFFF"
++                } else when (e.color) {
++                    "primary" -> options.primary
++                    "accent" -> options.accent
++                    "bg" -> options.bg
++                    else -> options.textColor
++                }
++            else -> e.color
++        }
++
++        TemplateLayerSpec(
++            label = "[TPL] " + e.name,
++            kind = e.kind,
++            startMs = layerStart.roundToInt(),
++            endMs = (layerStart + span * 1000).roundToInt(),
++            centerX = cx,
++            centerY = cy,
++            color = color,
++            baseOpacity = baseOpacity,
++            rotation = e.rotation,
++            size = when (e.kind) {
++                "rect" -> e.size?.let {
++                    (it.first * width * scale) to
++                        (it.second * height * scale)
++                }
++                "shape" -> (e.diameter * short * scale).let { it to it }
++                else -> null
++            },
++            shape = when (e.kind) {
++                "rect" -> ".rect"
++                "shape" -> when (e.form) {
++                    "ellipse" -> ".circle"
++                    "roundedSquare" -> ".roundrect"
++                    "star" -> ".star"
++                    else -> ".circle"
++                }
++                else -> null
++            },
++            content = if (e.kind == "text") {
++                e.prefix + when {
++                    e.template != null -> Regex("""\{(\w+)\}""")
++                        .replace(e.template) { m ->
++                            options.fields[m.groupValues[1]] ?: ""
++                        }
++                    e.literal != null -> e.literal
++                    else -> options.fields[e.field ?: ""] ?: ""
++                }
++            } else null,
++            fontPx = if (e.kind == "text") {
++                e.fontSize * short * scale * options.fontSize / 100.0
++            } else 0.0,
++            align = e.align,
++            bold = e.bold,
++            opacityKeys = opacityKeys,
++            locationKeys = locationKeys,
++            scaleKeys = scaleKeys,
++            rotationKeys = rotationKeys,
++        )
++    }
++}
++
++private fun parseTemplateColor(color: String): Int {
++    val rgb = color.removePrefix("#").toLongOrNull(16)?.toInt()
++        ?: 0xFFFFFF
++    return (0xFF shl 24) or (rgb and 0xFFFFFF)
++}
++
++private fun Layer.withTemplateKeys(
++    ref: PropRef,
++    keys: List<Keyframe>,
++): Layer = if (keys.isEmpty()) this else withElement(
++    ref, (element(ref) ?: XmlNode(ref.name)).withKeyframes(keys))
++
++/** Map one template onto host layers ready for Scene.add. */
++internal fun templateLayers(
++    template: TemplateDef,
++    width: Int,
++    height: Int,
++    startMs: Int,
++    options: TemplateInsertOptions,
++): List<Layer> = templateLayerSpecs(
++    template, width, height, startMs, options).map { spec ->
++    val host = when (spec.kind) {
++        "text" -> Layer(XmlNode("text", linkedMapOf(
++            "id" to "${Layer.newId()}", "label" to spec.label,
++            "startTime" to "${spec.startMs}",
++            "endTime" to "${spec.endMs}",
++            "fillType" to "color", "mediaFillMode" to "fill",
++            // Host text size is multiplied by 3 by the renderer.
++            "size" to formatFloats(
++                floatArrayOf((spec.fontPx / 3).toFloat())),
++            "font" to "googlefonts?name=Roboto&weight=" +
++                if (spec.bold) "700" else "400",
++            "wrapWidth" to "$width", "align" to spec.align,
++            "textMetrics" to "pixel",
++        ))).withFill("color", parseTemplateColor(spec.color))
++            .withContent(spec.content ?: "")
++        else -> Layer(XmlNode("shape", linkedMapOf(
++            "id" to "${Layer.newId()}", "label" to spec.label,
++            "startTime" to "${spec.startMs}",
++            "endTime" to "${spec.endMs}",
++            "fillType" to "color", "mediaFillMode" to "fill",
++            "s" to (spec.shape ?: ".rect"),
++        ))).withFill("color", parseTemplateColor(spec.color))
++            .withProp("size", "vec2",
++                (spec.size?.first ?: 0.0).toFloat(),
++                (spec.size?.second ?: 0.0).toFloat())
++    }
++    var layer = host.withTransform(
++        "location", spec.centerX.toFloat(), spec.centerY.toFloat(), 0f)
++    if (spec.rotation != 0.0 && spec.rotationKeys.isEmpty()) {
++        layer = layer.withRotation(spec.rotation.toFloat())
++    }
++    layer
++        .withTemplateKeys(PropRef.Location, spec.locationKeys.map {
++            Keyframe(it.first.toFloat(),
++                formatFloats(floatArrayOf(
++                    it.second.first.toFloat(),
++                    it.second.second.toFloat(), 0f)),
++                it.third, TemplateKeyTag)
++        })
++        .withTemplateKeys(PropRef.Scale, spec.scaleKeys.map {
++            Keyframe(it.first.toFloat(),
++                formatFloats(floatArrayOf(
++                    it.second.first.toFloat(),
++                    it.second.second.toFloat())),
++                it.third, TemplateKeyTag)
++        })
++        .withTemplateKeys(PropRef.Rotation, spec.rotationKeys.map {
++            // Host rotation transform value is negated degrees
++            // (Layer.rotation = -transform, withRotation negates).
++            Keyframe(it.first.toFloat(),
++                formatFloats(floatArrayOf((-it.second).toFloat())),
++                it.third, TemplateKeyTag)
++        })
++        .withTemplateKeys(PropRef.Opacity, spec.opacityKeys.map {
++            Keyframe(it.first.toFloat(),
++                formatFloats(floatArrayOf(it.second.toFloat())),
++                it.third, TemplateKeyTag)
++        })
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt b/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
+index c4ae63e..12822b1 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
+@@ -210,6 +210,7 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
+             SlideOver(state.toolOpen != 0 || state.userTool != null) { PhoneScreen(fillWidth = 720.dp) { EditorTools(state, LocalEditorScope.current) } }
+             UserToolPanel(state)
+             CompatPanelHost(state)
++            CompatTemplateHost(state)
+             SplitHost(state)
+             SmoothSlowmoHost(state)
+             if (state.quickEffectsOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { app.absentmotion.ui.editor.effects.QuickEffectsPalette(state) { state.quickEffectsOpen = false } }
+@@ -309,6 +310,32 @@ internal fun CompatPanelHost(state: EditorState) {
+     }
+ }
+ 
++// Template packs (patch 0030): opened from the compat catalog
++// browser; pack loads lazily from the catalog pack, insertion
++// commits layers at the playhead as one undo step.
++@Composable
++internal fun CompatTemplateHost(state: EditorState) {
++    val templateId = state.compatTemplateId ?: return
++    val catalog = state.engine.effects.value
++    val pack = androidx.compose.runtime.remember(templateId, catalog) {
++        catalog.compat?.templatePack(templateId)
++    }
++    SlideOver(pack != null) {
++        PhoneScreen(fillWidth = 720.dp) {
++            if (pack != null) {
++                androidx.compose.runtime.key(pack.id) {
++                    app.absentmotion.ui.editor.panels.CompatTemplateSheet(
++                        state, pack,
++                    ) { state.compatTemplateId = null }
++                }
++            }
++        }
++    }
++    if (pack == null) {
++        LaunchedEffect(templateId) { state.compatTemplateId = null }
++    }
++}
++
+ @Composable
+ internal fun EditorTools(state: EditorState, scope: kotlinx.coroutines.CoroutineScope) {
+     val context = LocalContext.current
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt b/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
+index e639369..4c61b37 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
+@@ -1,6 +1,7 @@
+ package app.absentmotion.ui.editor.effects
+ 
+ // Modified 2026-12-27 (batch 7 panel adapter): panel entries open the panel sheet.
++// Modified 2026-12-28 (patch 0030): template entries open the insert sheet.
+ 
+ // Added 2026-12-27 (aurea-plugins editor, batch 11 catalog integration).
+ // AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
+@@ -53,6 +54,7 @@ internal fun CompatCatalogBrowser(
+     onPick: (EffectDefinition) -> Unit,
+     onDetail: (EffectDefinition) -> Unit,
+     onPanel: (CompatEntry) -> Unit = {},
++    onTemplate: (CompatEntry) -> Unit = {},
+ ) {
+     val compat = catalog.compat
+     if (compat == null) {
+@@ -103,6 +105,13 @@ internal fun CompatCatalogBrowser(
+             onPanel(entry)
+             return
+         }
++        // Template packs open the insert sheet: pick a template,
++        // edit fields/options, insert as layers (patch 0030).
++        if (entry.kind == "template") {
++            markUsed(entry)
++            onTemplate(entry)
++            return
++        }
+         loading = entry.runtimeId
+         failed = null
+         scope.launch {
+@@ -186,6 +195,9 @@ internal fun CompatCatalogBrowser(
+                         Text(
+                             if (entry.available && entry.kind == "panel")
+                                 "${entry.category} · panel tool"
++                            else if (entry.available &&
++                                entry.kind == "template")
++                                "${entry.category} · template pack"
+                             else if (entry.available)
+                                 "${entry.category} · ${entry.kind} · ${entry.params} params · ${entry.presets} presets"
+                             else "${entry.category} · ${entry.kind} · pending adapter",
+@@ -195,7 +207,8 @@ internal fun CompatCatalogBrowser(
+                     when {
+                         loading == entry.runtimeId ->
+                             Text("Loading…", color = Am.OnDarkDim, fontSize = 13.sp)
+-                        entry.available -> Text("Presets",
++                        entry.available && entry.kind != "template" &&
++                            entry.kind != "panel" -> Text("Presets",
+                             Modifier.clip(RoundedCornerShape(6.dp))
+                                 .clickable { open(entry, detail = true) }
+                                 .padding(8.dp),
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt b/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt
+index 7e53621..e4716b0 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt
+@@ -629,6 +629,9 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
+             CompatCatalogBrowser(catalog, onPick = { add(it) }, onDetail = { detail = it }, onPanel = { entry ->
+                 state.compatPanelId = entry.id
+                 state.effectBrowserOpen = false
++            }, onTemplate = { entry ->
++                state.compatTemplateId = entry.id
++                state.effectBrowserOpen = false
+             })
+         } else if (searching || category != null) {
+             val (byName, byPreset) = remember(catalog, query, audio, searching) {
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/CompatTemplateSheet.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/CompatTemplateSheet.kt
+new file mode 100644
+index 0000000..a0cdd01
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/CompatTemplateSheet.kt
+@@ -0,0 +1,229 @@
++package app.absentmotion.ui.editor.panels
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0030).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project.
++//
++// Insert sheet for a catalog template pack: pick one of the pack's
++// templates, edit its text fields and the wired insert options
++// (palette/background/motif toggles, opacity/font/scale sliders,
++// entrance/hold/out timing), then insert it as host layers at the
++// playhead through one EditorState.edit undo step.  Layer mapping
++// lives in library/TemplateInsert.kt.
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.material3.Text
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.input.TextFieldValue
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import app.absentmotion.editor.EditorState
++import app.absentmotion.library.TemplateInsertOptions
++import app.absentmotion.library.TemplatePack
++import app.absentmotion.library.templateLayers
++import app.absentmotion.ui.theme.Am
++import kotlin.math.roundToInt
++
++@Composable
++internal fun CompatTemplateSheet(
++    state: EditorState,
++    pack: TemplatePack,
++    onClose: () -> Unit,
++) {
++    var selected by remember(pack.id) { mutableIntStateOf(0) }
++    val defaults = remember(pack.id) { TemplateInsertOptions.defaults(pack) }
++    val fields = remember(pack.id) {
++        mutableStateMapOf<String, String>().apply { putAll(defaults.fields) }
++    }
++    var usePalette by remember(pack.id) { mutableStateOf(defaults.usePalette) }
++    var showBg by remember(pack.id) { mutableStateOf(defaults.showBg) }
++    var showMotif by remember(pack.id) { mutableStateOf(defaults.showMotif) }
++    var opacity by remember(pack.id) { mutableFloatStateOf(defaults.opacity.toFloat()) }
++    var fontSize by remember(pack.id) { mutableFloatStateOf(defaults.fontSize.toFloat()) }
++    var scale by remember(pack.id) { mutableFloatStateOf(defaults.scale.toFloat()) }
++    var dur by remember(pack.id) { mutableFloatStateOf(defaults.dur.toFloat()) }
++    var hold by remember(pack.id) { mutableFloatStateOf(defaults.hold.toFloat()) }
++    var out by remember(pack.id) { mutableFloatStateOf(defaults.out.toFloat()) }
++    var inserted by remember(pack.id) { mutableStateOf<String?>(null) }
++
++    fun insert() {
++        val template = pack.templates.getOrNull(selected) ?: return
++        val scene = state.scene
++        val options = defaults.copy(
++            fields = fields.toMap(),
++            usePalette = usePalette,
++            showBg = showBg,
++            showMotif = showMotif,
++            opacity = opacity.toDouble(),
++            fontSize = fontSize.toDouble(),
++            scale = scale.toDouble(),
++            dur = dur.toDouble(),
++            hold = hold.toDouble(),
++            out = out.toDouble(),
++        )
++        val layers = templateLayers(
++            template, scene.width, scene.height, state.timeMs, options)
++        if (layers.isEmpty()) return
++        state.edit { current ->
++            layers.fold(current) { next, layer -> next.add(layer) }
++        }
++        state.selectedId = layers.last().id
++        inserted = "${template.name}: ${layers.size} layers inserted"
++    }
++
++    Column(Modifier.fillMaxSize().background(Am.HomeBg)) {
++        Row(
++            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            Column(Modifier.weight(1f)) {
++                Text(pack.name, color = Am.OnDark, fontSize = 17.sp,
++                    fontWeight = FontWeight.SemiBold, maxLines = 1,
++                    overflow = TextOverflow.Ellipsis)
++                Text("${pack.templates.size} templates · inserts at playhead",
++                    color = Am.OnDarkDim, fontSize = 12.sp)
++            }
++            Text("Insert", Modifier.clip(RoundedCornerShape(8.dp))
++                .background(Am.Accent).clickable { insert() }
++                .padding(horizontal = 16.dp, vertical = 10.dp),
++                color = Am.OnDark, fontSize = 14.sp,
++                fontWeight = FontWeight.SemiBold)
++            Text("Close", Modifier.clip(RoundedCornerShape(8.dp))
++                .clickable { onClose() }.padding(10.dp),
++                color = Am.Accent, fontSize = 14.sp)
++        }
++        if (inserted != null) {
++            Text(inserted!!, Modifier.padding(horizontal = 16.dp),
++                color = Am.Accent, fontSize = 13.sp)
++        }
++        LazyColumn(Modifier.fillMaxSize()) {
++            item {
++                Column(Modifier.padding(horizontal = 16.dp)) {
++                    for (field in pack.fields) {
++                        Text(field.label, color = Am.OnDarkDim,
++                            fontSize = 12.sp,
++                            modifier = Modifier.padding(top = 10.dp))
++                        var text by remember(pack.id, field.id) {
++                            mutableStateOf(
++                                TextFieldValue(fields[field.id] ?: ""))
++                        }
++                        BasicTextField(
++                            text, {
++                                text = it
++                                fields[field.id] = it.text
++                            },
++                            Modifier.fillMaxWidth()
++                                .clip(RoundedCornerShape(8.dp))
++                                .background(Am.Well).padding(12.dp),
++                            textStyle = TextStyle(
++                                color = Am.OnDark, fontSize = 15.sp),
++                        )
++                    }
++                    TemplateToggle("Use template palette", usePalette) {
++                        usePalette = it
++                    }
++                    TemplateToggle("Show background", showBg) { showBg = it }
++                    TemplateToggle("Show motif shapes", showMotif) {
++                        showMotif = it
++                    }
++                    TemplateSlider("Layer opacity", opacity, 0f..100f, "%") {
++                        opacity = it
++                    }
++                    TemplateSlider("Font size", fontSize, 50f..200f, "%") {
++                        fontSize = it
++                    }
++                    TemplateSlider("Overall scale", scale, 25f..200f, "%") {
++                        scale = it
++                    }
++                    TemplateSlider("Animate in", dur, 0.1f..3f, "s") {
++                        dur = it
++                    }
++                    TemplateSlider("Hold", hold, 0f..6f, "s") { hold = it }
++                    TemplateSlider("Animate out", out, 0f..2f, "s") {
++                        out = it
++                    }
++                    Text("Templates", color = Am.OnDark, fontSize = 14.sp,
++                        fontWeight = FontWeight.Medium,
++                        modifier = Modifier.padding(vertical = 10.dp))
++                }
++            }
++            itemsIndexed(pack.templates) { index, template ->
++                Row(
++                    Modifier.fillMaxWidth()
++                        .background(
++                            if (index == selected) Am.Well else Am.HomeBg)
++                        .clickable { selected = index }
++                        .padding(horizontal = 16.dp, vertical = 12.dp),
++                    verticalAlignment = Alignment.CenterVertically,
++                ) {
++                    Column(Modifier.weight(1f)) {
++                        Text(template.name, color = Am.OnDark,
++                            fontSize = 15.sp, maxLines = 1,
++                            overflow = TextOverflow.Ellipsis)
++                        Text("${template.layout} · ${template.anim} · " +
++                            "${template.elements.size} elements",
++                            color = Am.OnDarkDim, fontSize = 12.sp)
++                    }
++                    if (index == selected) {
++                        Text("Selected", color = Am.Accent, fontSize = 13.sp)
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun TemplateToggle(
++    label: String,
++    checked: Boolean,
++    onChange: (Boolean) -> Unit,
++) {
++    Row(
++        Modifier.fillMaxWidth().padding(top = 10.dp)
++            .clip(RoundedCornerShape(10.dp)).background(Am.Well)
++            .clickable { onChange(!checked) }
++            .padding(horizontal = 12.dp, vertical = 10.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Text(label, Modifier.weight(1f), color = Am.OnDark, fontSize = 14.sp)
++        Text(if (checked) "On" else "Off",
++            color = if (checked) Am.Accent else Am.OnDarkDim,
++            fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
++    }
++}
++
++@Composable
++private fun TemplateSlider(
++    label: String,
++    value: Float,
++    range: ClosedFloatingPointRange<Float>,
++    unit: String,
++    onChange: (Float) -> Unit,
++) {
++    Column(Modifier.padding(top = 10.dp)) {
++        Row(Modifier.fillMaxWidth()) {
++            Text(label, Modifier.weight(1f), color = Am.OnDark,
++                fontSize = 13.sp)
++            Text(
++                if (unit == "s") {
++                    "${(value * 10).roundToInt() / 10.0}s"
++                } else "${value.roundToInt()}$unit",
++                color = Am.OnDarkDim, fontSize = 13.sp)
++        }
++        ThinSlider(value, onChange, Modifier.fillMaxWidth(),
++            valueRange = range)
++    }
++}

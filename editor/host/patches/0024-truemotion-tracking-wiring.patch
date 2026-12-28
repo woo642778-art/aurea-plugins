@@ -1,0 +1,1772 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/Patch0024WireTest.kt b/android/src/test/kotlin/app/absentmotion/editor/Patch0024WireTest.kt
+new file mode 100644
+index 0000000..9a8f3c4
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/Patch0024WireTest.kt
+@@ -0,0 +1,102 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0024 wiring): pure
++// logic behind Face/Object/Stabilize analysis in the method
++// TrackPanel and the group-d version-layer merge. No JVM was
++// available where this was written; this is the in-tree version
++// for CI, same convention as Patch0017WireTest.
++
++import app.absentmotion.library.mergeMissingLayers
++import app.absentmotion.media.FaceSpot
++import app.absentmotion.model.Pt
++import app.absentmotion.model.Scene
++import app.absentmotion.ui.editor.trackMethodAvailable
++import app.absentmotion.ui.editor.trackSeedCount
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class Patch0024WireTest {
++
++    @Test fun seedCountsMatchAnalyseDispatch() {
++        assertEquals(1, trackSeedCount(TrackMethod.Face))
++        assertEquals(2, trackSeedCount(TrackMethod.Object))
++        assertEquals(0, trackSeedCount(TrackMethod.Stabilize))
++        assertTrue(trackMethodAvailable(TrackMethod.Face))
++        assertTrue(trackMethodAvailable(TrackMethod.Object))
++        assertTrue(trackMethodAvailable(TrackMethod.Stabilize))
++    }
++
++    @Test fun nearestFacePicksClosestToSeed() {
++        val faces = listOf(FaceSpot(10f, 10f, 20f), FaceSpot(200f, 150f, 40f))
++        assertEquals(200f, nearestFace(faces, Pt(190f, 140f))!!.x, 0f)
++        assertNull(nearestFace(emptyList(), Pt(0f, 0f)))
++    }
++
++    @Test fun spotTrackDataMarksMissingFramesLostAndStraddlesCentre() {
++        val frames = listOf(0, 1, 2, 3)
++        val pts = listOf(0L, 33_000L, 66_000L, 99_000L)
++        val spots = mapOf(
++            0L to FaceSpot(100f, 50f, 40f),
++            66_000L to FaceSpot(130f, 60f, 60f),
++            99_000L to FaceSpot(140f, 60f, 60f),
++        )
++        val data = spotTrackData(
++            TrackMethod.Face, 7L, frames, pts, spots, 640, 360,
++            listOf(Pt(100f, 50f)),
++        )
++        assertEquals(TrackMethod.Face, data.session.method)
++        assertEquals(4, data.samples.size)
++        // Centre -/+ size/2, so the similarity bake sees scale.
++        assertEquals(Pt(80f, 50f), data.samples[0].points[0])
++        assertEquals(Pt(120f, 50f), data.samples[0].points[1])
++        assertEquals(40f, data.samples[0].size, 0f)
++        assertTrue(data.samples[1].lost)
++        assertEquals(0f, data.samples[1].confidence, 0f)
++        // repaired() interpolates the lost frame between neighbours.
++        val repaired = data.repaired()
++        assertEquals(listOf(0, 1, 2, 3), repaired.map { it.frame })
++        assertEquals(95f, repaired[1].points[0].x, 1e-4f)
++    }
++
++    @Test fun stabilizeTrackDataAssignsSamplesToNearestFrame() {
++        val frames = listOf(0, 1, 2)
++        val pts = listOf(0L, 33_333L, 66_666L)
++        val source = StabSource(
++            "file:///clip.mp4", 1920, 1080, 0L, 70_000L,
++            listOf(
++                0L to floatArrayOf(0f, 0f, 0f),
++                16_000L to floatArrayOf(0.01f, 0.002f, 0.001f),
++                34_000L to floatArrayOf(0.02f, 0.004f, 0.002f),
++                66_000L to floatArrayOf(0.03f, 0.006f, 0.003f),
++            ),
++        )
++        val data = stabilizeTrackData(7L, frames, pts, source, 1920, 1080)
++        assertEquals(TrackMethod.Stabilize, data.session.method)
++        assertEquals(listOf(0, 1, 2), data.samples.map { it.frame })
++        // Frame 1 keeps the sample nearest its pts (34 ms, not 16 ms).
++        assertEquals(0.02f, data.samples[1].points[0].x, 1e-6f)
++        assertEquals(0.002f, data.samples[1].rotation, 1e-6f)
++        assertTrue(data.samples.all { it.confidence == 1f && !it.lost })
++    }
++
++    @Test fun mergeMissingLayersAppendsOnlyAbsentIds() {
++        val current = Scene.parse(
++            """<scene width="100" height="100" title="Now">""" +
++                """<shape id="1" label="keep"/><shape id="2" label="mine"/></scene>""",
++        )
++        val older = Scene.parse(
++            """<scene width="100" height="100" title="Old">""" +
++                """<shape id="1" label="keep"/><shape id="3" label="deleted"/></scene>""",
++        )
++        val (merged, added) = mergeMissingLayers(current, older)
++        assertEquals(1, added)
++        assertEquals(listOf(1L, 2L, 3L), merged.layers.map { it.id })
++        // Current layers are untouched (id 2 keeps its own label).
++        assertEquals("mine", merged.layers[1].label)
++        val (again, addedAgain) = mergeMissingLayers(merged, older)
++        assertEquals(0, addedAgain)
++        assertEquals(3, again.layers.size)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/features/TrueMotionCoreTest.kt b/android/src/test/kotlin/app/absentmotion/features/TrueMotionCoreTest.kt
+new file mode 100644
+index 0000000..dbc250c
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/features/TrueMotionCoreTest.kt
+@@ -0,0 +1,162 @@
++package app.absentmotion.features
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0024): True Motion
++// group-a core tests. Expected values are golden vectors generated
++// from the Python originals editor/features/group-a/ by
++// editor/tools/gen_golden_truemotion.py (oracle:
++// editor/verify/golden_truemotion.json, drift-checked by
++// editor/tools/golden_truemotion_check.py). AbsentMotion is
++// Apache-2.0; this test file is new work. Kotlin compile/JUnit
++// were not run where this was written (no local JVM); CI runs it.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import kotlin.math.PI
++import kotlin.math.exp
++import kotlin.math.sin
++
++class TrueMotionCoreTest {
++    private fun assertClose(expected: DoubleArray, actual: DoubleArray) {
++        assertEquals(expected.size, actual.size)
++        for (i in expected.indices) assertEquals(expected[i], actual[i], 1e-9)
++    }
++
++    @Test fun curvesMatchGolden() {
++        val s = TmCurve.sCurve(0.35)
++        val expectedS = doubleArrayOf(0.0, 0.015021023731572727, 0.04168350776170855, 0.13318539701436916, 0.30988904776077686, 0.5, 0.6901109522392231, 0.8668146029856308, 0.9583164922382915, 0.9849789762684273, 1.0)
++        for (i in 0..10) assertEquals(expectedS[i], s(i / 10.0), 1e-9)
++        val curve = TmCurve(listOf(0.0 to 0.0, 0.3 to 0.55, 0.7 to 0.45, 1.0 to 1.0))
++        val expected = doubleArrayOf(0.0, 0.2122889610542983, 0.4245779221085966, 0.55, 0.5542623782208718, 0.5, 0.44573762177912835, 0.45, 0.5754220778914036, 0.7877110389457017, 1.0)
++        for (i in 0..10) assertEquals(expected[i], curve(i / 10.0), 1e-9)
++        assertClose(doubleArrayOf(0.1769, 0.5, 0.85),
++            TmRgbCurves(TmCurve.sCurve(0.2), TmCurve(listOf(0.0 to 0.05, 1.0 to 0.95)))
++                .apply(doubleArrayOf(0.25, 0.5, 0.75)))
++        assertClose(doubleArrayOf(0.72, 0.37162666666666666, 0.0719999999999999),
++            tmHueCurveApply(doubleArrayOf(0.8, 0.3, 0.2),
++                listOf(0.0 to 0.05, 0.5 to -0.03, 1.0 to 0.05),
++                listOf(0.0 to 1.2, 1.0 to 1.2),
++                listOf(0.0 to 0.9, 1.0 to 0.9)))
++    }
++
++    @Test fun wheelsBalanceQualifierMatchGolden() {
++        val seeds = listOf(0.5 to 0.0, 0.0 to 0.8, -0.3 to -0.4, 0.0 to 0.0, 2.0 to 0.0)
++        val expected = listOf(doubleArrayOf(0.3937, -0.1063, -0.1063), doubleArrayOf(-0.25719999999999993, 0.1428000000000001, -0.6572), doubleArrayOf(-0.07704458996923039, -0.019795442920530176, 0.42295541003076964), doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.7874, -0.2126, -0.2126))
++        for (i in seeds.indices) {
++            assertClose(expected[i], tmWheelRgb(seeds[i].first, seeds[i].second))
++        }
++        assertClose(doubleArrayOf(0.3544660348966659, 0.49008763723713544, 1.0062423663472835),
++            tmLiftGammaGain(doubleArrayOf(0.25, 0.5, 0.75),
++                lift = 0.4 to 0.1, gamma = -0.2 to 0.3, gain = 0.1 to -0.5,
++                liftLevel = 0.02, gammaLevel = 0.1, gainLevel = -0.05,
++                offsetLevel = 0.01))
++        assertClose(doubleArrayOf(0.508, 0.544, 0.438),
++            tmWhiteBalance(doubleArrayOf(0.4, 0.5, 0.6), 0.6, -0.4))
++        val qualifier = doubleArrayOf(1.0, 0.0, 0.0)
++        val pixels = listOf(
++            doubleArrayOf(0.9, 0.1, 0.1), doubleArrayOf(0.1, 0.9, 0.1),
++            doubleArrayOf(0.5, 0.5, 0.5))
++        for (i in pixels.indices) {
++            assertEquals(qualifier[i],
++                tmHslQualifier(pixels[i], hueCenter = 0.0, hueWidth = 0.08), 1e-9)
++        }
++    }
++
++    @Test fun scopesMatchGolden() {
++        val pixels = List(16) { i ->
++            doubleArrayOf(i / 15.0, (15 - i) / 15.0, (i % 5) / 4.0)
++        }
++        val scopes = tmScopes(pixels, width = 4, bins = 8)
++        assertEquals([[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2], [4, 0, 3, 0, 3, 0, 3, 3]].toString(),
++            scopes.histogram.map { it.toList() }.toString())
++        assertEquals([[0, 0, 1, 0, 1, 2, 0, 0], [0, 0, 1, 1, 1, 1, 0, 0], [0, 0, 1, 1, 1, 1, 0, 0], [0, 1, 1, 0, 1, 1, 0, 0]].toString(),
++            scopes.waveform.map { it.toList() }.toString())
++        assertEquals([[1, 0, 1, 0, 0, 0, 0, 0], [0, 0, 0, 1, 1, 0, 0, 0], [0, 1, 0, 0, 0, 1, 0, 0], [0, 0, 1, 1, 0, 0, 0, 0], [0, 0, 0, 0, 0, 1, 1, 0], [0, 0, 1, 1, 0, 0, 0, 0], [0, 0, 0, 0, 1, 1, 0, 0], [0, 0, 0, 1, 0, 0, 1, 0]].toString(),
++            scopes.vectorscope.map { it.toList() }.toString())
++        // Every pixel is counted once per channel / column / vector.
++        assertEquals(16, scopes.histogram[0].sum())
++        assertEquals(16, scopes.waveform.sumOf { it.sum() })
++        assertEquals(16, scopes.vectorscope.sumOf { it.sum() })
++    }
++
++    private fun clickTrain(): DoubleArray {
++        val sr = 8000
++        val samples = DoubleArray(sr * 3)
++        for (beat in 0 until 6) {
++            val start = (beat * 0.5 * sr).toInt()
++            for (n in 0 until 400) {
++                samples[start + n] = 0.9 * exp(-n / 60.0) * sin(2 * PI * 120 * n / sr)
++            }
++        }
++        return samples
++    }
++
++    @Test fun audioAnalysisMatchesGolden() {
++        val samples = clickTrain()
++        val envelope = tmEnvelope(samples, 8000)
++        val expectedEnvelope = listOf(doubleArrayOf(0.0, 0.5985997810906208), doubleArrayOf(0.25, 0.07774257899404416), doubleArrayOf(0.5, 0.6000236860937547), doubleArrayOf(0.75, 0.07791987577289602), doubleArrayOf(1.0, 0.6000269333975322), doubleArrayOf(1.25, 0.07792028010920951), doubleArrayOf(1.5, 0.6000269408032102), doubleArrayOf(1.75, 0.07792028103132362), doubleArrayOf(2.0, 0.6000269408200992), doubleArrayOf(2.25, 0.0779202810334265), doubleArrayOf(2.5, 0.6000269408201377), doubleArrayOf(2.75, 0.07792028103343128))
++        for ((i, expected) in expectedEnvelope.withIndex()) {
++            val actual = envelope[i * 25]
++            assertEquals(expected[0], actual.first, 1e-9)
++            assertEquals(expected[1], actual.second, 1e-9)
++        }
++        val band = tmBandEnergy(samples, 8000, 120.0)
++        val expectedBand = listOf(doubleArrayOf(0.023, 0.07520165755306249), doubleArrayOf(0.273, 0.0), doubleArrayOf(0.523, 0.07520165755306249), doubleArrayOf(0.773, 0.0), doubleArrayOf(1.023, 0.07520165755306249), doubleArrayOf(1.273, 0.0), doubleArrayOf(1.523, 0.07520165755306249), doubleArrayOf(1.773, 0.0), doubleArrayOf(2.023, 0.07520165755306249), doubleArrayOf(2.273, 0.0), doubleArrayOf(2.523, 0.07520165755306249), doubleArrayOf(2.773, 0.0))
++        for ((i, expected) in expectedBand.withIndex()) {
++            val actual = band[i * 25]
++            assertEquals(expected[0], actual.first, 1e-9)
++            assertEquals(expected[1], actual.second, 1e-9)
++        }
++        val onsets = tmDetectOnsets(samples, 8000)
++        val expectedOnsets = listOf(doubleArrayOf(0.5, 1.0), doubleArrayOf(1.0, 1.0), doubleArrayOf(1.5, 1.0), doubleArrayOf(2.0, 1.0), doubleArrayOf(2.5, 1.0))
++        assertEquals(expectedOnsets.size, onsets.size)
++        for (i in onsets.indices) {
++            assertEquals(expectedOnsets[i][0], onsets[i].first, 1e-9)
++            assertEquals(expectedOnsets[i][1], onsets[i].second, 1e-9)
++        }
++        assertEquals(120.0, tmEstimateBpm(onsets)!!, 1e-9)
++    }
++
++    @Test fun bakeAndSpectrumMatchGolden() {
++        val curve = List(120) { i ->
++            val v = sin(i * 0.35)
++            i * 0.01 to v * v
++        }
++        val baked = tmBakeKeyframes(curve, outMin = 100.0, outMax = 118.0,
++            gate = 0.25, gamma = 1.4, smoothingMs = 30.0, fps = 30.0)
++        val expected = listOf(0 to 100.0, 1 to 100.582663, 2 to 107.860189, 3 to 100.55757, 4 to 109.039403, 5 to 100.931691, 6 to 102.809242, 7 to 109.07176, 8 to 100.206161, 9 to 102.88655, 10 to 109.044268, 11 to 100.759927, 12 to 108.928262, 13 to 109.012279, 14 to 100.791669, 15 to 108.978562, 16 to 100.204348, 17 to 100.824433, 18 to 108.943268, 19 to 100.204808, 20 to 109.031378, 21 to 102.916498, 22 to 100.89309, 23 to 108.868035, 24 to 100.711665, 25 to 100.928996, 26 to 108.82813, 27 to 100.209685, 28 to 100.965961, 29 to 102.703788, 30 to 101.003989, 31 to 109.146504, 32 to 100.627404, 33 to 101.043084, 34 to 108.699465, 35 to 100.219889, 36 to 101.083249)
++        assertEquals(expected.size, baked.size)
++        for (i in baked.indices) {
++            assertEquals(expected[i].first, baked[i].first)
++            assertEquals(expected[i].second, baked[i].second, 1e-9)
++        }
++        val first = tmSpectrumBars(doubleArrayOf(0.2, 0.9, 0.5, 0.0))
++        assertClose(doubleArrayOf(0.2, 0.9, 0.5, 0.0), first.first)
++        assertClose(doubleArrayOf(0.2, 0.9, 0.5, 0.0), first.second)
++        val second = tmSpectrumBars(doubleArrayOf(0.1, 0.3, 0.8, 0.4), state = first)
++        assertClose(doubleArrayOf(0.15500000000000003, 0.63, 0.8, 0.4), second.first)
++        assertClose(doubleArrayOf(0.188, 0.888, 0.8, 0.4), second.second)
++    }
++
++    @Test fun forceFieldsMatchGolden() {
++        val kinds = listOf(ForceFieldKind.ATTRACTOR, ForceFieldKind.REPELLER,
++            ForceFieldKind.VORTEX, ForceFieldKind.TURBULENCE,
++            ForceFieldKind.DRAG_ZONE)
++        val expected = listOf(doubleArrayOf(-126.41005886756874, -84.27337257837917), doubleArrayOf(126.41005886756874, 84.27337257837917), doubleArrayOf(84.27337257837917, -126.41005886756874), doubleArrayOf(-164.96266059253298, 119.17337368217305), doubleArrayOf(-30.385196598762697, 60.770393197525394))
++        for ((i, kind) in kinds.withIndex()) {
++            val field = ForceField(kind, centerX = 100f, centerY = 50f,
++                strength = 200f, radius = 300f)
++            assertClose(expected[i],
++                tmForceAccel(field, 160.0, 90.0, 10.0, -20.0, 0.7))
++        }
++        val floor = doubleArrayOf(10.0, 1090.0, 30.0, 120.0)
++        tmCollide(ForceField(ForceFieldKind.FLOOR), floor)
++        assertClose(doubleArrayOf(10.0, 1080.0, 22.5, -54.0), floor)
++        val walls = doubleArrayOf(-5.0, 2000.0, -80.0, 60.0)
++        tmCollide(ForceField(ForceFieldKind.WALLS), walls)
++        assertClose(doubleArrayOf(0.0, 1080.0, 36.0, -27.0), walls)
++        assertTrue(tmForceAccel(
++            ForceField(ForceFieldKind.ATTRACTOR, radius = 10f),
++            1000.0, 0.0, 0.0, 0.0, 0.0).all { it == 0.0 })
++    }
++}
+diff --git a/shared/assets/effects/particles.json b/shared/assets/effects/particles.json
+index 35c2e15..45df38f 100644
+--- a/shared/assets/effects/particles.json
++++ b/shared/assets/effects/particles.json
+@@ -832,6 +832,207 @@
+     "fadeOut": 0.2,
+     "prewarm": false
+    }
++  },
++  {
++   "name": "Snowfall",
++   "params": {
++    "kind": 0,
++    "rate": 60,
++    "lifetime": 9,
++    "speed": 25,
++    "gravity": 55,
++    "wind": 12,
++    "size": 1.0,
++    "spread": 25
++   }
++  },
++  {
++   "name": "Blizzard",
++   "params": {
++    "kind": 0,
++    "rate": 220,
++    "lifetime": 5,
++    "speed": 140,
++    "direction": 35,
++    "gravity": 90,
++    "wind": 180,
++    "spread": 30
++   }
++  },
++  {
++   "name": "Ember Rise",
++   "params": {
++    "kind": 1,
++    "rate": 45,
++    "lifetime": 2.6,
++    "speed": 70,
++    "direction": -90,
++    "gravity": -38,
++    "drag": 0.7,
++    "twinkle": 0.8,
++    "color": "#ff8c26",
++    "color2": "#ff330d",
++    "fadeOut": 0.45,
++    "colorMode": 2
++   }
++  },
++  {
++   "name": "Spark Burst",
++   "params": {
++    "kind": 1,
++    "emission": 1,
++    "count": 160,
++    "lifetime": 1.1,
++    "speed": 320,
++    "speedVariation": 0.85,
++    "direction": 0,
++    "spread": 360,
++    "gravity": 520,
++    "drag": 1.6,
++    "emitter": 0
++   }
++  },
++  {
++   "name": "Confetti Rain",
++   "params": {
++    "kind": 2,
++    "rate": 70,
++    "lifetime": 6,
++    "speed": 40,
++    "gravity": 150,
++    "drag": 2.2,
++    "swirl": 42,
++    "spin": 240,
++    "size": 1.3
++   }
++  },
++  {
++   "name": "Confetti Cannon",
++   "params": {
++    "kind": 2,
++    "emission": 1,
++    "count": 220,
++    "lifetime": 3.4,
++    "speed": 520,
++    "direction": -78,
++    "spread": 34,
++    "gravity": 430,
++    "drag": 1.1,
++    "spin": 420,
++    "emitter": 0
++   }
++  },
++  {
++   "name": "Bubbles Up",
++   "params": {
++    "kind": 3,
++    "rate": 26,
++    "lifetime": 7,
++    "speed": 34,
++    "direction": -90,
++    "gravity": -46,
++    "swirl": 26,
++    "size": 1.5,
++    "sizeVariation": 0.9
++   }
++  },
++  {
++   "name": "Dust Motes",
++   "params": {
++    "kind": 4,
++    "rate": 34,
++    "lifetime": 12,
++    "speed": 9,
++    "gravity": 2,
++    "drag": 0.4,
++    "twinkle": 0.55,
++    "fadeIn": 0.25,
++    "fadeOut": 0.3
++   }
++  },
++  {
++   "name": "Heart Float",
++   "params": {
++    "kind": 5,
++    "rate": 18,
++    "lifetime": 5.5,
++    "speed": 46,
++    "direction": -90,
++    "gravity": -24,
++    "swirl": 30,
++    "color": "#ff598c",
++    "size": 1.4
++   }
++  },
++  {
++   "name": "Star Twinkle",
++   "params": {
++    "kind": 6,
++    "rate": 42,
++    "lifetime": 6,
++    "speed": 6,
++    "gravity": 0,
++    "twinkle": 1.0,
++    "size": 0.9
++   }
++  },
++  {
++   "name": "Petal Drift",
++   "params": {
++    "kind": 7,
++    "rate": 30,
++    "lifetime": 8,
++    "speed": 30,
++    "gravity": 58,
++    "wind": 38,
++    "swirl": 36,
++    "spin": 90,
++    "color": "#ffb8d1"
++   }
++  },
++  {
++   "name": "Beat Sparks",
++   "params": {
++    "kind": 1,
++    "emission": 2,
++    "count": 42,
++    "lifetime": 0.9,
++    "speed": 260,
++    "spread": 360,
++    "direction": 0,
++    "gravity": 380,
++    "emitter": 0,
++    "twinkle": 0.4
++   }
++  },
++  {
++   "name": "Fireflies",
++   "params": {
++    "kind": 4,
++    "rate": 28,
++    "lifetime": 9,
++    "speed": 16,
++    "gravity": -4,
++    "swirl": 34,
++    "twinkle": 1.0,
++    "color": "#d9ff73",
++    "fadeIn": 0.3,
++    "fadeOut": 0.3
++   }
++  },
++  {
++   "name": "Rain Streaks",
++   "params": {
++    "kind": 8,
++    "rate": 300,
++    "lifetime": 0.85,
++    "speed": 40,
++    "direction": 82,
++    "spread": 6,
++    "gravity": 1500,
++    "drag": 0.15,
++    "size": 0.7
++   }
+   }
+  ]
+ }
+diff --git a/shared/kotlin/app/absentmotion/editor/TrackActions.kt b/shared/kotlin/app/absentmotion/editor/TrackActions.kt
+index 6264279..2b653b9 100644
+--- a/shared/kotlin/app/absentmotion/editor/TrackActions.kt
++++ b/shared/kotlin/app/absentmotion/editor/TrackActions.kt
+@@ -213,22 +213,25 @@ private fun EditorState.writeTrack(mode: TrackMode, video: Layer, apply: TrackAp
+     }
+ }
+ 
+-/** Method-panel Analyse entry (patch 0017). Point and corner-pin /
+- *  planar run the existing point tracker: one/two seeds for Point,
+- *  four (TL TR BR BL) for CornerPin/Planar. When the seed count has
+- *  to change, the seeds are placed and the user drags them on the
+- *  preview overlay first; pressing Analyse again starts the run.
+- *  Face/Object/Stabilize have their own effect-based entries
+- *  (FaceMode / absent.stabilizer) and are not rerouted here. */
++/** Method-panel Analyse entry (patch 0017, extended 0024). Point and
++ *  corner-pin / planar run the existing point tracker: one/two seeds
++ *  for Point, four (TL TR BR BL) for CornerPin/Planar. Face (one
++ *  seed), Object (two seeds as box corners) and Stabilize (no seed)
++ *  run the existing face/object/global-motion analysers through
++ *  analyseTrackMethod (TrackAnalyse.kt). When the seed count has to
++ *  change, the seeds are placed and the user drags them on the
++ *  preview overlay first; pressing Analyse again starts the run. */
+ fun EditorState.analyseTrack(context: Context, mode: TrackMode, scope: CoroutineScope, method: TrackMethod) {
+     if (mode.running) return
++    if (method == TrackMethod.Face || method == TrackMethod.Object ||
++        method == TrackMethod.Stabilize) {
++        analyseTrackMethod(context, mode, scope, method)
++        return
++    }
+     val wanted = when (method) {
+         TrackMethod.Point -> if (mode.points.size in 1..2) mode.points.size else 1
+         TrackMethod.CornerPin, TrackMethod.Planar -> 4
+-        else -> {
+-            mode.message = AppText.get(R.string.track_method_elsewhere)
+-            return
+-        }
++        else -> return
+     }
+     if (mode.points.size != wanted) {
+         setTrackPointCount(mode, wanted)
+@@ -252,6 +255,12 @@ fun EditorState.analyseTrack(context: Context, mode: TrackMode, scope: Coroutine
+  *  the run's first frame. */
+ fun EditorState.bakeTrackData(mode: TrackMode, data: TrackData, applyMode: TrackApplyMode) {
+     if (mode.running || applyMode != TrackApplyMode.Bake) return
++    // Stabilize bakes into the absent.stabilizer effect path, not
++    // into similarity keyframes (patch 0024, TrackAnalyse.kt).
++    if (data.session.method == TrackMethod.Stabilize) {
++        bakeStabilizeTrack(mode, data)
++        return
++    }
+     val video = scene.layer(mode.layerId) ?: return
+     val width = data.session.mediaWidth.takeIf { it > 0 }
+         ?: video.mediaFill?.uri?.let(scene::media)?.width ?: return
+@@ -275,8 +284,15 @@ fun EditorState.bakeTrackData(mode: TrackMode, data: TrackData, applyMode: Track
+         motion = similarity.mapValues { (_, sim) -> sim * offset }
+     } else {
+         val chosen = mode.target?.let(scene::layer)
++        // Face/Object points straddle the centre; anchor the null
++        // there, not on the left point.
++        val anchorPoint = if (data.session.method == TrackMethod.Face ||
++            data.session.method == TrackMethod.Object) {
++            Pt(reference.points.map { it.x }.average().toFloat(),
++                reference.points.map { it.y }.average().toFloat())
++        } else reference.points.first()
+         val anchor = scene.videoToScene(video, reference.frame, width, height)
+-            ?.map(reference.points.first())
++            ?.map(anchorPoint)
+         if (chosen == null && anchor == null) {
+             mode.message = AppText.get(R.string.track_motion_no_area)
+             return
+diff --git a/shared/kotlin/app/absentmotion/editor/TrackAnalyse.kt b/shared/kotlin/app/absentmotion/editor/TrackAnalyse.kt
+new file mode 100644
+index 0000000..dcc4478
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/TrackAnalyse.kt
+@@ -0,0 +1,333 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0024). AbsentMotion is
++// Apache-2.0; LICENSE/NOTICE are preserved and this file is an addition
++// by the aurea-plugins editor project.
++//
++// Face / Object / Stabilize analysis for the method panel
++// (ui/editor/TrackPanel.kt), closing the patch 0017 residual where
++// analyseTrack only showed a "run it from the effect panel" message.
++// No new detector is invented: Face reuses media.FaceDetector +
++// followFace (the absent.facetrack path), Object reuses
++// media.ObjectTracker (NanoTrack) + followObject (the
++// absent.objecttrack path), Stabilize reuses Scene.analyzeShake
++// (GlobalMotion stepFrom accumulation, the absent.stabilizer path).
++// Results land in TrackMode.trackData like the point tracker, so the
++// panel's frame/confidence readout and Bake work unchanged; Bake for
++// Stabilize writes the StabSource back through Scene.withStabSource
++// (creating the stabilizer effect when the layer has none), Face and
++// Object bake through the existing similarityMotion keyframe path.
++//
++// Honest limits: followFace/followObject expose no per-frame score,
++// so found frames carry confidence 1 and missing frames are lost
++// samples (confidence 0) that TrackData.repaired() interpolates.
++// Face/Object samples store two points, centre -/+ size/2, so the
++// similarity bake carries translation + scale (no rotation: neither
++// tracker reports one).
++
++import android.content.Context
++import app.absentmotion.R
++import app.absentmotion.ai.displayTurn
++import app.absentmotion.i18n.AppText
++import app.absentmotion.media.FaceDetector
++import app.absentmotion.media.FaceSpot
++import app.absentmotion.media.FrameReader
++import app.absentmotion.media.ObjectTracker
++import app.absentmotion.media.objectFactor
++import app.absentmotion.media.rgb
++import app.absentmotion.model.Layer
++import app.absentmotion.model.Pt
++import app.absentmotion.model.VideoTiming
++import app.absentmotion.model.addEffect
++import app.absentmotion.model.effectProperty
++import app.absentmotion.model.effects
++import app.absentmotion.model.videoTimeUs
++import app.absentmotion.model.withEffect
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import kotlin.math.abs
++import kotlin.math.hypot
++import kotlin.math.sqrt
++
++/** The detected face nearest the seed point, or null when none was
++ *  found in the seed frame. */
++internal fun nearestFace(faces: List<FaceSpot>, seed: Pt): FaceSpot? =
++    faces.minByOrNull { hypot(it.x - seed.x, it.y - seed.y) }
++
++/** Face/Object samples -> TrackData: one sample per composition
++ *  frame, found frames at confidence 1 with centre -/+ size/2
++ *  points, missing frames lost (repaired() interpolates them). */
++internal fun spotTrackData(
++    method: TrackMethod, layerId: Long, frames: List<Int>, ptsForFrame: List<Long>,
++    spots: Map<Long, FaceSpot>, width: Int, height: Int, seed: List<Pt>,
++): TrackData {
++    var last: FaceSpot? = null
++    val samples = frames.indices.map { i ->
++        val spot = spots[ptsForFrame[i]]
++        if (spot != null) last = spot
++        val at = spot ?: last
++        TrackSample(
++            frame = frames[i],
++            confidence = if (spot != null) 1f else 0f,
++            points = if (at == null) emptyList() else listOf(
++                Pt(at.x - at.size / 2f, at.y), Pt(at.x + at.size / 2f, at.y),
++            ),
++            size = at?.size ?: 0f,
++            lost = spot == null,
++        )
++    }
++    return TrackData(
++        TrackSession(
++            id = "track-$layerId", sourceLayerId = layerId, method = method,
++            inFrame = frames.firstOrNull() ?: 0, outFrame = frames.lastOrNull() ?: 0,
++            mediaWidth = width, mediaHeight = height, seedPoints = seed,
++        ),
++        samples,
++    )
++}
++
++/** Stabilize camera path -> TrackData: each analysed media sample is
++ *  assigned to the composition frame whose pts is nearest (the
++ *  analyser walks every media timestamp, denser than the comp);
++ *  points[0] is the accumulated translation normalised by media
++ *  width and rotation is radians, per the TrackBake convention. */
++internal fun stabilizeTrackData(
++    layerId: Long, frames: List<Int>, ptsForFrame: List<Long>,
++    source: StabSource, width: Int, height: Int,
++): TrackData {
++    val byFrame = HashMap<Int, Pair<Long, FloatArray>>()
++    for ((pts, value) in source.samples) {
++        var lo = 0
++        var hi = ptsForFrame.lastIndex
++        while (lo < hi) {
++            val mid = (lo + hi) / 2
++            if (ptsForFrame[mid] < pts) lo = mid + 1 else hi = mid
++        }
++        val candidates = listOfNotNull(
++            (lo - 1).takeIf { it >= 0 }, lo.takeIf { it <= ptsForFrame.lastIndex },
++        )
++        val index = candidates.minByOrNull { abs(ptsForFrame[it] - pts) } ?: continue
++        val frame = frames[index]
++        val kept = byFrame[frame]
++        if (kept == null || abs(pts - ptsForFrame[index]) < abs(kept.first - ptsForFrame[index])) {
++            byFrame[frame] = pts to value
++        }
++    }
++    val samples = byFrame.entries.sortedBy { it.key }.map { (frame, entry) ->
++        val value = entry.second
++        TrackSample(
++            frame = frame, confidence = 1f,
++            points = listOf(Pt(value[0], value[1])), rotation = value[2],
++        )
++    }
++    return TrackData(
++        TrackSession(
++            id = "track-$layerId", sourceLayerId = layerId,
++            method = TrackMethod.Stabilize,
++            inFrame = samples.firstOrNull()?.frame ?: 0,
++            outFrame = samples.lastOrNull()?.frame ?: 0,
++            mediaWidth = width, mediaHeight = height,
++            options = TrackOptions(smoothingFrames = 15f),
++        ),
++        samples,
++    )
++}
++
++/** Method-panel Analyse for Face/Object/Stabilize (patch 0024).
++ *  Face seeds from the one seed point (nearest detected face in the
++ *  playhead frame), Object from two seed points read as opposite box
++ *  corners, Stabilize needs no seed. */
++internal fun EditorState.analyseTrackMethod(
++    context: Context, mode: TrackMode, scope: CoroutineScope, method: TrackMethod,
++) {
++    if (mode.running) return
++    val wanted = when (method) {
++        TrackMethod.Face -> 1
++        TrackMethod.Object -> 2
++        TrackMethod.Stabilize -> 0
++        else -> return
++    }
++    if (wanted > 0 && mode.points.size != wanted) {
++        setTrackPointCount(mode, wanted)
++        mode.trackMethod = method
++        mode.message = AppText.get(
++            if (method == TrackMethod.Face) R.string.track_seed_face
++            else R.string.track_seed_object,
++        )
++        return
++    }
++    val document = scene
++    val video = document.layer(mode.layerId) ?: return
++    val uri = video.mediaFill?.takeIf { it.video }?.uri ?: run {
++        mode.message = AppText.get(R.string.track_motion_no_area)
++        return
++    }
++    val media = document.media(uri)?.takeIf { it.width > 0 && it.height > 0 } ?: return
++    val frames = (document.firstShownFrame(video.startTime)..
++        document.lastShownFrame(video.endTime)).toList()
++    if (frames.size < 2) {
++        mode.message = AppText.get(R.string.track_motion_playhead_outside)
++        return
++    }
++    val seed = mode.points.toList()
++    val seedFrame = frame.coerceIn(frames.first(), frames.last())
++    if (method == TrackMethod.Object) {
++        val boxWidth = abs(seed[1].x - seed[0].x)
++        val boxHeight = abs(seed[1].y - seed[0].y)
++        if (boxWidth < 4f || boxHeight < 4f) {
++            mode.message = AppText.get(R.string.track_seed_object)
++            return
++        }
++    }
++    mode.trackMethod = method
++    mode.running = true
++    mode.progress = 0f
++    mode.message = ""
++    mode.job = scope.launch {
++        try {
++            val data = withContext(Dispatchers.IO) {
++                analyseMethod(context, document, video, uri, media.width, media.height,
++                    media.orientation, frames, seedFrame, seed, method) { fraction ->
++                    withContext(Dispatchers.Main) { mode.progress = fraction }
++                }
++            }
++            if (data == null) {
++                mode.message = AppText.get(
++                    when (method) {
++                        TrackMethod.Face -> R.string.face_tracking_none_here
++                        TrackMethod.Object -> R.string.object_tracking_lost
++                        else -> R.string.track_motion_failed
++                    },
++                )
++                return@launch
++            }
++            mode.trackData = data
++            mode.trackSteps = emptyList()
++            // No point-tracker run backs this data: a stale apply /
++            // motion from an earlier Point run must not be reused
++            // as the bake offset (bakeTrackData creates a fresh one).
++            mode.apply = null
++            mode.motion.clear()
++            mode.lostFrame = null
++            val good = data.samples.count { !it.lost }
++            mode.message = AppText.get(R.string.track_analysed, good.toString())
++        } catch (_: CancellationException) {
++            mode.message = AppText.get(R.string.track_motion_cancelled)
++        } catch (_: LinkageError) {
++            mode.message = AppText.get(R.string.track_motion_unavailable)
++        } catch (e: Exception) {
++            mode.message = app.absentmotion.i18n.failureText(
++                AppText.get(R.string.track_motion_failed), e,
++            )
++        } finally {
++            mode.running = false
++            mode.live = null
++        }
++    }
++}
++
++private suspend fun analyseMethod(
++    context: Context, document: app.absentmotion.model.Scene, video: Layer,
++    uri: String, width: Int, height: Int, orientation: Int,
++    frames: List<Int>, seedFrame: Int, seed: List<Pt>, method: TrackMethod,
++    progress: suspend (Float) -> Unit,
++): TrackData? {
++    if (method == TrackMethod.Stabilize) {
++        val source = document.analyzeShake(context, video.id, progress) ?: return null
++        val pts = FrameReader(context, uri).use { reader ->
++            document.framePts(video, frames, reader.timestamps)
++        }
++        val data = stabilizeTrackData(video.id, frames, pts, source, width, height)
++        return data.takeIf { it.samples.size >= 2 }
++    }
++    return FrameReader(context, uri).use { reader ->
++        val ptsForFrame = document.framePts(video, frames, reader.timestamps)
++        val wanted = ptsForFrame.distinct().sorted()
++        val seedPts = document.framePts(video, listOf(seedFrame), reader.timestamps).single()
++        val spots: Map<Long, FaceSpot> = if (method == TrackMethod.Face) {
++            FaceDetector.open(context).use { detector ->
++                val turn = displayTurn(orientation)
++                var faces = emptyList<FaceSpot>()
++                reader.read(listOf(seedPts)) { _, yuv ->
++                    faces = detector.faces(yuv, turn, width, height)
++                }
++                val pick = nearestFace(faces, seed.first()) ?: return null
++                followFace(FacePick(seedPts, pick), wanted, { batch, deliver ->
++                    reader.read(batch) { p, yuv ->
++                        deliver(p, detector.faces(yuv, turn, width, height))
++                    }
++                }, progress).toMap()
++            }
++        } else {
++            val centre = Pt((seed[0].x + seed[1].x) / 2f, (seed[0].y + seed[1].y) / 2f)
++            val boxWidth = abs(seed[1].x - seed[0].x)
++            val boxHeight = abs(seed[1].y - seed[0].y)
++            val pick = FacePick(seedPts, FaceSpot(centre.x, centre.y, sqrt(boxWidth * boxHeight)))
++            ObjectTracker.open(context).use { tracker ->
++                val lostAfter = maxOf(5, (document.fps * LOST_SECONDS).toInt())
++                followObject(pick, boxWidth, boxHeight, wanted, lostAfter, width, height,
++                    tracker, { batch, deliver ->
++                        reader.read(batch) { p, yuv ->
++                            deliver(p, yuv.rgb(objectFactor(yuv.width, yuv.height)))
++                        }
++                    }, progress).samples.toMap()
++            }
++        }
++        val data = spotTrackData(method, video.id, frames, ptsForFrame, spots, width, height, seed)
++        data.takeIf { it.samples.count { sample -> !sample.lost } >= 2 }
++    }
++}
++
++/** Bake a Stabilize TrackData: rebuild the StabSource (media pts
++ *  recovered through the layer's video timing) and write it into the
++ *  layer's absent.stabilizer effect, creating that effect at Medium
++ *  level when the layer has none or has it switched Off, so the
++ *  existing stabPath render path applies the correction. */
++internal fun EditorState.bakeStabilizeTrack(mode: TrackMode, data: TrackData) {
++    val video = scene.layer(mode.layerId) ?: return
++    val uri = video.mediaFill?.takeIf { it.video }?.uri ?: return
++    val timing = VideoTiming(video)
++    val samples = data.repaired().map { sample ->
++        video.videoTimeUs(scene.frameStart(sample.frame), scene, timing) to
++            floatArrayOf(sample.points[0].x, sample.points[0].y, sample.rotation)
++    }.sortedBy { it.first }
++    if (samples.size < 2) {
++        mode.message = AppText.get(R.string.track_motion_too_little_detail)
++        return
++    }
++    val source = StabSource(
++        uri, data.session.mediaWidth, data.session.mediaHeight,
++        samples.first().first, samples.last().first, samples,
++    )
++    val definition = engine.effects.value.find(STABILIZER_EFFECT)
++    edit { s ->
++        val layer = s.layer(video.id) ?: return@edit s
++        if (layer.mediaFill?.uri != uri) return@edit s
++        var next = s
++        var index = layer.effects.indexOfFirst { it["id"] == STABILIZER_EFFECT }
++        if (index < 0) {
++            val instance = definition?.instance() ?: return@edit s
++            next = next.update(video.id) { it.addEffect(instance) }
++            index = next.layer(video.id)?.effects?.lastIndex ?: return@edit s
++        }
++        val effect = next.layer(video.id)?.effects?.getOrNull(index) ?: return@edit s
++        if (stabLevel(effect) == 0) {
++            next = next.update(video.id) { current ->
++                current.withEffect(index) { node ->
++                    val old = node.effectProperty("stabilization")
++                    val property = (old ?: app.absentmotion.model.XmlNode(
++                        "property",
++                        mapOf("name" to "stabilization", "type" to "choice"),
++                    )).with("value", "2")
++                    node.copy(children = if (old == null) node.children + property
++                        else node.children.map { if (it === old) property else it })
++                }
++            }
++        }
++        next.withStabSource(video.id, index, source)
++    }
++    mode.message = AppText.get(R.string.track_stabilize_baked, samples.size.toString())
++}
+diff --git a/shared/kotlin/app/absentmotion/features/TrueMotionCore.kt b/shared/kotlin/app/absentmotion/features/TrueMotionCore.kt
+new file mode 100644
+index 0000000..f92526d
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/TrueMotionCore.kt
+@@ -0,0 +1,497 @@
++// True Motion group-a numeric core, ported 2026-12-28 (patch 0024)
++// from the Python reference implementation in
++// editor/features/group-a/ (color_grade.py, audio_anim.py,
++// particles.py) of aurea-plugins. Original code: no True Motion
++// source exists to merge (see editor/STATE.md); AbsentMotion is
++// Apache-2.0 and its LICENSE/NOTICE are preserved.
++//
++// Ported 1:1 in Double precision: monotone-cubic curves, hue curves,
++// colour-wheel RGB, lift/gamma/gain, white balance, HSL qualifier,
++// scopes (histogram/waveform/parade/vectorscope), audio envelope /
++// Goertzel band energy / onset detection / BPM estimate / keyframe
++// baking / spectrum bars, and particle force-field acceleration +
++// floor/wall collision. Golden vectors: editor/verify/
++// golden_truemotion.json (tools/gen_golden_truemotion.py), embedded
++// in TrueMotionCoreTest. Wiring in this patch: scopes feed the
++// source-histogram row in EffectSettings (colorwheels/levels), and
++// the particle preset library lands in assets/effects/
++// particles.json where the existing presets menu applies it. The
++// audio bake and force fields have no host entry point yet (BeatLink
++// covers beat binds; the C++ particle Simulate takes no fields) --
++// they are ported and tested, not claimed as wired.
++package app.absentmotion.features
++
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.atan2
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++import kotlin.math.round
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++// --- colour: HSV (colorsys semantics) -------------------------------------
++
++internal fun rgbToHsv(r: Double, g: Double, b: Double): DoubleArray {
++    val maxc = max(r, max(g, b))
++    val minc = min(r, min(g, b))
++    val v = maxc
++    if (minc == maxc) return doubleArrayOf(0.0, 0.0, v)
++    val s = (maxc - minc) / maxc
++    val rc = (maxc - r) / (maxc - minc)
++    val gc = (maxc - g) / (maxc - minc)
++    val bc = (maxc - b) / (maxc - minc)
++    var h = when {
++        r == maxc -> bc - gc
++        g == maxc -> 2.0 + rc - bc
++        else -> 4.0 + gc - rc
++    }
++    h = (h / 6.0) % 1.0
++    if (h < 0) h += 1.0
++    return doubleArrayOf(h, s, v)
++}
++
++internal fun hsvToRgb(h: Double, s: Double, v: Double): DoubleArray {
++    if (s == 0.0) return doubleArrayOf(v, v, v)
++    val i = (h * 6.0).toInt()
++    val f = h * 6.0 - i
++    val p = v * (1.0 - s)
++    val q = v * (1.0 - s * f)
++    val t = v * (1.0 - s * (1.0 - f))
++    return when (i % 6) {
++        0 -> doubleArrayOf(v, t, p)
++        1 -> doubleArrayOf(q, v, p)
++        2 -> doubleArrayOf(p, v, t)
++        3 -> doubleArrayOf(p, q, v)
++        4 -> doubleArrayOf(t, p, v)
++        else -> doubleArrayOf(v, p, q)
++    }
++}
++
++// --- curves: monotone cubic (Fritsch-Carlson), no overshoot ---------------
++
++class TmCurve(points: List<Pair<Double, Double>> = listOf(0.0 to 0.0, 1.0 to 1.0)) {
++    private val pts = points.sortedBy { it.first }
++    private val m: DoubleArray
++
++    init {
++        require(pts.size >= 2) { "curve needs >=2 points" }
++        val n = pts.size
++        val d = DoubleArray(n - 1) {
++            (pts[it + 1].second - pts[it].second) / max(1e-9, pts[it + 1].first - pts[it].first)
++        }
++        m = DoubleArray(n) { i ->
++            when (i) {
++                0 -> d[0]
++                n - 1 -> d[n - 2]
++                else -> (d[i - 1] + d[i]) / 2.0
++            }
++        }
++        for (i in 0 until n - 1) {
++            if (d[i] == 0.0) {
++                m[i] = 0.0; m[i + 1] = 0.0
++            } else {
++                val a = m[i] / d[i]
++                val b = m[i + 1] / d[i]
++                val s = a * a + b * b
++                if (s > 9.0) {
++                    val tau = 3.0 / sqrt(s)
++                    m[i] = tau * a * d[i]; m[i + 1] = tau * b * d[i]
++                }
++            }
++        }
++    }
++
++    operator fun invoke(x: Double): Double {
++        if (x <= pts[0].first) {
++            return if (x < pts[0].first) pts[0].second + (x - pts[0].first) * m[0]
++            else pts[0].second
++        }
++        if (x >= pts.last().first) return pts.last().second
++        var i = 0
++        for (j in 0 until pts.size - 1) if (pts[j].first <= x) i = j
++        val h = pts[i + 1].first - pts[i].first
++        val u = (x - pts[i].first) / h
++        val h00 = 2 * u.pow(3) - 3 * u * u + 1
++        val h10 = u.pow(3) - 2 * u * u + u
++        val h01 = -2 * u.pow(3) + 3 * u * u
++        val h11 = u.pow(3) - u * u
++        return h00 * pts[i].second + h10 * h * m[i] +
++            h01 * pts[i + 1].second + h11 * h * m[i + 1]
++    }
++
++    fun lut(n: Int = 256): List<Double> = List(n) { invoke(it.toDouble() / (n - 1)) }
++
++    companion object {
++        fun sCurve(strength: Double = 0.35): TmCurve {
++            val s = max(0.0, min(0.49, strength))
++            return TmCurve(listOf(
++                0.0 to 0.0, 0.25 to 0.25 - s * 0.5, 0.5 to 0.5,
++                0.75 to 0.75 + s * 0.5, 1.0 to 1.0,
++            ))
++        }
++    }
++}
++
++class TmRgbCurves(
++    private val master: TmCurve = TmCurve(),
++    private val r: TmCurve = TmCurve(),
++    private val g: TmCurve = TmCurve(),
++    private val b: TmCurve = TmCurve(),
++) {
++    fun apply(px: DoubleArray): DoubleArray = doubleArrayOf(
++        master(r(px[0])), master(g(px[1])), master(b(px[2])),
++    )
++}
++
++/** Curves over hue (x 0..1 around the wheel); wrap-aware. */
++fun tmHueCurveApply(
++    px: DoubleArray,
++    hueVsHue: List<Pair<Double, Double>>? = null,
++    hueVsSat: List<Pair<Double, Double>>? = null,
++    hueVsLuma: List<Pair<Double, Double>>? = null,
++): DoubleArray {
++    val (h0, s0, v0) = rgbToHsv(
++        px[0].coerceIn(0.0, 1.0), px[1].coerceIn(0.0, 1.0), px[2].coerceIn(0.0, 1.0),
++    )
++    fun ev(curvePts: List<Pair<Double, Double>>?, default: Double): Double {
++        if (curvePts.isNullOrEmpty()) return default
++        val pts = curvePts.map { it.first - 1 to it.second } + curvePts +
++            curvePts.map { it.first + 1 to it.second }
++        return TmCurve(pts)(h0)
++    }
++    var h = (h0 + ev(hueVsHue, 0.0)) % 1.0
++    if (h < 0) h += 1.0
++    val s = (s0 * ev(hueVsSat, 1.0)).coerceIn(0.0, 1.0)
++    val v = (v0 * ev(hueVsLuma, 1.0)).coerceIn(0.0, 1.0)
++    return hsvToRgb(h, s, v)
++}
++
++// --- wheels / white balance / qualifier -----------------------------------
++
++/** Colour-wheel puck (unit disc, angle = hue) -> zero-luma RGB offset. */
++fun tmWheelRgb(x: Double, y: Double): DoubleArray {
++    val d = min(1.0, hypot(x, y))
++    if (d < 1e-9) return doubleArrayOf(0.0, 0.0, 0.0)
++    var hue = Math.toDegrees(atan2(y, x)) % 360.0
++    if (hue < 0) hue += 360.0
++    hue /= 360.0
++    val rgb = hsvToRgb(hue, 1.0, 1.0)
++    val luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
++    return DoubleArray(3) { (rgb[it] - luma) * d }
++}
++
++fun tmLiftGammaGain(
++    px: DoubleArray,
++    lift: Pair<Double, Double> = 0.0 to 0.0,
++    gamma: Pair<Double, Double> = 0.0 to 0.0,
++    gain: Pair<Double, Double> = 0.0 to 0.0,
++    liftLevel: Double = 0.0, gammaLevel: Double = 0.0,
++    gainLevel: Double = 0.0, offsetLevel: Double = 0.0,
++): DoubleArray {
++    val l = tmWheelRgb(lift.first, lift.second)
++    val g = tmWheelRgb(gamma.first, gamma.second)
++    val gn = tmWheelRgb(gain.first, gain.second)
++    return DoubleArray(3) { i ->
++        val liftI = l[i] * 0.5 + liftLevel
++        val gainI = 1.0 + gn[i] + gainLevel
++        val gammaI = max(0.05, 1.0 + g[i] + gammaLevel)
++        max(0.0, px[i] * gainI + liftI * (1.0 - px[i])).pow(1.0 / gammaI) + offsetLevel
++    }
++}
++
++/** temperature -1..1 (cool..warm), tint -1..1 (green..magenta). */
++fun tmWhiteBalance(px: DoubleArray, temperature: Double = 0.0, tint: Double = 0.0): DoubleArray =
++    doubleArrayOf(
++        px[0] * (1.0 + 0.45 * temperature),
++        px[1] * (1.0 - 0.22 * tint),
++        px[2] * (1.0 - 0.45 * temperature),
++    )
++
++/** Soft 0..1 HSL qualifier selection mask. */
++fun tmHslQualifier(
++    px: DoubleArray, hueCenter: Double = 0.0, hueWidth: Double = 0.08,
++    satMin: Double = 0.0, lumaMin: Double = 0.0, lumaMax: Double = 1.0,
++    softness: Double = 0.05,
++): Double {
++    val (h, s, v) = rgbToHsv(
++        px[0].coerceIn(0.0, 1.0), px[1].coerceIn(0.0, 1.0), px[2].coerceIn(0.0, 1.0),
++    )
++    val dh = min(abs(h - hueCenter), 1.0 - abs(h - hueCenter))
++    fun ramp(x: Double, edge: Double): Double =
++        if (x > edge) ((edge + softness - x) / max(1e-6, softness)).coerceIn(0.0, 1.0) else 1.0
++    var mask = ramp(dh, hueWidth)
++    mask *= if (s < satMin + softness) {
++        ((s - satMin) / max(1e-6, softness)).coerceIn(0.0, 1.0)
++    } else 1.0
++    mask *= ramp(abs(v - (lumaMin + lumaMax) / 2.0), (lumaMax - lumaMin) / 2.0)
++    return mask
++}
++
++// --- scopes -----------------------------------------------------------------
++
++class TmScopes(
++    val histogram: Array<IntArray>,
++    val waveform: Array<IntArray>,
++    val parade: Array<Array<IntArray>>,
++    val vectorscope: Array<IntArray>,
++)
++
++/** Histogram (per channel), waveform (luma per column), parade (per
++ *  channel per column), vectorscope (Cb/Cr grid). Counts. [pixels] is
++ *  row-major RGB triples nominally 0..1, [width] the row width. */
++fun tmScopes(pixels: List<DoubleArray>, width: Int, bins: Int = 64): TmScopes {
++    val hist = Array(3) { IntArray(bins) }
++    val cols = max(1, width)
++    val wave = Array(cols) { IntArray(bins) }
++    val parade = Array(3) { Array(cols) { IntArray(bins) } }
++    val vector = Array(bins) { IntArray(bins) }
++    fun idx(v: Double): Int = max(0, min(bins - 1, (v.coerceIn(0.0, 1.0) * bins).toInt()))
++    for ((i, px) in pixels.withIndex()) {
++        val col = i % cols
++        for (ch in 0..2) {
++            hist[ch][idx(px[ch])]++
++            parade[ch][col][idx(px[ch])]++
++        }
++        val luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]
++        wave[col][idx(luma)]++
++        val cb = 0.5 + (px[2] - luma) * 0.5389
++        val cr = 0.5 + (px[0] - luma) * 0.6350
++        vector[idx(cr)][idx(cb)]++
++    }
++    return TmScopes(hist, wave, parade, vector)
++}
++
++// --- audio animation --------------------------------------------------------
++
++/** Peak-follower envelope sampled every hop: (tSec, level 0..1). */
++fun tmEnvelope(
++    samples: DoubleArray, sr: Int,
++    attackMs: Double = 5.0, releaseMs: Double = 120.0, hopMs: Double = 10.0,
++): List<Pair<Double, Double>> {
++    val hop = max(1, (sr * hopMs / 1000).toInt())
++    val ka = 1.0 - exp(-hop / (sr * attackMs / 1000))
++    val kr = 1.0 - exp(-hop / (sr * releaseMs / 1000))
++    var level = 0.0
++    val out = ArrayList<Pair<Double, Double>>()
++    var i = 0
++    while (i < samples.size) {
++        var peak = 0.0
++        for (j in i until min(samples.size, i + hop)) peak = max(peak, abs(samples[j]))
++        level += (peak - level) * if (peak > level) ka else kr
++        out += i.toDouble() / sr to min(1.0, level)
++        i += hop
++    }
++    return out
++}
++
++/** Goertzel magnitude at [freq] per hop; a full-scale sine reads ~1. */
++fun tmBandEnergy(
++    samples: DoubleArray, sr: Int, freq: Double,
++    hopMs: Double = 10.0, windowMs: Double = 46.0,
++): List<Pair<Double, Double>> {
++    val win = max(16, (sr * windowMs / 1000).toInt())
++    val hop = max(1, (sr * hopMs / 1000).toInt())
++    val w = 2.0 * PI * freq / sr
++    val coeff = 2.0 * cos(w)
++    val out = ArrayList<Pair<Double, Double>>()
++    var start = 0
++    val lastStart = max(1, samples.size - win + 1)
++    while (start < lastStart) {
++        var s1 = 0.0
++        var s2 = 0.0
++        for (n in 0 until win) {
++            val x = samples[start + n] * (0.5 - 0.5 * cos(2.0 * PI * n / (win - 1)))
++            val s0 = x + coeff * s1 - s2
++            s2 = s1; s1 = s0
++        }
++        val mag = sqrt(max(0.0, s1 * s1 + s2 * s2 - coeff * s1 * s2))
++        out += (start + win / 2.0) / sr to min(1.0, mag * 4.0 / win)
++        start += hop
++    }
++    return out
++}
++
++/** Energy-flux onsets: (tSec, strength). */
++fun tmDetectOnsets(
++    samples: DoubleArray, sr: Int, hopMs: Double = 10.0,
++    threshold: Double = 1.6, minGapMs: Double = 140.0,
++): List<Pair<Double, Double>> {
++    val env = tmEnvelope(samples, sr, attackMs = 2.0, releaseMs = 45.0, hopMs = hopMs)
++    val vals = env.map { it.second }
++    val out = ArrayList<Pair<Double, Double>>()
++    var last = -1e9
++    val win = max(3, (300.0 / hopMs).toInt())
++    for (i in 1 until vals.size - 1) {
++        val lo = vals.subList(max(0, i - win), i)
++        val avg = if (lo.isEmpty()) 0.0 else lo.sum() / lo.size
++        val flux = vals[i] - vals[i - 1]
++        if (flux > 0.04 && vals[i] > avg * threshold + 0.03 && vals[i] >= vals[i + 1]) {
++            val t = env[i].first
++            if ((t - last) * 1000 >= minGapMs) {
++                out += t to min(1.0, flux * 2.5)
++                last = t
++            }
++        }
++    }
++    return out
++}
++
++/** Median inter-onset interval folded into [lo, hi] BPM; null if <4. */
++fun tmEstimateBpm(
++    onsets: List<Pair<Double, Double>>, lo: Double = 60.0, hi: Double = 200.0,
++): Double? {
++    if (onsets.size < 4) return null
++    val intervals = (0 until onsets.size - 1)
++        .map { onsets[it + 1].first - onsets[it].first }.sorted()
++    val med = intervals[intervals.size / 2]
++    if (med <= 0) return null
++    var bpm = 60.0 / med
++    while (bpm < lo) bpm *= 2
++    while (bpm > hi) bpm /= 2
++    return bpm
++}
++
++private fun tmRdp(points: List<Pair<Double, Double>>, eps: Double): List<Pair<Double, Double>> {
++    if (points.size <= 2) return points
++    val (x0, y0) = points.first()
++    val (x1, y1) = points.last()
++    val dx = x1 - x0
++    val dy = y1 - y0
++    val norm = hypot(dx, dy).takeIf { it != 0.0 } ?: 1e-9
++    var idx = 1
++    var dist = -1.0
++    for (i in 1 until points.size - 1) {
++        val d = abs(dy * points[i].first - dx * points[i].second + x1 * y0 - y1 * x0) / norm
++        if (d > dist) { dist = d; idx = i }
++    }
++    if (dist <= eps) return listOf(points.first(), points.last())
++    return tmRdp(points.subList(0, idx + 1), eps).dropLast(1) +
++        tmRdp(points.subList(idx, points.size), eps)
++}
++
++/** Level curve -> frame-quantised, RDP-simplified keyframes
++ *  (frame, value) mapped to [outMin, outMax]. */
++fun tmBakeKeyframes(
++    curve: List<Pair<Double, Double>>,
++    outMin: Double = 0.0, outMax: Double = 100.0,
++    gate: Double = 0.0, gamma: Double = 1.0,
++    smoothingMs: Double = 0.0, fps: Double = 30.0,
++    simplifyEps: Double = 0.004, invert: Boolean = false,
++): List<Pair<Int, Double>> {
++    if (curve.isEmpty()) return emptyList()
++    val pts = ArrayList<Pair<Double, Double>>()
++    var sm: Double? = null
++    var prevT: Double? = null
++    for ((t, raw) in curve) {
++        var v = raw
++        if (smoothingMs > 0) {
++            val dt = if (prevT == null) 0.01 else max(1e-4, t - prevT)
++            val kk = 1.0 - exp(-dt / (smoothingMs / 1000))
++            sm = if (sm == null) v else sm + (v - sm) * kk
++            v = sm
++        }
++        prevT = t
++        v = if (v < gate) 0.0 else (v - gate) / max(1e-6, 1.0 - gate)
++        v = v.pow(gamma)
++        if (invert) v = 1.0 - v
++        pts += t to outMin + v * (outMax - outMin)
++    }
++    val span = max(1e-6, abs(outMax - outMin))
++    val simp = tmRdp(pts.map { it.first to it.second / span }, simplifyEps)
++    val seen = LinkedHashMap<Int, Double>()
++    for ((t, vn) in simp) seen[round(t * fps).toInt()] = vn * span
++    return seen.entries.sortedBy { it.key }
++        .map { it.key to round(it.value * 1e6) / 1e6 }
++}
++
++/** One frame of visualizer bars: attack-fast/release-slow smoothing
++ *  plus peak-hold caps. Returns levels to peaks; pass the previous
++ *  pair back as [state]. */
++fun tmSpectrumBars(
++    bands: DoubleArray, smoothing: Double = 0.55, peakDecay: Double = 0.012,
++    state: Pair<DoubleArray, DoubleArray>? = null,
++): Pair<DoubleArray, DoubleArray> {
++    val levels = state?.first ?: DoubleArray(bands.size)
++    val peaks = state?.second ?: DoubleArray(bands.size)
++    for (i in bands.indices) {
++        val v = bands[i].coerceIn(0.0, 1.0)
++        levels[i] = if (v > levels[i]) v else levels[i] * smoothing + v * (1 - smoothing)
++        peaks[i] = max(levels[i], peaks[i] - peakDecay)
++    }
++    return levels to peaks
++}
++
++// --- particle force fields --------------------------------------------------
++
++/** Acceleration from one force field (attractor/repeller/vortex/
++ *  turbulence/dragzone; colliders act in [tmCollide]). Units are
++ *  pixels/seconds, y down, matching particles.py. */
++fun tmForceAccel(
++    field: ForceField, x: Double, y: Double, vx: Double, vy: Double, t: Double,
++    seed: Int = 7,
++): DoubleArray {
++    val dx = field.centerX - x
++    val dy = field.centerY - y
++    val d = hypot(dx, dy)
++    return when (field.kind) {
++        ForceFieldKind.ATTRACTOR, ForceFieldKind.REPELLER, ForceFieldKind.VORTEX -> {
++            if (d < 1e-6 || d > field.radius) doubleArrayOf(0.0, 0.0)
++            else {
++                val w = field.strength * (1.0 - d / field.radius).pow(field.falloff.toDouble())
++                val ux = dx / d
++                val uy = dy / d
++                when (field.kind) {
++                    ForceFieldKind.ATTRACTOR -> doubleArrayOf(ux * w, uy * w)
++                    ForceFieldKind.REPELLER -> doubleArrayOf(-ux * w, -uy * w)
++                    else -> doubleArrayOf(-uy * w, ux * w)
++                }
++            }
++        }
++        ForceFieldKind.TURBULENCE -> {
++            val s = seed * 0.6180339887
++            val fx = sin(0.011 * y + 0.9 * t + s) + 0.5 * sin(0.023 * (x + y) - 1.7 * t)
++            val fy = cos(0.013 * x - 0.8 * t + s) + 0.5 * cos(0.019 * (x - y) + 1.3 * t)
++            doubleArrayOf(fx * field.strength, fy * field.strength)
++        }
++        ForceFieldKind.DRAG_ZONE -> {
++            if (d > field.radius) doubleArrayOf(0.0, 0.0)
++            else {
++                val k = min(1.0, abs(field.strength.toDouble())) * (1.0 - d / field.radius)
++                doubleArrayOf(-vx * k * 4.0, -vy * k * 4.0)
++            }
++        }
++        ForceFieldKind.FLOOR, ForceFieldKind.WALLS -> doubleArrayOf(0.0, 0.0)
++    }
++}
++
++/** Floor/wall collision with bounce + friction, in place on
++ *  [x, y, vx, vy]. [bounds] is x0, y0, x1, y1; floor uses y1. */
++fun tmCollide(
++    field: ForceField, particle: DoubleArray,
++    bounds: DoubleArray = doubleArrayOf(0.0, 0.0, 1920.0, 1080.0),
++) {
++    if (field.kind == ForceFieldKind.FLOOR && particle[1] > bounds[3]) {
++        particle[1] = bounds[3]
++        if (particle[3] > 0) particle[3] = -particle[3] * field.restitution
++        particle[2] *= 1.0 - field.friction
++        if (abs(particle[3]) < 4.0) particle[3] = 0.0
++    } else if (field.kind == ForceFieldKind.WALLS) {
++        if (particle[0] < bounds[0]) {
++            particle[0] = bounds[0]; particle[2] = abs(particle[2]) * field.restitution
++        }
++        if (particle[0] > bounds[2]) {
++            particle[0] = bounds[2]; particle[2] = -abs(particle[2]) * field.restitution
++        }
++        if (particle[1] < bounds[1]) {
++            particle[1] = bounds[1]; particle[3] = abs(particle[3]) * field.restitution
++        }
++        if (particle[1] > bounds[3]) {
++            particle[1] = bounds[3]; particle[3] = -abs(particle[3]) * field.restitution
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/library/ProjectMerge.kt b/shared/kotlin/app/absentmotion/library/ProjectMerge.kt
+new file mode 100644
+index 0000000..871adbd
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/library/ProjectMerge.kt
+@@ -0,0 +1,30 @@
++package app.absentmotion.library
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0024). AbsentMotion
++// is Apache-2.0; this file is an addition by the aurea-plugins
++// editor project.
++//
++// True Motion group-d project merge, host side. The Python reference
++// (editor/features/group-d/merge.py) is a full 3-way merge over a
++// JSON project schema; the host project is an XML Scene and version
++// history holds no common-ancestor branch pair, so the merge that
++// can run honestly here is the id-keyed-list union rule from that
++// design: layers present in the chosen version but missing from the
++// current project (deleted since, or added on the other copy) are
++// appended with their media declarations, current layers are never
++// modified, and id collisions are re-keyed by Scene.add. A true
++// 3-way merge with conflict UI remains residual (needs a package
++// import flow carrying base/ours/theirs).
++
++import app.absentmotion.model.Scene
++
++/** Append layers of [other] whose ids are absent from [current].
++ *  Returns the merged scene and how many layers were added. */
++internal fun mergeMissingLayers(current: Scene, other: Scene): Pair<Scene, Int> {
++    val have = current.layers.mapTo(HashSet()) { it.id }
++    val missing = other.layers.filter { it.id !in have }
++    if (missing.isEmpty()) return current to 0
++    var next = current
++    for (layer in missing) next = next.add(layer, other.media)
++    return next to missing.size
++}
+diff --git a/shared/kotlin/app/absentmotion/library/ProjectStore.kt b/shared/kotlin/app/absentmotion/library/ProjectStore.kt
+index fd325ba..95a0234 100644
+--- a/shared/kotlin/app/absentmotion/library/ProjectStore.kt
++++ b/shared/kotlin/app/absentmotion/library/ProjectStore.kt
+@@ -133,6 +133,23 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
+ 
+     private fun recoveryFile(id: String) = File(root, "recovery").child("$id.xml")
+ 
++    /** Patch 0024 (group-d merge): append layers that exist in
++     *  [version] but not in the current project, snapshotting the
++     *  current project first like restore does. Returns how many
++     *  layers were merged in (0 = nothing missing). Callers must not
++     *  run this while the project is open in the editor. */
++    fun mergeVersionLayers(id: String, version: ProjectVersions.Version): Int {
++        val chosen = projectScene(version.file.readText()) ?: throw DamagedVersion()
++        val currentText = text(id)
++        val current = currentText?.let { projectScene(it) } ?: throw DamagedVersion()
++        val (merged, added) = mergeMissingLayers(current, chosen)
++        if (added == 0) return 0
++        versions.snapshot(id, currentText)
++        save(id, merged)
++        recoveryFile(id).delete()
++        return added
++    }
++
+     fun load(id: String): Scene? = read(id)?.let { withLinkedElements(it, id) }?.withSlowestSpeeds()
+ 
+     private fun read(id: String): Scene? = sceneFile(id).projectScene(report = true)
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
+index d7c80b3..1eb731f 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
+@@ -10,10 +10,10 @@ package app.absentmotion.ui.editor
+ // (Point / CornerPin / Planar on the existing point tracker, seeds
+ // dragged on the TrackOverlay preview), the analysed TrackData is
+ // kept on TrackMode, and onBake writes keyframes through
+-// EditorState.bakeTrackData. Still residual: Face/Object/Stabilize
+-// analysis from here (they keep their effect-based entries),
+-// per-frame confidence graph with lost-frame markers, and progress
+-// beyond the status line. CameraSolve and GeoTracker stay listed but
++// EditorState.bakeTrackData. Patch 0024 wires Face/Object/Stabilize
++// analysis here too (TrackAnalyse.kt, reusing the effect-based
++// analysers). Still residual: per-frame confidence graph with
++// lost-frame markers, and progress beyond the status line. CameraSolve and GeoTracker stay listed but
+ // disabled: the base has no solver/mesh tracker (batch 3
+ // classification C, later work).
+ 
+@@ -40,7 +40,8 @@ import app.absentmotion.ui.theme.Am
+ internal fun trackSeedCount(method: TrackMethod): Int = when (method) {
+     TrackMethod.Point -> 1
+     TrackMethod.CornerPin, TrackMethod.Planar -> 4 // TL, TR, BR, BL
+-    TrackMethod.Face, TrackMethod.Object -> 1 // centre / box seed
++    TrackMethod.Face -> 1 // centre seed, nearest detected face
++    TrackMethod.Object -> 2 // opposite box corners
+     TrackMethod.Stabilize -> 0 // whole-frame camera path
+     TrackMethod.CameraSolve, TrackMethod.GeoTracker -> 0 // not available
+ }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+index b95b566..6e633c5 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+@@ -127,6 +127,8 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
+     }
+     if (definition.key == "facetrack" || definition.key == "objecttrack") FaceTrackRow(state, layer, instance, enabled, objects = definition.key == "objecttrack", effectIndex = index)
+     if (definition.key == "stabilizer") StabilizerRow(state, layer, instance, enabled, effectIndex = index)
++    // Patch 0024: source histogram (True Motion scopes core).
++    if (definition.key == "colorwheels" || definition.key == "levels") ScopeRow(state, layer)
+     if (definition.key == "spritecontroller") Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+         app.absentmotion.ui.home.AccentPill(stringResource(R.string.sprite_open_controller), Modifier.fillMaxWidth(), enabled) { state.playing = false; state.panel = app.absentmotion.editor.EditorPanel.SpriteController }
+     }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/ScopeRow.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/ScopeRow.kt
+new file mode 100644
+index 0000000..d8cc7ea
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/ScopeRow.kt
+@@ -0,0 +1,100 @@
++package app.absentmotion.ui.editor.panels
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0024). AbsentMotion
++// is Apache-2.0; this file is an addition by the aurea-plugins
++// editor project.
++//
++// Source histogram for the colour-grading effects (colorwheels /
++// levels), computed by the ported True Motion scopes core
++// (features.tmScopes) from the selected video layer's frame at the
++// playhead, decoded through the existing FrameReader. This is the
++// source frame before grading -- the host exposes no graded-preview
++// readback to Kotlin, so the row is labelled as source, not as a
++// live output scope. Non-video layers show no row.
++
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.produceState
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import app.absentmotion.R
++import app.absentmotion.editor.EditorState
++import app.absentmotion.editor.framePts
++import app.absentmotion.features.tmScopes
++import app.absentmotion.media.FrameReader
++import app.absentmotion.media.rgb
++import app.absentmotion.model.Layer
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.ui.theme.Am
++import androidx.compose.ui.res.stringResource
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import kotlin.math.ceil
++import kotlin.math.max
++
++@Composable
++internal fun ScopeRow(state: EditorState, layer: Layer) {
++    val uri = layer.mediaFill?.takeIf { it.video }?.uri ?: return
++    val context = LocalContext.current
++    val document = state.scene
++    val frame = state.frame
++    val histogram by produceState<Array<IntArray>?>(null, uri, frame, layer.id) {
++        value = withContext(Dispatchers.IO) {
++            runCatching {
++                FrameReader(context, uri).use { reader ->
++                    val pts = document.framePts(layer, listOf(frame), reader.timestamps)
++                    var result: Array<IntArray>? = null
++                    reader.read(pts) { _, yuv ->
++                        val factor = max(1, ceil(max(yuv.width, yuv.height) / 160.0).toInt())
++                        val rgb = yuv.rgb(factor)
++                        val pixels = List(rgb.width * rgb.height) { i ->
++                            doubleArrayOf(
++                                (rgb.pixels[i * 3].toInt() and 0xFF) / 255.0,
++                                (rgb.pixels[i * 3 + 1].toInt() and 0xFF) / 255.0,
++                                (rgb.pixels[i * 3 + 2].toInt() and 0xFF) / 255.0,
++                            )
++                        }
++                        result = tmScopes(pixels, rgb.width, bins = 64).histogram
++                    }
++                    result
++                }
++            }.getOrNull()
++        }
++    }
++    val hist = histogram ?: return
++    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
++        Text(
++            stringResource(R.string.scope_source_histogram),
++            color = Am.Caption, fontSize = 12.sp,
++        )
++        Canvas(Modifier.fillMaxWidth().height(56.dp).padding(top = 4.dp)) {
++            val peak = hist.maxOf { channel -> channel.max() }.coerceAtLeast(1)
++            val colors = listOf(
++                Color(0xCCFF5252), Color(0xCC69F0AE), Color(0xCC448AFF),
++            )
++            val bins = hist[0].size
++            val barWidth = size.width / bins
++            for (ch in 0..2) {
++                for (bin in 0 until bins) {
++                    val h = size.height * hist[ch][bin].toFloat() / peak
++                    if (h <= 0f) continue
++                    drawLine(
++                        colors[ch],
++                        Offset(bin * barWidth + barWidth / 2, size.height),
++                        Offset(bin * barWidth + barWidth / 2, size.height - h),
++                        strokeWidth = barWidth.coerceAtLeast(1f),
++                    )
++                }
++            }
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/home/ProjectSafetyUi.kt b/shared/kotlin/app/absentmotion/ui/home/ProjectSafetyUi.kt
+index 42b28c4..97b2f56 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/ProjectSafetyUi.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/ProjectSafetyUi.kt
+@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+@@ -77,6 +78,7 @@ import app.absentmotion.platform.sheetDialogProperties
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import java.io.File
+ import java.time.Instant
+@@ -160,7 +162,10 @@ fun VersionHistory(
+     onDelete: (() -> Unit)? = null, editor: Boolean = false, damaged: Boolean = onDelete != null, onDismiss: () -> Unit,
+ ) {
+     val style = historyStyle(editor)
+-    val items by produceState<List<VersionItem>?>(null, id) {
++    var refresh by rememberSaveable { mutableStateOf(0) }
++    var mergeNote by rememberSaveable { mutableStateOf<String?>(null) }
++    val scope = rememberCoroutineScope()
++    val items by produceState<List<VersionItem>?>(null, id, refresh) {
+         value = withContext(Dispatchers.IO) {
+             try {
+                 store.versions.list(id).map { VersionItem(it, it.file.length()) }
+@@ -173,6 +178,7 @@ fun VersionHistory(
+         }
+     }
+     var chosenTime by rememberSaveable { mutableStateOf<Long?>(null) }
++    var mergingTime by rememberSaveable { mutableStateOf<Long?>(null) }
+     var deleting by rememberSaveable { mutableStateOf(false) }
+     val list = items
+     val chosen = chosenTime?.let { time -> list?.firstOrNull { it.version.time == time }?.version }
+@@ -184,6 +190,7 @@ fun VersionHistory(
+                 color = style.ink, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+             )
+             if (title.isNotBlank()) Text(title, Modifier.padding(top = 2.dp), color = style.dim, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
++            mergeNote?.let { Text(it, Modifier.padding(top = 2.dp), color = style.dim, fontSize = 14.sp, lineHeight = 19.sp) }
+         }
+         Rule(style)
+         if (list == null) Box(Modifier.fillMaxWidth().heightIn(min = 112.dp).weight(1f, fill = false), Alignment.Center) {
+@@ -200,7 +207,7 @@ fun VersionHistory(
+             itemsIndexed(list, key = { _, item -> item.version.time }) { _, item ->
+                 Column(Modifier.fillMaxWidth()) {
+                     Rule(style)
+-                    VersionRow(style, item, engine, width / 2f) { chosenTime = item.version.time }
++                    VersionRow(style, item, engine, width / 2f, onMerge = if (!editor && !damaged) ({ mergingTime = item.version.time }) else null) { chosenTime = item.version.time }
+                 }
+             }
+         } else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+@@ -215,7 +222,7 @@ fun VersionHistory(
+             itemsIndexed(list, key = { _, item -> item.version.time }) { index, item ->
+                 Column(Modifier.fillMaxWidth()) {
+                     if (index > 0 || damaged) Rule(style)
+-                    VersionRow(style, item, engine, width) { chosenTime = item.version.time }
++                    VersionRow(style, item, engine, width, onMerge = if (!editor && !damaged) ({ mergingTime = item.version.time }) else null) { chosenTime = item.version.time }
+                 }
+             }
+         }
+@@ -244,6 +251,38 @@ fun VersionHistory(
+             )
+         }
+     }
++    // Patch 0024 (group-d merge): union the layers of an older
++    // version into the current project without touching current
++    // layers. Home only (project closed); the editor-open case
++    // would race the editor saver, so the button is hidden there.
++    val merging = mergingTime?.let { time -> list?.firstOrNull { it.version.time == time }?.version }
++    val mergedText = stringResource(R.string.version_merge_done)
++    val mergeFailedText = stringResource(R.string.version_merge_failed)
++    merging?.let { version ->
++        SquareDialog(style, VersionPanel.CONFIRM_WIDTH, { mergingTime = null }) {
++            Confirmation(
++                style, stringResource(R.string.version_merge_title), stringResource(R.string.version_merge_body), stringResource(R.string.version_merge), destructive = false,
++                onCancel = { mergingTime = null },
++                onConfirm = {
++                    if (mergingTime != null) {
++                        mergingTime = null
++                        scope.launch {
++                            mergeNote = try {
++                                val added = withContext(Dispatchers.IO) { store.mergeVersionLayers(id, version) }
++                                refresh++
++                                mergedText.format(added.toString())
++                            } catch (e: CancellationException) {
++                                throw e
++                            } catch (e: Exception) {
++                                Log.w("AMVersions", "cannot merge version layers of $id", e)
++                                mergeFailedText
++                            }
++                        }
++                    }
++                },
++            )
++        }
++    }
+ }
+ 
+ @Composable
+@@ -305,12 +344,13 @@ private fun SquareButton(label: String, fill: Color?, ink: Color, edge: Color?,
+ }
+ 
+ @Composable
+-private fun VersionRow(style: HistoryStyle, item: VersionItem, engine: EngineThread, panelWidth: Float, onRestore: () -> Unit) {
++private fun VersionRow(style: HistoryStyle, item: VersionItem, engine: EngineThread, panelWidth: Float, onMerge: (() -> Unit)? = null, onRestore: () -> Unit) {
+     val version = item.version
+     val picture by produceState<ImageBitmap?>(null, version.file) { value = versionThumbnail(version, engine) }
+     val thumb = VersionPanel.thumb(panelWidth)
+     val stacked = VersionPanel.stacked(panelWidth, LocalDensity.current.fontScale)
+     val restore = stringResource(R.string.restore)
++    val merge = stringResource(R.string.version_merge)
+     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+         Box(Modifier.size(thumb.dp).then(if (app.absentmotion.platform.PlatformFeatures.desktop) Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)) else Modifier).background(style.well).border(1.dp, style.line, if (app.absentmotion.platform.PlatformFeatures.desktop) androidx.compose.foundation.shape.RoundedCornerShape(8.dp) else androidx.compose.ui.graphics.RectangleShape), Alignment.Center) {
+             picture?.let { bitmap ->
+@@ -323,9 +363,15 @@ private fun VersionRow(style: HistoryStyle, item: VersionItem, engine: EngineThr
+         Column(Modifier.weight(1f).padding(start = 12.dp)) {
+             Text(versionLabel(version.time, locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).text(), color = style.ink, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+             Text(formatBytes(item.bytes), Modifier.padding(top = 2.dp), color = style.dim, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1)
+-            if (stacked) SquareButton(restore, null, style.accent, style.accent, Modifier.padding(top = 8.dp), onRestore)
++            if (stacked) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                SquareButton(restore, null, style.accent, style.accent, Modifier, onRestore)
++                if (onMerge != null) SquareButton(merge, null, style.accent, style.accent, Modifier, onMerge)
++            }
++        }
++        if (!stacked) {
++            if (onMerge != null) SquareButton(merge, null, style.accent, style.accent, Modifier.padding(start = 8.dp), onMerge)
++            SquareButton(restore, null, style.accent, style.accent, Modifier.padding(start = 8.dp), onRestore)
+         }
+-        if (!stacked) SquareButton(restore, null, style.accent, style.accent, Modifier.padding(start = 8.dp), onRestore)
+     }
+ }
+ 
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 18ef6cc..eb73c06 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -1650,6 +1650,16 @@
+     <string name="track_seed_corners">Drag the four boxes onto the corners, then tap Analyse again.</string>
+     <string name="track_seed_point">Drag the box onto a sharp detail, then tap Analyse again.</string>
+     <string name="track_method_elsewhere">Face, object and stabilize tracking run from their effect panels, not here yet.</string>
++    <string name="track_seed_face">Drag the box onto the face, then tap Analyse again.</string>
++    <string name="track_seed_object">Drag the two boxes onto opposite corners of the object, then tap Analyse again.</string>
++    <string name="track_analysed">Analysed %1$s frames. Tap Bake keyframes to apply.</string>
++    <string name="track_stabilize_baked">Stabilization applied from %1$s analysed frames.</string>
++    <string name="scope_source_histogram">Source histogram</string>
++    <string name="version_merge">Merge layers</string>
++    <string name="version_merge_title">Merge layers from this version?</string>
++    <string name="version_merge_body">Layers that exist in this version but not in the current project are added to it. Current layers are not changed, and the current project is saved to version history first.</string>
++    <string name="version_merge_done">Merged %1$s layer(s) into the current project.</string>
++    <string name="version_merge_failed">Merging failed. The current project was not changed.</string>
+     <string name="voice_type_something">Type something to read</string>
+     <string name="voice_unreadable">The voice could not be read back</string>
+     <string name="voice_cancelled">Canceled</string>

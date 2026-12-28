@@ -625,6 +625,15 @@ def run_graph(graph, values, x, sr=SR, impulses=None):
         elif ntype == "denoise":
             y = spectral_denoise(inputs[0], sr, c.get("amount", 0.7),
                                  c.get("floorDb", -24.0))
+        elif ntype == "restore":
+            # Slice 0033 classical restoration (host: ClassicalRestoreStage).
+            # Offline here: latency compensated by run_offline.
+            import classical_restore as _cr
+            flat = inputs[0].reshape(-1).tolist()
+            out = _cr.run_offline(sr, node.get("mode", "denoise"),
+                                  min(1.0, max(0.0, c.get("amount", 0.7))),
+                                  flat, len(inputs[0]))
+            y = np.asarray(out, dtype=np.float64).reshape(-1, 2)
         elif ntype == "pitch":
             y = pitch_shift(inputs[0], sr, c.get("semitones", 0.0))
         else:

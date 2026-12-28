@@ -1,0 +1,1742 @@
+--- a/shared/kotlin/app/absentmotion/animation/AeCompCore.kt
++++ b/shared/kotlin/app/absentmotion/animation/AeCompCore.kt
+@@ -0,0 +1,545 @@
++// AE composition evaluation core: layer tree, precomps, track mattes,
++// mask paths and 3D camera projection.
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/foundation/ae.py in the aurea-plugins repository (the part
++// patch 0017 did not carry: Layer/Composition evaluation, mattes,
++// masks, Camera3D); the numeric oracle is the golden-vector set
++// generated from that original (see AeCompKeyflowTest).  Coordinate
++// conventions follow AE: origin top-left, x right, y down, z
++// increasing away from the viewer; a default camera sits at z = -zoom
++// looking along +z.  Scale/opacity are percent (100 = identity),
++// rotation degrees, time seconds.  Python quirks are preserved, e.g.
++// banker's rounding in timeToFrame and a first mask whose mode is not
++// "subtract" seeding the combination regardless of its mode name.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.animation
++
++import kotlin.math.atan
++import kotlin.math.cos
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++// ------------------------------------------------------- composition tree
++
++/**
++ * One AE layer.  Transform properties are [PropertyTrack]s (a static
++ * track stands in for the Python original's raw value).  [trackMatte]
++ * is (matte layer name in the same comp, mode).
++ */
++class AeLayer(
++    val name: String,
++    val parent: String? = null,
++    /** Precomp source composition name, if this layer is a precomp. */
++    val sourceComp: String? = null,
++    val inPoint: Double = 0.0,
++    val outPoint: Double = Double.POSITIVE_INFINITY,
++    /** Source time 0 sits at this comp time. */
++    val startTime: Double = 0.0,
++    /** 2.0 = plays at half speed. */
++    val stretch: Double = 1.0,
++    val enabled: Boolean = true,
++    val is3d: Boolean = false,
++    val trackMatte: Pair<String, String>? = null,
++    val blendMode: String = "normal",
++    val masks: List<AeMaskPath> = emptyList(),
++    val anchor: PropertyTrack = PropertyTrack(AeValue.vector(0.0, 0.0)),
++    val position: PropertyTrack = PropertyTrack(AeValue.vector(0.0, 0.0)),
++    val scale: PropertyTrack = PropertyTrack(AeValue.vector(100.0, 100.0)),
++    val rotation: PropertyTrack = PropertyTrack(AeValue.scalar(0.0)),
++    val opacity: PropertyTrack = PropertyTrack(AeValue.scalar(100.0)),
++    /** Source seconds as a function of comp time, if time-remapped. */
++    val timeRemap: PropertyTrack? = null,
++) {
++    fun visibleAt(t: Double): Boolean = enabled && t >= inPoint && t < outPoint
++
++    fun sourceTime(t: Double): Double =
++        if (timeRemap != null) {
++            (timeRemap.valueAt(t) as AeValue.Scalar).value
++        } else {
++            (t - startTime) / stretch
++        }
++}
++
++/** An AE composition; [layers] index 0 is the top layer (AE #1). */
++class AeComposition(
++    val name: String,
++    val width: Int = 1920,
++    val height: Int = 1080,
++    val fps: Double = 30.0,
++    val duration: Double = 10.0,
++    val layers: List<AeLayer> = emptyList(),
++) {
++    fun layer(name: String): AeLayer =
++        layers.firstOrNull { it.name == name }
++            ?: throw NoSuchElementException("no layer '$name' in '${this.name}'")
++
++    fun validate(): Boolean {
++        val names = layers.map { it.name }
++        require(names.size == names.toSet().size) { "duplicate layer names in '$name'" }
++        val known = names.toSet()
++        for (ly in layers) {
++            require(ly.parent == null || ly.parent in known) {
++                "layer '${ly.name}': unknown parent '${ly.parent}'"
++            }
++            require(ly.trackMatte == null || ly.trackMatte.first in known) {
++                "layer '${ly.name}': unknown matte '${ly.trackMatte?.first}'"
++            }
++            require(ly.stretch != 0.0) { "layer '${ly.name}': stretch must be non-zero" }
++        }
++        // parent cycle check
++        for (ly in layers) {
++            val seen = HashSet<String>()
++            var cur = ly
++            while (cur.parent != null) {
++                require(cur.parent !in seen) { "parent cycle at '${ly.name}'" }
++                seen.add(cur.parent!!)
++                cur = layer(cur.parent!!)
++            }
++        }
++        return true
++    }
++
++    fun frameTime(frame: Int): Double = frame / fps
++
++    /** Python round(): banker's rounding. */
++    fun timeToFrame(t: Double): Int = Math.rint(t * fps).toInt()
++}
++
++// 2D affine matrices (a, b, c, d, e, f): x' = a x + c y + e, y' = b x + d y + f
++data class AeMat(
++    val a: Double, val b: Double, val c: Double,
++    val d: Double, val e: Double, val f: Double,
++) {
++    fun toList(): List<Double> = listOf(a, b, c, d, e, f)
++}
++
++val AE_IDENTITY = AeMat(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
++
++/** m ∘ n (apply n first). */
++fun aeMatMul(m: AeMat, n: AeMat): AeMat = AeMat(
++    m.a * n.a + m.c * n.b,
++    m.b * n.a + m.d * n.b,
++    m.a * n.c + m.c * n.d,
++    m.b * n.c + m.d * n.d,
++    m.a * n.e + m.c * n.f + m.e,
++    m.b * n.e + m.d * n.f + m.f,
++)
++
++fun aeMatApply(m: AeMat, p: Pair<Double, Double>): Pair<Double, Double> =
++    (m.a * p.first + m.c * p.second + m.e) to (m.b * p.first + m.d * p.second + m.f)
++
++private fun vec2(track: PropertyTrack, t: Double): DoubleArray =
++    (track.valueAt(t) as AeValue.Vector).components
++
++private fun scalar(track: PropertyTrack, t: Double): Double =
++    (track.valueAt(t) as AeValue.Scalar).value
++
++/** T(position) · R(rotation) · S(scale) · T(-anchor). */
++fun aeLayerLocalMatrix(layer: AeLayer, t: Double): AeMat {
++    val pos = vec2(layer.position, t)
++    val anc = vec2(layer.anchor, t)
++    val scl = vec2(layer.scale, t)
++    val rot = Math.toRadians(scalar(layer.rotation, t))
++    val sx = scl[0] / 100.0
++    val sy = scl[1] / 100.0
++    val cosr = cos(rot)
++    val sinr = sin(rot)
++    var m = AeMat(cosr * sx, sinr * sx, -sinr * sy, cosr * sy, 0.0, 0.0)
++    m = aeMatMul(AeMat(1.0, 0.0, 0.0, 1.0, pos[0], pos[1]), m)
++    m = aeMatMul(m, AeMat(1.0, 0.0, 0.0, 1.0, -anc[0], -anc[1]))
++    return m
++}
++
++/**
++ * Compose the parent chain (parents evaluated at the same comp time,
++ * as in AE).  Returns (matrix, opacity factor 0..1).
++ */
++fun aeLayerWorldMatrix(comp: AeComposition, layer: AeLayer, t: Double): Pair<AeMat, Double> {
++    val chain = ArrayList<AeLayer>()
++    var cur: AeLayer? = layer
++    while (cur != null) {
++        chain.add(cur)
++        cur = cur.parent?.let { comp.layer(it) }
++    }
++    var m = AE_IDENTITY
++    var opacity = 1.0
++    for (ly in chain.asReversed()) {
++        m = aeMatMul(m, aeLayerLocalMatrix(ly, t))
++        opacity *= scalar(ly.opacity, t) / 100.0
++    }
++    return m to opacity
++}
++
++/** One flattened layer ready to render. */
++class AeLayerState(
++    /** (comp, layer, [precomp, layer...]) path. */
++    val path: List<String>,
++    val matrix: AeMat,
++    /** Accumulated opacity 0..1. */
++    val opacity: Double,
++    val blendMode: String,
++    /** (matte layer name in same comp, mode); stamped by precomps. */
++    var trackMatte: Pair<String, String>?,
++    var masks: List<AeMaskPath>,
++    val sourceTime: Double,
++    val is3d: Boolean = false,
++)
++
++/**
++ * Flatten a composition at time [t] into render-order [AeLayerState]s
++ * (bottom layer first).  Precomp layers are recursively evaluated at
++ * their source time and their children inherit the precomp layer's
++ * transform/opacity.  Matte source layers are consumed (not emitted)
++ * and recorded on the matted layer's state.
++ */
++fun aeEvaluateComp(
++    project: Map<String, AeComposition>,
++    compName: String,
++    t: Double,
++    stack: List<String> = emptyList(),
++    parentMatrix: AeMat = AE_IDENTITY,
++    parentOpacity: Double = 1.0,
++    path: List<String> = emptyList(),
++): List<AeLayerState> {
++    require(compName !in stack) {
++        "precomp cycle: ${(stack + compName).joinToString(" -> ")}"
++    }
++    val comp = project.getValue(compName)
++    comp.validate()
++    val matteSources = comp.layers.mapNotNull { it.trackMatte?.first }.toSet()
++    val states = ArrayList<AeLayerState>()
++    for (ly in comp.layers.asReversed()) {          // bottom first
++        if (!ly.visibleAt(t) || ly.name in matteSources) continue
++        val (world, op) = aeLayerWorldMatrix(comp, ly, t)
++        val m = aeMatMul(parentMatrix, world)
++        val opacity = op * parentOpacity
++        val srcT = ly.sourceTime(t)
++        val layerPath = path + compName + ly.name
++        if (ly.sourceComp != null) {
++            val child = aeEvaluateComp(
++                project, ly.sourceComp, srcT,
++                stack + compName, m, opacity, layerPath,
++            )
++            // A matte/mask on the precomp layer itself applies to the
++            // flattened group as a whole: stamp it on every child so
++            // the renderer groups them (documented simplification).
++            for (st in child) {
++                if (ly.trackMatte != null && st.trackMatte == null) {
++                    st.trackMatte = ly.trackMatte
++                }
++                if (ly.masks.isNotEmpty()) st.masks = ly.masks + st.masks
++            }
++            states.addAll(child)
++        } else {
++            states.add(
++                AeLayerState(
++                    layerPath, m, opacity, ly.blendMode,
++                    ly.trackMatte, ly.masks.toList(), srcT, ly.is3d,
++                ),
++            )
++        }
++    }
++    return states
++}
++
++// ------------------------------------------------------------ track mattes
++
++/** One RGBA pixel, floats 0..1. */
++data class AeRgba(val r: Double, val g: Double, val b: Double, val a: Double)
++
++/**
++ * Multiply pixel alpha by the matte factor.  Modes: alpha,
++ * alpha_inverted, luma, luma_inverted (Rec.709 luma of the matte's
++ * RGB, premultiplied by matte alpha as in AE).  Rows zip like the
++ * Python original (shorter side truncates).
++ */
++fun aeApplyTrackMatte(
++    pixels: List<List<AeRgba>>,
++    mattePixels: List<List<AeRgba>>,
++    mode: String,
++): List<List<AeRgba>> {
++    require(mode in setOf("alpha", "alpha_inverted", "luma", "luma_inverted")) {
++        "unknown matte mode '$mode'"
++    }
++    return pixels.zip(mattePixels).map { (row, mrow) ->
++        row.zip(mrow).map { (px, mp) ->
++            var f = if (mode.startsWith("alpha")) {
++                mp.a
++            } else {
++                (0.2126 * mp.r + 0.7152 * mp.g + 0.0722 * mp.b) * mp.a
++            }
++            if (mode.endsWith("inverted")) f = 1.0 - f
++            AeRgba(px.r, px.g, px.b, px.a * max(0.0, min(1.0, f)))
++        }
++    }
++}
++
++// -------------------------------------------------------------- mask paths
++
++/** Mask vertex; tangents are relative offsets. */
++data class AeMaskVertex(
++    val point: Pair<Double, Double>,
++    val inTangent: Pair<Double, Double> = 0.0 to 0.0,
++    val outTangent: Pair<Double, Double> = 0.0 to 0.0,
++)
++
++/** AE mask path: bezier outline plus feather/expansion/mode. */
++class AeMaskPath(
++    val vertices: List<AeMaskVertex>,
++    val closed: Boolean = true,
++    /** Px, symmetric falloff width. */
++    val feather: Double = 0.0,
++    /** Px; positive grows the mask. */
++    val expansion: Double = 0.0,
++    val opacity: Double = 1.0,
++    val inverted: Boolean = false,
++    /** add | subtract | intersect | lighten | darken */
++    val mode: String = "add",
++) {
++    /** Polyline approximation of the bezier outline. */
++    fun flatten(segmentsPerCurve: Int = 24): List<Pair<Double, Double>> {
++        val pts = ArrayList<Pair<Double, Double>>()
++        val n = vertices.size
++        val last = if (closed) n else n - 1
++        for (i in 0 until last) {
++            val v = vertices[i]
++            val w = vertices[(i + 1) % n]
++            val p0 = v.point
++            val p1 = (p0.first + v.outTangent.first) to (p0.second + v.outTangent.second)
++            val p3 = w.point
++            val p2 = (p3.first + w.inTangent.first) to (p3.second + w.inTangent.second)
++            for (s in 0 until segmentsPerCurve) {
++                val u = s.toDouble() / segmentsPerCurve
++                pts.add(aeCubic(p0.first, p1.first, p2.first, p3.first, u) to
++                    aeCubic(p0.second, p1.second, p2.second, p3.second, u))
++            }
++        }
++        if (!closed && n > 0) pts.add(vertices.last().point)
++        return pts
++    }
++
++    /** Distance to outline, negative inside (for closed masks). */
++    fun signedDistance(
++        p: Pair<Double, Double>,
++        poly: List<Pair<Double, Double>>? = null,
++    ): Double {
++        val outline = poly ?: flatten()
++        var best = Double.POSITIVE_INFINITY
++        val n = outline.size
++        val edges = if (closed) n else n - 1
++        for (i in 0 until edges) {
++            val a = outline[i]
++            val b = outline[(i + 1) % n]
++            val abx = b.first - a.first
++            val aby = b.second - a.second
++            val denom = abx * abx + aby * aby
++            val u = if (denom == 0.0) {
++                0.0
++            } else {
++                max(0.0, min(1.0, ((p.first - a.first) * abx + (p.second - a.second) * aby) / denom))
++            }
++            val dx = p.first - (a.first + abx * u)
++            val dy = p.second - (a.second + aby * u)
++            best = min(best, hypot(dx, dy))
++        }
++        if (closed && !aePointInPolygon(p, outline)) return best
++        return if (closed) -best else best
++    }
++
++    /**
++     * Mask alpha 0..1 at a point: hard edge moved by expansion,
++     * smoothstep falloff across the feather width.
++     */
++    fun alphaAt(
++        p: Pair<Double, Double>,
++        poly: List<Pair<Double, Double>>? = null,
++    ): Double {
++        val d = signedDistance(p, poly) - expansion
++        var a = if (feather <= 0.0) {
++            if (d <= 0.0) 1.0 else 0.0
++        } else {
++            val x = max(0.0, min(1.0, 0.5 - d / feather))
++            x * x * (3 - 2 * x)
++        }
++        if (inverted) a = 1.0 - a
++        return a * opacity
++    }
++}
++
++private fun aeCubic(p0: Double, p1: Double, p2: Double, p3: Double, u: Double): Double {
++    val w = 1.0 - u
++    return w * w * w * p0 + 3 * w * w * u * p1 + 3 * w * u * u * p2 + u * u * u * p3
++}
++
++fun aePointInPolygon(p: Pair<Double, Double>, poly: List<Pair<Double, Double>>): Boolean {
++    var inside = false
++    val n = poly.size
++    for (i in 0 until n) {
++        val (x1, y1) = poly[i]
++        val (x2, y2) = poly[(i + 1) % n]
++        if ((y1 > p.second) != (y2 > p.second)) {
++            val xint = x1 + (p.second - y1) * (x2 - x1) / (y2 - y1)
++            if (p.first < xint) inside = !inside
++        }
++    }
++    return inside
++}
++
++/** AE mask mode combination at a point, in list order. */
++fun aeCombineMasks(masks: List<AeMaskPath>, p: Pair<Double, Double>): Double {
++    val polys = masks.map { it.flatten() }
++    var result: Double? = null
++    for ((m, poly) in masks.zip(polys)) {
++        val a = m.alphaAt(p, poly)
++        val r = result
++        result = when {
++            r == null -> if (m.mode != "subtract") a else 1.0 - a
++            m.mode == "add" -> r + a - r * a
++            m.mode == "subtract" -> r * (1.0 - a)
++            m.mode == "intersect" -> r * a
++            m.mode == "lighten" -> max(r, a)
++            m.mode == "darken" -> min(r, a)
++            else -> throw IllegalArgumentException("unknown mask mode '${m.mode}'")
++        }
++    }
++    return result ?: 1.0
++}
++
++// --------------------------------------------------------------- 3D camera
++
++/** AE 3D camera: position/target, zoom (px focal distance), roll. */
++class AeCamera3D(
++    val position: Triple<Double, Double, Double> = Triple(960.0, 540.0, -1000.0),
++    val target: Triple<Double, Double, Double> = Triple(960.0, 540.0, 0.0),
++    val zoom: Double = 1000.0,
++    val rollDeg: Double = 0.0,
++    val compWidth: Int = 1920,
++    val compHeight: Int = 1080,
++) {
++    val fovDeg: Double
++        get() = Math.toDegrees(2 * atan(compWidth / 2.0 / zoom))
++
++    /** (right, up, forward) orthonormal camera basis. */
++    fun basis(): Triple<Triple<Double, Double, Double>, Triple<Double, Double, Double>, Triple<Double, Double, Double>> {
++        val f = norm3(sub3(target, position))
++        val worldUp = Triple(0.0, -1.0, 0.0)    // y is down in AE space
++        var r = cross3(f, worldUp)
++        if (len3(r) < 1e-9) r = Triple(1.0, 0.0, 0.0)   // looking straight up/down
++        r = norm3(r)
++        val u = cross3(r, f)
++        return Triple(r, u, f)
++    }
++
++    /** World point -> (screenX, screenY, depth, inFront). */
++    fun project(p: Triple<Double, Double, Double>): AeProjection {
++        val (r, u, f) = basis()
++        val d = sub3(p, position)
++        val xc = dot3(d, r)
++        val yc = dot3(d, u)
++        val zc = dot3(d, f)
++        if (zc <= 1e-9) return AeProjection(Double.NaN, Double.NaN, zc, false)
++        var sx = compWidth / 2.0 + zoom * xc / zc
++        var sy = compHeight / 2.0 - zoom * yc / zc
++        if (rollDeg != 0.0) {
++            val a = Math.toRadians(rollDeg)
++            val dx = sx - compWidth / 2.0
++            val dy = sy - compHeight / 2.0
++            sx = compWidth / 2.0 + dx * cos(a) - dy * sin(a)
++            sy = compHeight / 2.0 + dx * sin(a) + dy * cos(a)
++        }
++        return AeProjection(sx, sy, zc, true)
++    }
++
++    /** Screen pixel -> (origin, unit direction) world ray. */
++    fun ray(sx: Double, sy: Double): Pair<Triple<Double, Double, Double>, Triple<Double, Double, Double>> {
++        val (r, u, f) = basis()
++        var dx = (sx - compWidth / 2.0) / zoom
++        var dy = -(sy - compHeight / 2.0) / zoom
++        if (rollDeg != 0.0) {
++            val a = Math.toRadians(-rollDeg)
++            val ndx = dx * cos(a) - dy * sin(a)
++            val ndy = dx * sin(a) + dy * cos(a)
++            dx = ndx
++            dy = ndy
++        }
++        val direction = norm3(
++            Triple(
++                f.first + dx * r.first + dy * u.first,
++                f.second + dx * r.second + dy * u.second,
++                f.third + dx * r.third + dy * u.third,
++            ),
++        )
++        return position to direction
++    }
++
++    /**
++     * Project 4 world corners; returns screen corners or null if any
++     * corner is behind the camera (host should clip instead).
++     */
++    fun projectQuad(
++        corners: List<Triple<Double, Double, Double>>,
++    ): List<Pair<Double, Double>>? {
++        val out = corners.map { project(it) }
++        if (out.any { !it.inFront }) return null
++        return out.map { it.screenX to it.screenY }
++    }
++
++    companion object {
++        fun fromFocalMm(
++            focalMm: Double,
++            compWidth: Int,
++            compHeight: Int,
++            filmWidthMm: Double = 36.0,
++            rollDeg: Double = 0.0,
++            position: Triple<Double, Double, Double>? = null,
++            target: Triple<Double, Double, Double>? = null,
++        ): AeCamera3D {
++            val zoom = focalMm * compWidth / filmWidthMm
++            return AeCamera3D(
++                position ?: Triple(compWidth / 2.0, compHeight / 2.0, -zoom),
++                target ?: Triple(compWidth / 2.0, compHeight / 2.0, 0.0),
++                zoom,
++                rollDeg,
++                compWidth,
++                compHeight,
++            )
++        }
++    }
++}
++
++/** Result of [AeCamera3D.project]. */
++data class AeProjection(
++    val screenX: Double,
++    val screenY: Double,
++    val depth: Double,
++    val inFront: Boolean,
++)
++
++private fun sub3(
++    a: Triple<Double, Double, Double>,
++    b: Triple<Double, Double, Double>,
++) = Triple(a.first - b.first, a.second - b.second, a.third - b.third)
++
++private fun dot3(a: Triple<Double, Double, Double>, b: Triple<Double, Double, Double>): Double =
++    a.first * b.first + a.second * b.second + a.third * b.third
++
++private fun cross3(
++    a: Triple<Double, Double, Double>,
++    b: Triple<Double, Double, Double>,
++) = Triple(
++    a.second * b.third - a.third * b.second,
++    a.third * b.first - a.first * b.third,
++    a.first * b.second - a.second * b.first,
++)
++
++private fun len3(a: Triple<Double, Double, Double>): Double = sqrt(dot3(a, a))
++
++private fun norm3(a: Triple<Double, Double, Double>): Triple<Double, Double, Double> {
++    val n = len3(a)
++    require(n != 0.0) { "zero-length vector" }
++    return Triple(a.first / n, a.second / n, a.third / n)
++}
+--- a/shared/kotlin/app/absentmotion/animation/KeyflowViewCore.kt
++++ b/shared/kotlin/app/absentmotion/animation/KeyflowViewCore.kt
+@@ -0,0 +1,266 @@
++// Keyflow graph-view transform + shortcut map.
++//
++// Ported 1:1 from the Python reference implementation
++// editor/apps/keyflow.py in the aurea-plugins repository (the part
++// patch 0017 did not carry: GraphView, ShortcutMap; KeyTrack editing
++// incl. stagger already lives in KeyframeCore.kt); the numeric oracle
++// is the golden-vector set generated from that original (see
++// AeCompKeyflowTest).  Chord normalisation folds cmd/ctrl aliases and
++// modifier order; a chord may repeat across contexts but not within
++// one, and a global binding shadows the same chord everywhere.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.animation
++
++import kotlin.math.hypot
++import kotlin.math.max
++
++// ------------------------------------------------------------ graph view
++
++/** Data<->screen transform for the graph editor canvas. */
++class GraphView(
++    var tMin: Double = 0.0,
++    var tMax: Double = 10.0,
++    var vMin: Double = -1.0,
++    var vMax: Double = 1.0,
++    var widthPx: Double = 800.0,
++    var heightPx: Double = 400.0,
++) {
++    fun toScreen(time: Double, value: Double): Pair<Double, Double> {
++        val x = (time - tMin) / (tMax - tMin) * widthPx
++        val y = heightPx - (value - vMin) / (vMax - vMin) * heightPx
++        return x to y
++    }
++
++    fun toData(x: Double, y: Double): Pair<Double, Double> {
++        val time = tMin + x / widthPx * (tMax - tMin)
++        val value = vMin + (heightPx - y) / heightPx * (vMax - vMin)
++        return time to value
++    }
++
++    fun pan(dxPx: Double, dyPx: Double) {
++        val dt = -dxPx / widthPx * (tMax - tMin)
++        val dv = dyPx / heightPx * (vMax - vMin)
++        tMin += dt
++        tMax += dt
++        vMin += dv
++        vMax += dv
++    }
++
++    /** Zoom about a screen point (the data under it stays put). */
++    fun zoom(factor: Double, centrePx: Pair<Double, Double>) {
++        require(factor > 0) { "factor must be positive" }
++        val (ct, cv) = toData(centrePx.first, centrePx.second)
++        tMin = ct - (ct - tMin) / factor
++        tMax = ct + (tMax - ct) / factor
++        vMin = cv - (cv - vMin) / factor
++        vMax = cv + (vMax - cv) / factor
++    }
++
++    fun fit(track: KeyTrack, pad: Double = 0.1) {
++        if (track.keys.isEmpty()) return
++        val times = track.keys.map { it.time }
++        val samples = if (times.max() > times.min()) {
++            track.sample(times.min(), times.max(), 120.0)
++        } else {
++            listOf(times.first() to track.keys.first().value)
++        }
++        val values = samples.map { it.second }
++        val tSpan = max(1e-6, times.max() - times.min())
++        val vSpan = max(1e-6, values.max() - values.min())
++        tMin = times.min() - tSpan * pad
++        tMax = times.max() + tSpan * pad
++        vMin = values.min() - vSpan * pad
++        vMax = values.max() + vSpan * pad
++    }
++
++    fun hitTest(track: KeyTrack, x: Double, y: Double, radiusPx: Double = 8.0): Key? {
++        var best: Key? = null
++        var bestD = radiusPx
++        for (key in track.keys) {
++            val (kx, ky) = toScreen(key.time, key.value)
++            val d = hypot(kx - x, ky - y)
++            if (d <= bestD) {
++                best = key
++                bestD = d
++            }
++        }
++        return best
++    }
++}
++
++// -------------------------------------------------------------- shortcuts
++
++private val MOD_ALIASES = mapOf(
++    "cmd" to "meta", "command" to "meta", "⌘" to "meta",
++    "ctrl" to "control", "ctl" to "control", "⌃" to "control",
++    "alt" to "option", "⌥" to "option", "shift" to "shift",
++    "⇧" to "shift", "meta" to "meta", "control" to "control",
++    "option" to "option",
++)
++private val MOD_ORDER = listOf("control", "option", "shift", "meta")
++private val KEY_ALIASES = mapOf(
++    "esc" to "escape", "del" to "delete", "return" to "enter",
++    "spacebar" to "space", " " to "space",
++)
++
++/**
++ * Canonical chord: modifiers sorted, aliases folded, key lowered.
++ * "Shift+Cmd+K" and "⌘+⇧+k" both become "shift+meta+k".
++ */
++fun normalizeChord(chord: String): String {
++    val parts = chord.replace(" ", "+").split("+")
++        .map { it.trim().lowercase() }
++        .filter { it.isNotEmpty() }
++    require(parts.isNotEmpty()) { "empty chord" }
++    val mods = ArrayList<String>()
++    var key: String? = null
++    for (part in parts) {
++        val mod = MOD_ALIASES[part]
++        if (mod != null) {
++            if (mod !in mods) mods.add(mod)
++        } else if (key == null) {
++            key = KEY_ALIASES[part] ?: part
++        } else {
++            throw IllegalArgumentException("chord '$chord' has two keys")
++        }
++    }
++    require(key != null) { "chord '$chord' has no key" }
++    mods.sortBy { MOD_ORDER.indexOf(it) }
++    return (mods + key).joinToString("+")
++}
++
++/** One shortcut binding; context is global|timeline|graph|preview. */
++data class ShortcutBinding(
++    val action: String,
++    val chord: String,
++    val context: String = "global",
++)
++
++/** Keyflow default bindings, in the original declaration order. */
++val KEYFLOW_DEFAULT_BINDINGS: List<ShortcutBinding> = listOf(
++    ShortcutBinding("play_pause", "space", "global"),
++    ShortcutBinding("add_keyframe", "k", "timeline"),
++    ShortcutBinding("easy_ease", "f9", "graph"),
++    ShortcutBinding("hold_keyframe", "cmd+shift+h", "graph"),
++    ShortcutBinding("linear_keyframe", "cmd+shift+l", "graph"),
++    ShortcutBinding("stagger_selected", "cmd+shift+s", "timeline"),
++    ShortcutBinding("offset_keys", "alt+left", "graph"),
++    ShortcutBinding("offset_keys_right", "alt+right", "graph"),
++    ShortcutBinding("delete_selected", "delete", "graph"),
++    ShortcutBinding("select_all_keys", "cmd+a", "graph"),
++    ShortcutBinding("fit_graph", "cmd+shift+f", "graph"),
++    ShortcutBinding("zoom_graph_in", "=", "graph"),
++    ShortcutBinding("zoom_graph_out", "-", "graph"),
++    ShortcutBinding("next_keyframe", "j", "timeline"),
++    ShortcutBinding("prev_keyframe", "shift+j", "timeline"),
++    ShortcutBinding("split_layer", "cmd+shift+d", "timeline"),
++    ShortcutBinding("duplicate_layer", "cmd+d", "timeline"),
++    ShortcutBinding("undo", "cmd+z", "global"),
++    ShortcutBinding("redo", "cmd+shift+z", "global"),
++    ShortcutBinding("save_project", "cmd+s", "global"),
++)
++
++/**
++ * Context-scoped shortcut bindings with conflict detection.  A chord
++ * may repeat across contexts (graph vs timeline) but not within one
++ * context, and a global binding shadows the same chord everywhere —
++ * that is reported as a conflict too.
++ */
++class ShortcutMap(bindings: Iterable<ShortcutBinding>? = null) {
++    val bindings: MutableList<ShortcutBinding> = ArrayList()
++
++    init {
++        for (b in bindings ?: KEYFLOW_DEFAULT_BINDINGS) {
++            bind(b.action, b.chord, b.context, replace = true)
++        }
++    }
++
++    fun bind(
++        action: String,
++        chord: String,
++        context: String = "global",
++        replace: Boolean = false,
++    ): ShortcutBinding {
++        val normalized = normalizeChord(chord)
++        val conflicts = conflictsFor(normalized, context, ignoreAction = action)
++        require(conflicts.isEmpty() || replace) {
++            "$normalized in $context already bound to ${conflicts.map { it.action }}"
++        }
++        bindings.removeAll { it.action == action && it.context == context }
++        if (replace) bindings.removeAll { it in conflicts }
++        val binding = ShortcutBinding(action, normalized, context)
++        bindings.add(binding)
++        return binding
++    }
++
++    fun unbind(action: String, context: String = "global"): Boolean {
++        val before = bindings.size
++        bindings.removeAll { it.action == action && it.context == context }
++        return bindings.size < before
++    }
++
++    fun conflictsFor(
++        chord: String,
++        context: String,
++        ignoreAction: String? = null,
++    ): List<ShortcutBinding> {
++        val normalized = normalizeChord(chord)
++        return bindings.filter { b ->
++            b.chord == normalized && b.action != ignoreAction &&
++                (b.context == context || b.context == "global" || context == "global")
++        }
++    }
++
++    fun allConflicts(): List<Pair<ShortcutBinding, ShortcutBinding>> {
++        val pairs = ArrayList<Pair<ShortcutBinding, ShortcutBinding>>()
++        for (i in bindings.indices) {
++            for (j in i + 1 until bindings.size) {
++                val a = bindings[i]
++                val b = bindings[j]
++                if (a.chord == b.chord &&
++                    (a.context == b.context || "global" in listOf(a.context, b.context))
++                ) {
++                    pairs.add(a to b)
++                }
++            }
++        }
++        return pairs
++    }
++
++    /** Resolve a pressed chord: context binding wins over global. */
++    fun dispatch(chord: String, context: String = "global"): String? {
++        val normalized = normalizeChord(chord)
++        var fallback: String? = null
++        for (b in bindings) {
++            if (b.chord != normalized) continue
++            if (b.context == context) return b.action
++            if (b.context == "global") fallback = b.action
++        }
++        return fallback
++    }
++
++    fun chordFor(action: String, context: String = "global"): String? =
++        bindings.firstOrNull { it.action == action && it.context == context }?.chord
++
++    /** Same shape as the Python original's to_dict (JSON-ready). */
++    fun toMap(): Map<String, Any> = mapOf(
++        "bindings" to bindings.map {
++            mapOf("action" to it.action, "chord" to it.chord, "context" to it.context)
++        },
++    )
++
++    companion object {
++        /** Inverse of [toMap]; missing context defaults to "global". */
++        fun fromMap(data: Map<String, Any?>): ShortcutMap {
++            val raw = data["bindings"] as? List<*> ?: emptyList<Any>()
++            return ShortcutMap(raw.map { entry ->
++                val b = entry as Map<*, *>
++                ShortcutBinding(
++                    b["action"] as String,
++                    b["chord"] as String,
++                    b["context"] as? String ?: "global",
++                )
++            })
++        }
++    }
++}
+--- a/shared/kotlin/app/absentmotion/model/AeSceneEval.kt
++++ b/shared/kotlin/app/absentmotion/model/AeSceneEval.kt
+@@ -0,0 +1,185 @@
++// Host adapter for the AE composition core (animation/AeCompCore.kt,
++// patch 0032): samples the live Scene at a playhead time into an AE
++// project (precomps from embedScene layers via the nested clock,
++// parents, blend modes, contour masks) and flattens it with
++// aeEvaluateComp; builds the AE 3D camera for the active camera
++// layer.  Sampling is static per call (host keyframes are already
++// resolved by Layer.at), so evaluation is exact at [timeMs] and does
++// not replace the C++ renderer — it gives panels/tools the same
++// flattened transform/opacity/matte view AE would compute.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.model
++
++import app.absentmotion.animation.AeCamera3D
++import app.absentmotion.animation.AeComposition
++import app.absentmotion.animation.AeLayer
++import app.absentmotion.animation.AeLayerState
++import app.absentmotion.animation.AeMaskPath
++import app.absentmotion.animation.AeMaskVertex
++import app.absentmotion.animation.AeValue
++import app.absentmotion.animation.PropertyTrack
++import app.absentmotion.animation.aeCombineMasks
++import app.absentmotion.animation.aeEvaluateComp
++import kotlin.math.cos
++import kotlin.math.max
++import kotlin.math.sin
++
++private fun staticVec(x: Float, y: Float) =
++    PropertyTrack(AeValue.vector(x.toDouble(), y.toDouble()))
++
++private fun staticScalar(v: Double) = PropertyTrack(AeValue.scalar(v))
++
++/** Contour outlines of this layer as AE masks (exclude = subtract). */
++internal fun Layer.aeMasks(timeMs: Int, fps: Int): List<AeMaskPath> =
++    at(timeMs, fps, drawn = true).contours.orEmpty()
++        .filter { it.knots.size >= 2 }
++        .map { contour ->
++            AeMaskPath(
++                vertices = contour.knots.map { knot ->
++                    AeMaskVertex(
++                        point = knot.p.x.toDouble() to knot.p.y.toDouble(),
++                        inTangent = knot.inHandle?.let {
++                            (it.x - knot.p.x).toDouble() to (it.y - knot.p.y).toDouble()
++                        } ?: (0.0 to 0.0),
++                        outTangent = knot.outHandle?.let {
++                            (it.x - knot.p.x).toDouble() to (it.y - knot.p.y).toDouble()
++                        } ?: (0.0 to 0.0),
++                    )
++                },
++                closed = contour.closed,
++                inverted = brushMaskInverted && hasBrushMask,
++                mode = if (contour.exclude) "subtract" else "add",
++            )
++        }
++
++/**
++ * Flatten this scene at [timeMs] into render-order AE layer states
++ * (bottom first), recursing into embedScene precomps at their nested
++ * source time.  Host clipping masks keep host semantics by default
++ * (base layer still renders); with [aeMattes] they map to AE alpha
++ * track mattes instead (matte source consumed), for AE-style export.
++ */
++fun Scene.aeFlatten(timeMs: Int, aeMattes: Boolean = false): List<AeLayerState> {
++    val project = LinkedHashMap<String, AeComposition>()
++    var counter = 0
++    fun build(scene: Scene, atMs: Int): String {
++        val compName = "comp${counter++}"
++        val host = scene.layers
++        // AE names must be unique per comp; host ids usually are.
++        val names = HashMap<Int, String>()
++        val seen = HashSet<String>()
++        host.forEachIndexed { index, layer ->
++            var name = layer.id.toString()
++            if (!seen.add(name)) name = "${layer.id}#$index"
++            names[index] = name
++        }
++        val nameById = HashMap<Long, String>()
++        host.forEachIndexed { index, layer -> nameById.putIfAbsent(layer.id, names.getValue(index)) }
++        val aeLayers = host.mapIndexed { index, layer ->
++            val at = layer.at(atMs, scene.fps, drawn = true)
++            val nested = layer.nested
++            val sourceComp = nested?.let {
++                build(it, layer.nestedTime(atMs.toDouble(), scene.fps).ms.toInt())
++            }
++            val matte = if (aeMattes && layer.node["clippingMask"] == "true" && index > 0) {
++                names[index - 1]?.let { it to "alpha" }
++            } else {
++                null
++            }
++            AeLayer(
++                name = names.getValue(index),
++                parent = layer.node["parent"]?.toLongOrNull()
++                    ?.takeIf { it != layer.id }?.let { nameById[it] },
++                sourceComp = sourceComp,
++                inPoint = layer.startTime / 1000.0,
++                // Host endTime is inclusive; AE out point is exclusive.
++                outPoint = (layer.endTime + 1) / 1000.0,
++                startTime = layer.startTime / 1000.0,
++                enabled = !layer.hidden,
++                is3d = at.location[2] != 0f || at.tilt.any { it != 0f },
++                trackMatte = matte,
++                blendMode = layer.blend,
++                masks = layer.aeMasks(atMs, scene.fps),
++                anchor = staticVec(at.pivot[0], at.pivot[1]),
++                position = staticVec(at.location[0], at.location[1]),
++                scale = staticVec(at.scale[0] * 100f, at.scale[1] * 100f),
++                rotation = staticScalar(at.rotation.toDouble()),
++                opacity = staticScalar(at.opacity * 100.0),
++                // Precomp source time already resolved by the nested
++                // clock when the child comp was sampled above.
++                timeRemap = if (sourceComp != null) {
++                    staticScalar(layer.nestedTime(atMs.toDouble(), scene.fps).ms / 1000.0)
++                } else {
++                    null
++                },
++            )
++        }
++        // Host index 0 is the bottom layer; AE index 0 is the top.
++        project[compName] = AeComposition(
++            name = compName,
++            width = scene.width,
++            height = scene.height,
++            fps = scene.fps.toDouble(),
++            duration = scene.totalTime / 1000.0,
++            layers = aeLayers.asReversed(),
++        )
++        return compName
++    }
++    val root = build(this, timeMs)
++    return aeEvaluateComp(project, root, timeMs / 1000.0)
++}
++
++/**
++ * AE camera for the camera layer active at [timeMs] (falling back to
++ * the first visible camera, like the host's viewed camera), or null
++ * when the scene has no camera.  Zoom follows the host convention
++ * (fov over the larger comp dimension); target is one zoom ahead of
++ * the position along the tilt/rotation facing.
++ */
++fun Scene.aeCamera(timeMs: Int): AeCamera3D? {
++    val camera = layers.lastOrNull { it.kind == "camera" && it.activeAt(timeMs) }
++        ?: layers.firstOrNull { it.kind == "camera" && !it.hidden }
++        ?: return null
++    val at = camera.at(timeMs, fps, drawn = true)
++    val zoom = cameraZoomOf(at.cameraFov, max(width, height)).toDouble()
++    val loc = at.location
++    val tiltX = Math.toRadians(at.tilt[0].toDouble())
++    val tiltY = Math.toRadians(at.tilt[1].toDouble())
++    // Host facing (CameraRig Pose.facing, before roll): +z forward.
++    val fx = -cos(tiltX) * sin(tiltY)
++    val fy = sin(tiltX)
++    val fz = cos(tiltX) * cos(tiltY)
++    return AeCamera3D(
++        position = Triple(loc[0].toDouble(), loc[1].toDouble(), loc[2].toDouble()),
++        target = Triple(
++            loc[0] + zoom * fx,
++            loc[1] + zoom * fy,
++            loc[2] + zoom * fz,
++        ),
++        zoom = zoom,
++        rollDeg = at.rotation.toDouble(),
++        compWidth = width,
++        compHeight = height,
++    )
++}
++
++/**
++ * Combined mask coverage at a comp point: sum over flattened layers
++ * that carry contour masks of opacity * combined mask alpha (point
++ * mapped through the inverse world matrix).  Layers without contour
++ * masks contribute nothing — this is mask coverage, not a render.
++ */
++fun Scene.aeMaskCoverageAt(x: Double, y: Double, timeMs: Int): Double {
++    var total = 0.0
++    for (state in aeFlatten(timeMs)) {
++        if (state.masks.isEmpty()) continue
++        val m = state.matrix
++        val det = m.a * m.d - m.b * m.c
++        if (det == 0.0 || !det.isFinite()) continue
++        val dx = x - m.e
++        val dy = y - m.f
++        val local = (m.d * dx - m.c * dy) / det to (-m.b * dx + m.a * dy) / det
++        total += state.opacity * aeCombineMasks(state.masks, local)
++    }
++    return total
++}
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EasingPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EasingPanel.kt
+@@ -78,6 +78,7 @@
+ import app.absentmotion.editor.pasteCurveToAll
+ import app.absentmotion.editor.setEasing
+ import app.absentmotion.animation.EASING_PRESETS
++import app.absentmotion.animation.GraphView
+ import app.absentmotion.animation.keyflowEasingString
+ import app.absentmotion.engine.NativeEngine
+ import app.absentmotion.model.Easing
+@@ -170,11 +171,21 @@
+     }
+ }
+ 
+-private class Geo(val k: Float, val h: Float, val s: Float, val c: Float, val vMin: Float, val vMax: Float) {
+-    fun x(u: Float) = 42f + 491f * u
+-    fun y(v: Float) = h / 2f - (v - c) * s
+-    fun u(x: Float) = (x - 42f) / 491f
+-    fun v(y: Float) = c + (h / 2f - y) / s
++// Graph geometry via the Keyflow GraphView model (patch 0032): data
++// u in 0..1, v in vMin..vMax, plotted into the 491 x (h-84) box at
++// offset (42, 42) — algebraically identical to the previous inline
++// transform, so drawing and handle dragging are unchanged.
++private class Geo(val k: Float, val h: Float, val vMin: Float, val vMax: Float) {
++    private val view = GraphView(
++        tMin = 0.0, tMax = 1.0,
++        vMin = vMin.toDouble(), vMax = vMax.toDouble(),
++        widthPx = 491.0, heightPx = (h - 84f).toDouble(),
++    )
++
++    fun x(u: Float) = 42f + view.toScreen(u.toDouble(), vMin.toDouble()).first.toFloat()
++    fun y(v: Float) = 42f + view.toScreen(0.0, v.toDouble()).second.toFloat()
++    fun u(x: Float) = view.toData((x - 42f).toDouble(), 0.0).first.toFloat()
++    fun v(y: Float) = view.toData(0.0, (y - 42f).toDouble()).second.toFloat()
+ }
+ 
+ private fun geoOf(size: IntSize, easing: Easing, overshoot: Boolean): Geo? {
+@@ -192,7 +203,7 @@
+         lo = bottom
+     }
+     if (overshoot) { lo = -2f; hi = 3f }
+-    return Geo(k, h, (h - 84f) / (hi - lo), (lo + hi) / 2f, lo, hi)
++    return Geo(k, h, lo, hi)
+ }
+ 
+ private fun Easing.withCyclic(crest: Float? = null, pause: Float? = null, alt: Boolean? = null): Easing {
+--- a/shared/kotlin/app/absentmotion/desk/DeskShortcuts.kt
++++ b/shared/kotlin/app/absentmotion/desk/DeskShortcuts.kt
+@@ -56,8 +56,16 @@
+ import app.absentmotion.editor.skipBack
+ import app.absentmotion.editor.skipForward
+ import app.absentmotion.i18n.AppText
++import app.absentmotion.animation.Key
++import app.absentmotion.animation.KeyTrack
++import app.absentmotion.animation.ShortcutMap
++import app.absentmotion.animation.staggerTracks
++import app.absentmotion.editor.easing
++import app.absentmotion.editor.setEasing
++import app.absentmotion.model.Easing
+ import app.absentmotion.model.effects
+ import app.absentmotion.model.speedable
++import kotlin.math.roundToInt
+ import app.absentmotion.ui.editor.DeskDrop
+ import app.absentmotion.ui.editor.DeskTimelineControls
+ import app.absentmotion.ui.editor.TimelineMath
+@@ -487,6 +495,61 @@
+         }
+         return true
+     }
++
++    // Keyflow shortcut map (patch 0032): context-scoped bindings the
++    // host Shortcut enum does not carry.  Consulted only when no host
++    // binding matches the chord, so host defaults and user remaps
++    // always win; actions the host already owns (undo, delete, ...)
++    // are not executed here.
++    private val keyflow = ShortcutMap()
++
++    internal fun keyflowChord(chord: MenuKey): String {
++        val mods = buildList {
++            if (chord.ctrl) add("control")
++            if (chord.alt) add("option")
++            if (chord.shift) add("shift")
++            if (chord.command) add("meta")
++        }
++        val key = ShortcutPlatform.keyName(chord.key).lowercase().replace(" ", "")
++        return (mods + key).joinToString("+")
++    }
++
++    fun runKeyflow(state: EditorState, chord: MenuKey): Boolean {
++        val context = if (state.easingOpen) "graph" else "timeline"
++        val action = runCatching { keyflow.dispatch(keyflowChord(chord), context) }
++            .getOrNull() ?: return false
++        return when (action) {
++            // AE F9 / hold / linear on the segment in the graph editor.
++            "easy_ease" -> setGraphEasing(state, Easing("cubicBezier", listOf(0.42f, 0f, 0.58f, 1f)))
++            "hold_keyframe" -> setGraphEasing(state, Easing("step", listOf(1f, 0f)))
++            "linear_keyframe" -> setGraphEasing(state, Easing.Linear)
++            "stagger_selected" -> staggerSelected(state)
++            else -> false
++        }
++    }
++
++    private fun setGraphEasing(state: EditorState, easing: Easing): Boolean {
++        if (!state.easingOpen || state.easing == null) return false
++        state.setEasing(easing)
++        return true
++    }
++
++    // Cascade the chosen layers by one frame each (Keyflow stagger):
++    // track i shifts by i frames, durations preserved.
++    private fun staggerSelected(state: EditorState): Boolean {
++        val layers = state.chosenLayers.filter { !it.locked }
++        if (layers.size < 2) return false
++        val stepMs = 1000.0 / state.scene.fps
++        val tracks = layers.map { KeyTrack(listOf(Key(it.startTime.toDouble(), 0.0))) }
++        staggerTracks(tracks, stepMs)
++        val starts = layers.zip(tracks).map { (layer, track) ->
++            layer.id to track.keys.first().time.roundToInt()
++        }
++        state.edit { scene ->
++            starts.fold(scene) { acc, (id, start) -> acc.update(id) { it.movedTo(start) } }
++        }
++        return true
++    }
+ 
+     fun publish() {
+         DeskDrop.keyNames.clear()
+--- a/pc/src/standins/kotlin/app/absentmotion/desk/DeskKeys.kt
++++ b/pc/src/standins/kotlin/app/absentmotion/desk/DeskKeys.kt
+@@ -65,7 +65,14 @@
+         val first = fresh(event.key)
+         val state = app.editor ?: return false
+         if (modal(state) || !bindable(event) || DeskTyping.active > 0) return false
+-        val action = DeskShortcuts.find(DeskShortcuts.chord(event)) { !it.global } ?: return false
++        val chord = DeskShortcuts.chord(event)
++        val action = DeskShortcuts.find(chord) { !it.global }
++        if (action == null) {
++            // Keyflow context bindings (F9 easy ease, hold/linear,
++            // stagger) the host Shortcut enum does not carry.
++            if (!first || state.drawing is PointMode) return false
++            return DeskShortcuts.runKeyflow(state, chord)
++        }
+         if (state.drawing is PointMode && action !in pointModeKeys) return false
+         if (!first && !action.repeats) return true
+         return run(app, state, action)
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/CameraPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/CameraPanel.kt
+@@ -51,6 +51,8 @@
+ import app.absentmotion.model.cameraFovOf
+ import app.absentmotion.model.cameraFovScaled
+ import app.absentmotion.model.cameraFrame
++import app.absentmotion.model.aeCamera
++import app.absentmotion.model.aeFlatten
+ import app.absentmotion.model.cameraZoomOf
+ import app.absentmotion.model.formatNumber
+ import app.absentmotion.model.parseColor
+@@ -153,6 +155,23 @@
+                         NumberRow(zoomLabel, "${zoom.toInt()}", active == 1, true, { d -> active = 1; writeZoom(true) { it + d * size / 200f } }, { state.endGesture() }, { active = 1 },
+                             { active = 1; state.askNumber(zoomLabel, zoom, "", cameraZoomOf(Angle.max, size), cameraZoomOf(Angle.min, size)) { v -> if (v != zoom) writeZoom(false) { v } } })
+                         if (desk) SortRow()
++                        // AE evaluation readout (patch 0032): flattened
++                        // render-order layer count and the AE camera's
++                        // depth to the comp-centre plane at the playhead.
++                        val aeCam = state.scene.aeCamera(state.sampleMs)
++                        val centreDepth = aeCam?.project(
++                            Triple(state.scene.width / 2.0, state.scene.height / 2.0, 0.0),
++                        )?.depth
++                        Row(Modifier.fillMaxWidth().height(RowHeight).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++                            Text(
++                                stringResource(
++                                    R.string.camerapanel_ae_eval,
++                                    "${state.scene.aeFlatten(state.sampleMs).size}",
++                                    centreDepth?.let { formatFixed(it.toFloat(), 0) } ?: "—",
++                                ),
++                                color = Am.OnDarkDim, fontSize = 13.sp, maxLines = 1,
++                            )
++                        }
+                     }
+                     1 -> {
+                         SwitchRow(stringResource(R.string.camerapanel_focus_blur), layer.blockOn("focus-blur")) { on -> state.editSelected { it.withBlock("focus-blur", on) } }
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -1748,6 +1748,7 @@
+     <string name="blend_exclude">Exclude</string>
+     <string name="camerapanel_view_angle">View Angle</string>
+     <string name="camerapanel_zoom">Zoom</string>
++    <string name="camerapanel_ae_eval">Flattened layers %1$s · centre depth %2$s</string>
+     <string name="camerapanel_focus_distance">Focus Distance</string>
+     <string name="camerapanel_depth_of_field">Depth of Field</string>
+     <string name="camerapanel_blur_strength">Blur Strength</string>
+--- a/android/src/test/kotlin/app/absentmotion/animation/AeCompKeyflowTest.kt
++++ b/android/src/test/kotlin/app/absentmotion/animation/AeCompKeyflowTest.kt
+@@ -0,0 +1,387 @@
++package app.absentmotion.animation
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0032): golden vectors
++// for the AE composition/mask/camera core (AeCompCore.kt) and the
++// Keyflow graph-view/shortcut core (KeyflowViewCore.kt), generated
++// from the Python originals by tools/gen_golden_ae_comp_keyflow.py
++// (verify/golden_ae_comp_keyflow.json, 246 expected scalars).  No JVM
++// was available where this was written; this is the in-tree version
++// for CI.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class AeCompKeyflowTest {
++
++    private fun close(expected: List<Double>, actual: List<Double>) {
++        assertEquals(expected.size, actual.size)
++        for (i in expected.indices) assertEquals(expected[i], actual[i], 1e-9)
++    }
++
++    private fun vec(x: Double, y: Double) = PropertyTrack(AeValue.vector(x, y))
++    private fun scalar(v: Double) = PropertyTrack(AeValue.scalar(v))
++
++    private fun squareMask(
++        feather: Double = 0.0,
++        expansion: Double = 0.0,
++        opacity: Double = 1.0,
++        inverted: Boolean = false,
++        closed: Boolean = true,
++        mode: String = "add",
++    ) = AeMaskPath(
++        listOf(
++            AeMaskVertex(0.0 to 0.0), AeMaskVertex(100.0 to 0.0),
++            AeMaskVertex(100.0 to 50.0), AeMaskVertex(0.0 to 50.0),
++        ),
++        closed = closed, feather = feather, expansion = expansion,
++        opacity = opacity, inverted = inverted, mode = mode,
++    )
++
++    private fun project(): Map<String, AeComposition> {
++        val inner = AeComposition(
++            "inner", 640, 360, 30.0, 4.0,
++            layers = listOf(
++                AeLayer("top", position = vec(10.0, 20.0), opacity = scalar(50.0)),
++                AeLayer(
++                    "base",
++                    scale = PropertyTrack(
++                        AeValue.vector(100.0, 100.0),
++                        listOf(
++                            AeKeyframe(0.0, AeValue.vector(100.0, 100.0)),
++                            AeKeyframe(2.0, AeValue.vector(200.0, 50.0)),
++                        ),
++                    ),
++                ),
++            ),
++        )
++        val main = AeComposition(
++            "main", 1920, 1080, 30.0, 10.0,
++            layers = listOf(
++                AeLayer(
++                    "pre", sourceComp = "inner", position = vec(100.0, 50.0),
++                    rotation = scalar(30.0), opacity = scalar(80.0),
++                    startTime = 1.0, stretch = 2.0,
++                    masks = listOf(squareMask(feather = 10.0)),
++                ),
++                AeLayer("matted", trackMatte = "matteSrc" to "luma", position = vec(5.0, 5.0)),
++                AeLayer("matteSrc"),
++                AeLayer("child", parent = "parent", position = vec(10.0, 0.0)),
++                AeLayer(
++                    "parent", position = vec(200.0, 100.0), rotation = scalar(90.0),
++                    scale = vec(50.0, 50.0), opacity = scalar(40.0),
++                ),
++                AeLayer("hidden", enabled = false),
++                AeLayer("late", inPoint = 5.0, outPoint = 6.0),
++            ),
++        )
++        return mapOf("main" to main, "inner" to inner)
++    }
++
++    @Test fun matrices() {
++        val m = aeMatMul(
++            AeMat(2.0, 0.0, 0.0, 3.0, 10.0, 20.0),
++            AeMat(0.0, 1.0, -1.0, 0.0, 5.0, 5.0),
++        )
++        close(listOf(0.0, 3.0, -2.0, 0.0, 20.0, 35.0), m.toList())
++        val applied = aeMatApply(m, 7.0 to 11.0)
++        close(listOf(-2.0, 56.0), listOf(applied.first, applied.second))
++        val layer = AeLayer(
++            "x", position = vec(100.0, 50.0), anchor = vec(10.0, 5.0),
++            scale = vec(200.0, 50.0), rotation = scalar(30.0),
++        )
++        close(
++            listOf(
++                1.7320508075688774, 0.9999999999999999, -0.24999999999999997,
++                0.43301270189221935, 83.92949192431122, 37.83493649053891,
++            ),
++            aeLayerLocalMatrix(layer, 0.0).toList(),
++        )
++        val comp = project().getValue("main")
++        val (world, opacity) = aeLayerWorldMatrix(comp, comp.layer("child"), 0.0)
++        close(
++            listOf(3.061616997868383e-17, 0.5, -0.5, 3.061616997868383e-17, 200.0, 105.0),
++            world.toList(),
++        )
++        assertEquals(0.4, opacity, 1e-9)
++    }
++
++    @Test fun compHelpersAndTiming() {
++        val comp = project().getValue("main")
++        close(
++            listOf(0.0, 0.03333333333333333, 1.5),
++            listOf(0, 1, 45).map { comp.frameTime(it) },
++        )
++        val fps1 = AeComposition("c", fps = 1.0)
++        assertEquals(listOf(2, 4, 0, 1), listOf(2.5, 3.5, 0.4, 0.6).map { fps1.timeToFrame(it) })
++        val v = AeLayer("v", inPoint = 1.0, outPoint = 2.0)
++        assertEquals(
++            listOf(false, true, true, false),
++            listOf(0.5, 1.0, 1.5, 2.0).map { v.visibleAt(it) },
++        )
++        assertEquals(1.0, AeLayer("s", startTime = 1.0, stretch = 2.0).sourceTime(3.0), 1e-9)
++        val remapped = AeLayer(
++            "r",
++            timeRemap = PropertyTrack(
++                AeValue.scalar(0.0),
++                listOf(
++                    AeKeyframe(0.0, AeValue.scalar(4.0)),
++                    AeKeyframe(2.0, AeValue.scalar(0.0)),
++                ),
++            ),
++        )
++        assertEquals(2.0, remapped.sourceTime(1.0), 1e-9)
++    }
++
++    @Test fun flattenPrecompMatteParent() {
++        val states = aeEvaluateComp(project(), "main", 2.0)
++        assertEquals(
++            listOf(
++                listOf("main", "parent"),
++                listOf("main", "child"),
++                listOf("main", "matted"),
++                listOf("main", "pre", "inner", "base"),
++                listOf("main", "pre", "inner", "top"),
++            ),
++            states.map { it.path },
++        )
++        // Matte source consumed, recorded on the matted layer.
++        assertEquals("matteSrc" to "luma", states[2].trackMatte)
++        // Precomp children inherit transform/opacity and the stamped mask.
++        close(
++            listOf(
++                1.0825317547305484, 0.6249999999999999, -0.43749999999999994,
++                0.7577722283113839, 100.0, 50.0,
++            ),
++            states[3].matrix.toList(),
++        )
++        assertEquals(0.8, states[3].opacity, 1e-9)
++        assertEquals(1, states[3].masks.size)
++        assertEquals(0.5, states[3].sourceTime, 1e-9)
++        assertEquals(0.4, states[4].opacity, 1e-9)  // 80% precomp x 50% top
++        val late = aeEvaluateComp(project(), "main", 5.5)
++        assertEquals(listOf("main", "late"), late.first().path)
++        assertEquals(6, late.size)
++    }
++
++    @Test fun trackMattePixels() {
++        val px = listOf(listOf(AeRgba(1.0, 0.5, 0.0, 0.8), AeRgba(0.2, 0.4, 0.6, 1.0)))
++        val matte = listOf(listOf(AeRgba(1.0, 1.0, 1.0, 0.5), AeRgba(0.0, 1.0, 0.0, 0.25)))
++        val expected = mapOf(
++            "alpha" to listOf(0.4, 0.25),
++            "alpha_inverted" to listOf(0.4, 0.75),
++            "luma" to listOf(0.4, 0.1788),
++            "luma_inverted" to listOf(0.4, 0.8212),
++        )
++        for ((mode, alphas) in expected) {
++            close(alphas, aeApplyTrackMatte(px, matte, mode)[0].map { it.a })
++        }
++    }
++
++    @Test fun masks() {
++        val curved = AeMaskPath(
++            listOf(
++                AeMaskVertex(0.0 to 0.0, outTangent = 30.0 to -20.0),
++                AeMaskVertex(100.0 to 0.0, inTangent = -30.0 to -20.0),
++                AeMaskVertex(100.0 to 50.0),
++                AeMaskVertex(0.0 to 50.0),
++            ),
++        )
++        val flat = curved.flatten(4)
++        assertEquals(16, flat.size)
++        close(listOf(24.0625, -11.25), listOf(flat[1].first, flat[1].second))
++        close(listOf(50.0, -15.0), listOf(flat[2].first, flat[2].second))
++        close(
++            listOf(-25.0, 50.0, 10.0, 50.0),
++            listOf(50.0 to 25.0, 150.0 to 25.0, 50.0 to -10.0, -30.0 to -40.0)
++                .map { squareMask().signedDistance(it) },
++        )
++        close(
++            listOf(1.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0),
++            listOf(
++                squareMask().alphaAt(50.0 to 25.0),
++                squareMask().alphaAt(150.0 to 25.0),
++                squareMask(feather = 20.0).alphaAt(100.0 to 25.0),
++                squareMask(feather = 20.0).alphaAt(110.0 to 25.0),
++                squareMask(expansion = 10.0).alphaAt(105.0 to 25.0),
++                squareMask(inverted = true, opacity = 0.5).alphaAt(50.0 to 25.0),
++                squareMask(closed = false).alphaAt(50.0 to 25.0),
++            ),
++        )
++        val p = 50.0 to 25.0
++        close(
++            listOf(1.0, 1.0, 0.0, 0.75, 0.75, 0.24, 0.8, 0.3),
++            listOf(
++                aeCombineMasks(emptyList(), p),
++                aeCombineMasks(listOf(squareMask()), p),
++                aeCombineMasks(listOf(squareMask(mode = "subtract")), p),
++                aeCombineMasks(
++                    listOf(squareMask(opacity = 0.5), squareMask(opacity = 0.5, mode = "add")), p,
++                ),
++                aeCombineMasks(
++                    listOf(squareMask(), squareMask(mode = "subtract", opacity = 0.25)), p,
++                ),
++                aeCombineMasks(
++                    listOf(squareMask(opacity = 0.8), squareMask(opacity = 0.3, mode = "intersect")), p,
++                ),
++                aeCombineMasks(
++                    listOf(squareMask(opacity = 0.8), squareMask(opacity = 0.3, mode = "lighten")), p,
++                ),
++                aeCombineMasks(
++                    listOf(squareMask(opacity = 0.8), squareMask(opacity = 0.3, mode = "darken")), p,
++                ),
++            ),
++        )
++    }
++
++    @Test fun camera() {
++        val cam = AeCamera3D.fromFocalMm(50.0, 1920, 1080)
++        assertEquals(2666.6666666666665, cam.zoom, 1e-9)
++        assertEquals(39.597752709049864, cam.fovDeg, 1e-9)
++        val centre = cam.project(Triple(960.0, 540.0, 0.0))
++        close(listOf(960.0, 540.0, 2666.6666666666665),
++            listOf(centre.screenX, centre.screenY, centre.depth))
++        assertTrue(centre.inFront)
++        val off = cam.project(Triple(1060.0, 440.0, 1000.0))
++        close(listOf(1032.7272727272727, 467.27272727272725, 3666.6666666666665),
++            listOf(off.screenX, off.screenY, off.depth))
++        val behind = cam.project(Triple(960.0, 540.0, -3000.0))
++        assertFalse(behind.inFront)
++        assertTrue(behind.screenX.isNaN())
++        assertEquals(-333.3333333333335, behind.depth, 1e-9)
++
++        val rolled = AeCamera3D(
++            Triple(0.0, 0.0, -1000.0), Triple(0.0, 0.0, 0.0),
++            zoom = 1000.0, rollDeg = 30.0, compWidth = 1920, compHeight = 1080,
++        )
++        val rp = rolled.project(Triple(100.0, 0.0, 0.0))
++        close(listOf(1046.6025403784438, 590.0, 1000.0),
++            listOf(rp.screenX, rp.screenY, rp.depth))
++        val (origin, dir) = rolled.ray(1060.0, 440.0)
++        close(listOf(0.0, 0.0, -1000.0), listOf(origin.first, origin.second, origin.third))
++        close(
++            listOf(0.13525666972008815, -0.03624191542242072, 0.9901475429766743),
++            listOf(dir.first, dir.second, dir.third),
++        )
++
++        val tilted = AeCamera3D(
++            Triple(100.0, 200.0, -500.0), Triple(300.0, 100.0, 500.0),
++            zoom = 800.0, compWidth = 1280, compHeight = 720,
++        )
++        val (r, u, f) = tilted.basis()
++        close(listOf(0.9805806756909201, 0.0, -0.19611613513818404),
++            listOf(r.first, r.second, r.third))
++        close(listOf(-0.01913897505877382, -0.9952267030562386, -0.0956948752938691),
++            listOf(u.first, u.second, u.third))
++        close(listOf(0.19518001458970666, -0.09759000729485333, 0.9759000729485332),
++            listOf(f.first, f.second, f.third))
++        val tp = tilted.project(Triple(300.0, 100.0, 500.0))
++        close(listOf(640.0, 360.0, 1024.6950765959598),
++            listOf(tp.screenX, tp.screenY, tp.depth))
++
++        val quad = cam.projectQuad(
++            listOf(
++                Triple(860.0, 440.0, 0.0), Triple(1060.0, 440.0, 0.0),
++                Triple(1060.0, 640.0, 0.0), Triple(860.0, 640.0, 0.0),
++            ),
++        )
++        assertEquals(
++            listOf(860.0 to 440.0, 1060.0 to 440.0, 1060.0 to 640.0, 860.0 to 640.0),
++            quad,
++        )
++        assertNull(
++            cam.projectQuad(
++                listOf(
++                    Triple(0.0, 0.0, -5000.0), Triple(1.0, 0.0, 0.0),
++                    Triple(1.0, 1.0, 0.0), Triple(0.0, 1.0, 0.0),
++                ),
++            ),
++        )
++    }
++
++    @Test fun graphView() {
++        val gv = GraphView(0.0, 10.0, -1.0, 1.0, 800.0, 400.0)
++        close(listOf(400.0, 200.0), gv.toScreen(5.0, 0.0).let { listOf(it.first, it.second) })
++        close(listOf(5.0, 0.0), gv.toData(400.0, 200.0).let { listOf(it.first, it.second) })
++        val pan = GraphView()
++        pan.pan(80.0, -40.0)
++        close(listOf(-1.0, 9.0, -1.2, 0.8), listOf(pan.tMin, pan.tMax, pan.vMin, pan.vMax))
++        val zoom = GraphView()
++        zoom.zoom(2.0, 400.0 to 200.0)
++        close(listOf(2.5, 7.5, -0.5, 0.5), listOf(zoom.tMin, zoom.tMax, zoom.vMin, zoom.vMax))
++        close(listOf(5.0, 0.0), zoom.toData(400.0, 200.0).let { listOf(it.first, it.second) })
++        val track = KeyTrack(listOf(Key(1.0, -0.5), Key(3.0, 2.0), Key(6.0, 0.25)))
++        val fit = GraphView()
++        fit.fit(track)
++        close(listOf(0.5, 6.5, -0.75, 2.25), listOf(fit.tMin, fit.tMax, fit.vMin, fit.vMax))
++        val hitAt = gv.toScreen(3.0, 2.0)
++        assertEquals(3.0, gv.hitTest(track, hitAt.first, hitAt.second)?.time)
++        assertNull(gv.hitTest(track, 0.0, 0.0))
++    }
++
++    @Test fun shortcuts() {
++        assertEquals(
++            listOf(
++                "shift+meta+k", "shift+meta+k", "control+option+delete",
++                "escape", "enter", "space", "control+option+shift+meta+f9", "k",
++            ),
++            listOf(
++                "Shift+Cmd+K", "⌘+⇧+k", "ctrl+alt+del", "esc", "return",
++                "spacebar", "Cmd+Shift+Option+Control+F9", "k",
++            ).map { normalizeChord(it) },
++        )
++        val sm = ShortcutMap()
++        assertEquals(20, sm.bindings.size)
++        assertEquals("play_pause", sm.dispatch("space", "timeline"))
++        assertEquals("easy_ease", sm.dispatch("f9", "graph"))
++        assertNull(sm.dispatch("f9", "timeline"))
++        assertEquals("stagger_selected", sm.dispatch("cmd+shift+s", "timeline"))
++        assertEquals("undo", sm.dispatch("cmd+z", "graph"))
++        assertNull(sm.dispatch("cmd+q", "global"))
++        assertEquals("f9", sm.chordFor("easy_ease", "graph"))
++        assertNull(sm.chordFor("nope", "graph"))
++        assertEquals(
++            "hold_keyframe",
++            ShortcutMap.fromMap(sm.toMap()).dispatch("cmd+shift+h", "graph"),
++        )
++
++        val custom = ShortcutMap(emptyList())
++        custom.bind("a", "cmd+k", "graph")
++        custom.bind("b", "cmd+k", "timeline")
++        assertEquals(emptyList<String>(),
++            custom.conflictsFor("shift+cmd+k", "graph").map { it.action })
++        assertEquals(listOf("a"),
++            custom.conflictsFor("cmd+k", "graph").map { it.action })
++        custom.bind("c", "cmd+k", "global", replace = true)
++        assertEquals(
++            listOf(ShortcutBinding("c", "meta+k", "global")),
++            custom.bindings.toList(),
++        )
++        assertTrue(custom.allConflicts().isEmpty())
++        assertTrue(custom.unbind("c", "global"))
++        assertFalse(custom.unbind("c", "global"))
++    }
++
++    @Test fun stagger() {
++        fun staggered(order: String): List<Pair<Double, Double>> {
++            val track = KeyTrack(listOf(Key(0.0, 3.0), Key(1.0, 1.0), Key(2.0, 2.0)))
++            track.stagger(0.5, order = order)
++            return track.keys.map { it.time to it.value }
++        }
++        assertEquals(listOf(0.0 to 3.0, 1.5 to 1.0, 3.0 to 2.0), staggered("time"))
++        assertEquals(listOf(1.0 to 1.0, 2.5 to 2.0), staggered("value"))
++        assertEquals(listOf(1.0 to 3.0, 1.5 to 1.0, 2.0 to 2.0), staggered("reverse"))
++        val tracks = listOf(
++            KeyTrack(listOf(Key(0.0, 0.0), Key(1.0, 1.0))),
++            KeyTrack(listOf(Key(0.0, 0.0))),
++            KeyTrack(listOf(Key(2.0, 0.0))),
++        )
++        staggerTracks(tracks, 0.25)
++        assertEquals(
++            listOf(listOf(0.0, 1.0), listOf(0.25), listOf(2.5)),
++            tracks.map { tr -> tr.keys.map { it.time } },
++        )
++    }
++}
+--- a/android/src/test/kotlin/app/absentmotion/editor/Patch0032WireTest.kt
++++ b/android/src/test/kotlin/app/absentmotion/editor/Patch0032WireTest.kt
+@@ -0,0 +1,154 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0032 wiring): the AE
++// scene adapter (model/AeSceneEval.kt flatten/camera/mask coverage),
++// the Keyflow chord conversion behind DeskShortcuts.runKeyflow, and
++// the GraphView geometry the easing panel now delegates to.  No JVM
++// was available where this was written; in-tree version for CI.
++
++import androidx.compose.ui.input.key.Key
++import app.absentmotion.animation.GraphView
++import app.absentmotion.desk.DeskShortcuts
++import app.absentmotion.desk.MenuKey
++import app.absentmotion.model.Contour
++import app.absentmotion.model.Knot
++import app.absentmotion.model.Layer
++import app.absentmotion.model.Pt
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.aeCamera
++import app.absentmotion.model.aeFlatten
++import app.absentmotion.model.aeMaskCoverageAt
++import app.absentmotion.model.withContours
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import kotlin.math.abs
++
++class Patch0032WireTest {
++
++    private val scene = Scene.parse(
++        """<scene width="720" height="720" fps="30" totalTime="4000">
++        <shape id="1" startTime="0" endTime="4000"><transform><location value="200,100,0"/><opacity value="0.5"/></transform></shape>
++        <shape id="2" parent="1" startTime="0" endTime="4000"><transform><location value="10,0,0"/></transform></shape>
++        <embedScene id="3" startTime="1000" endTime="3000"><transform><location value="50,50,0"/></transform><scene width="720" height="720" fps="30" totalTime="2000"><shape id="4" startTime="0" endTime="2000"><transform><location value="5,5,0"/></transform></shape></scene></embedScene>
++        <shape id="5" clippingMask="true" startTime="0" endTime="4000"/>
++        </scene>""",
++    )
++
++    @Test fun flattenRecursesPrecompAndParent() {
++        val states = scene.aeFlatten(2000)
++        // Bottom first; embedScene flattened to its child; clipping
++        // layer kept with host semantics (base not consumed).
++        assertEquals(
++            listOf("1", "2", "4", "5"),
++            states.map { it.path.last() },
++        )
++        assertEquals(4, states[2].path.size)  // comp, pre, inner comp, layer
++        // Child inherits parent translation and opacity.
++        assertEquals(210.0, states[1].matrix.e, 1e-9)
++        assertEquals(100.0, states[1].matrix.f, 1e-9)
++        assertEquals(0.5, states[1].opacity, 1e-9)
++        // Precomp child inherits the embed layer translation.
++        assertEquals(55.0, states[2].matrix.e, 1e-9)
++        assertEquals(1.0, states[2].sourceTime, 1e-9)
++    }
++
++    @Test fun flattenAeMattesConsumesClippingBase() {
++        val states = scene.aeFlatten(2000, aeMattes = true)
++        // Layer 5's matte source is the embedScene below it, consumed
++        // as a whole: its flattened child disappears, matte recorded.
++        assertEquals(listOf("1", "2", "5"), states.map { it.path.last() })
++        assertEquals("3" to "alpha", states[2].trackMatte)
++    }
++
++    @Test fun aeCameraProjectsCentreAtZoomDepth() {
++        assertNull(scene.aeCamera(0))
++        val withCamera = Scene.parse(
++            """<scene width="720" height="720" fps="30" totalTime="4000">
++            <camera id="9" startTime="0" endTime="4000"><transform><location value="360,360,-623.5383"/></transform><fov value="60"/></camera>
++            </scene>""",
++        )
++        val cam = withCamera.aeCamera(0)!!
++        val centre = cam.project(Triple(360.0, 360.0, 0.0))
++        assertTrue(centre.inFront)
++        assertEquals(360.0, centre.screenX, 1e-6)
++        assertEquals(360.0, centre.screenY, 1e-6)
++        assertEquals(cam.zoom, centre.depth, 1e-3)
++        assertEquals(60.0, cam.fovDeg, 1e-4)
++    }
++
++    @Test fun maskCoverageUsesContourAndWorldMatrix() {
++        val layer = Layer(
++            XmlNode(
++                "shape",
++                linkedMapOf("id" to "1", "startTime" to "0", "endTime" to "4000"),
++                listOf(
++                    XmlNode(
++                        "transform",
++                        children = listOf(
++                            XmlNode("location", linkedMapOf("value" to "100,100,0")),
++                            XmlNode("opacity", linkedMapOf("value" to "0.5")),
++                        ),
++                    ),
++                ),
++            ),
++        ).withContours(
++            listOf(
++                Contour(
++                    listOf(
++                        Knot(Pt(0f, 0f)), Knot(Pt(50f, 0f)),
++                        Knot(Pt(50f, 50f)), Knot(Pt(0f, 50f)),
++                    ),
++                    closed = true,
++                ),
++            ),
++        )
++        val masked = Scene(
++            XmlNode(
++                "scene",
++                linkedMapOf(
++                    "width" to "720", "height" to "720",
++                    "fps" to "30", "totalTime" to "4000",
++                ),
++                listOf(layer.node),
++            ),
++        )
++        // Inside the translated square: opacity 0.5 x mask alpha 1.
++        assertEquals(0.5, masked.aeMaskCoverageAt(125.0, 125.0, 0), 1e-9)
++        assertEquals(0.0, masked.aeMaskCoverageAt(25.0, 25.0, 0), 1e-9)
++    }
++
++    @Test fun keyflowChordConversion() {
++        assertEquals("f9", DeskShortcuts.keyflowChord(MenuKey(Key.F9, command = false)))
++        assertEquals(
++            "shift+meta+s",
++            DeskShortcuts.keyflowChord(MenuKey(Key.S, command = true, shift = true)),
++        )
++        assertEquals(
++            "shift+meta+h",
++            DeskShortcuts.keyflowChord(MenuKey(Key.H, command = true, shift = true)),
++        )
++    }
++
++    @Test fun graphViewMatchesEasingPanelGeometry() {
++        // EasingPanel Geo: 491 x (h-84) box at offset (42, 42).
++        val h = 400f
++        val lo = -0.25f
++        val hi = 1.25f
++        val view = GraphView(0.0, 1.0, lo.toDouble(), hi.toDouble(), 491.0, (h - 84f).toDouble())
++        val s = (h - 84f) / (hi - lo)
++        val c = (lo + hi) / 2f
++        for (u in listOf(0f, 0.25f, 0.5f, 1f)) {
++            val x = 42f + view.toScreen(u.toDouble(), lo.toDouble()).first.toFloat()
++            assertTrue(abs(x - (42f + 491f * u)) < 1e-4f)
++        }
++        for (v in listOf(lo, 0f, 0.5f, 1f, hi)) {
++            val y = 42f + view.toScreen(0.0, v.toDouble()).second.toFloat()
++            assertTrue(abs(y - (h / 2f - (v - c) * s)) < 1e-4f)
++            val back = view.toData(0.0, (y - 42f).toDouble()).second.toFloat()
++            assertTrue(abs(back - v) < 1e-5f)
++        }
++    }
++}

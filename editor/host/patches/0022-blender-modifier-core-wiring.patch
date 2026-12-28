@@ -1,0 +1,1472 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/media/BlenderCoreTest.kt b/android/src/test/kotlin/app/absentmotion/media/BlenderCoreTest.kt
+new file mode 100644
+index 0000000..7a2c092
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/media/BlenderCoreTest.kt
+@@ -0,0 +1,221 @@
++package app.absentmotion.media
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import kotlin.math.abs
++
++/**
++ * Golden vectors from the Python original (editor/foundation/blender.py),
++ * recorded in editor/verify/golden_blender.json by
++ * editor/tools/gen_golden_blender.py. Tolerance 1e-9: both sides are
++ * double precision, so only summation-order noise is allowed.
++ */
++class BlenderCoreTest {
++    private fun close(expected: Double, actual: Double, what: String) {
++        assertTrue("$what: expected $expected, got $actual", abs(expected - actual) <= 1e-9)
++    }
++
++    private fun closeVec(expected: DoubleArray, actual: List<BVec3>, what: String) {
++        assertEquals("$what count", expected.size / 3, actual.size)
++        for ((i, v) in actual.withIndex()) {
++            close(expected[i * 3], v.x, "$what[$i].x")
++            close(expected[i * 3 + 1], v.y, "$what[$i].y")
++            close(expected[i * 3 + 2], v.z, "$what[$i].z")
++        }
++    }
++
++    private fun closeBounds(mesh: BMesh, lo: DoubleArray, hi: DoubleArray, what: String) {
++        val (actualLo, actualHi) = mesh.bounds()
++        closeVec(lo, listOf(actualLo), "$what lo")
++        closeVec(hi, listOf(actualHi), "$what hi")
++    }
++
++    @Test
++    fun composeTrsMatchesGolden() {
++        val matrix = bComposeTrs(BVec3(1.0, 2.0, 3.0), BVec3(0.3, -0.2, 0.5), BVec3(2.0, 0.5, 1.5))
++        val expected = doubleArrayOf(1.7201786764100946, -0.25476814330419895, -0.037322668775009754, 1.0, 0.9397378938990306, 0.4051195929351281, -0.5255046882178411, 2.0, 0.39733866159012243, 0.14481473881275778, 1.4044400453762989, 3.0, 0.0, 0.0, 0.0, 1.0)
++        for (i in 0..15) close(expected[i], matrix.m[i], "matrix[$i]")
++        val points = listOf(BVec3(1.0, 0.0, 0.0), BVec3(0.25, -0.5, 2.0), BVec3.ZERO)
++        closeVec(doubleArrayOf(2.720178676410095, 2.9397378938990304, 3.3973386615901227, 1.4827834032046037, 0.9813653005715113, 5.835807386743749, 1.0, 2.0, 3.0), points.map { matrix.apply(it) }, "applied")
++    }
++
++    @Test
++    fun cubeMeshMatchesGolden() {
++        val cube = BMesh.cube(2.0)
++        assertEquals(8, cube.vertices.size)
++        assertEquals(12, cube.edges.size)
++        assertEquals(6, cube.faces.size)
++        close(8.0, cube.volume(), "cube volume")
++        closeBounds(cube, doubleArrayOf(-1.0, -1.0, -1.0), doubleArrayOf(1.0, 1.0, 1.0), "cube")
++        closeVec(doubleArrayOf(-0.5773502691896258, -0.5773502691896258, -0.5773502691896258, 0.5773502691896258, -0.5773502691896258, -0.5773502691896258, -0.5773502691896258, 0.5773502691896258, -0.5773502691896258, 0.5773502691896258, 0.5773502691896258, -0.5773502691896258, -0.5773502691896258, -0.5773502691896258, 0.5773502691896258, 0.5773502691896258, -0.5773502691896258, 0.5773502691896258, -0.5773502691896258, 0.5773502691896258, 0.5773502691896258, 0.5773502691896258, 0.5773502691896258, 0.5773502691896258), cube.vertexNormals(), "cube normals")
++        for (face in cube.faces) close(4.0, cube.faceArea(face), "cube face area")
++    }
++
++    @Test
++    fun mirrorAndArrayMatchGolden() {
++        val offset = BMesh.cube(2.0, BVec3(1.5, 0.0, 0.0))
++        val mirrored = bModifierMirror(offset, axis = 0)
++        assertEquals(16, mirrored.vertices.size)
++        assertEquals(12, mirrored.faces.size)
++        close(15.999999999999993, mirrored.volume(), "mirror volume")
++        closeBounds(mirrored, doubleArrayOf(-2.5, -1.0, -1.0), doubleArrayOf(2.5, 1.0, 1.0), "mirror")
++
++        // Vertices on the mirror plane are shared, not duplicated.
++        val onPlane = bModifierMirror(BMesh.cube(2.0, BVec3(1.0, 0.0, 0.0)), axis = 0)
++        assertEquals(12, onPlane.vertices.size)
++        assertEquals(12, onPlane.faces.size)
++
++        val cube = BMesh.cube(2.0)
++        val arrayed = bModifierArray(cube, count = 3, offset = BVec3(0.0, 0.5, 0.0),
++            relativeOffset = BVec3(1.0, 0.0, 0.0))
++        assertEquals(24, arrayed.vertices.size)
++        assertEquals(18, arrayed.faces.size)
++        close(24.0, arrayed.volume(), "array volume")
++        closeBounds(arrayed, doubleArrayOf(-1.0, -1.0, -1.0), doubleArrayOf(5.0, 2.0, 1.0), "array")
++    }
++
++    @Test
++    fun subdivisionMatchesGolden() {
++        val cube = BMesh.cube(2.0)
++        val level1 = bModifierSubdivision(cube, 1)
++        assertEquals(26, level1.vertices.size)
++        assertEquals(24, level1.faces.size)
++        assertTrue(level1.faces.all { it.size == 4 })
++        close(3.3333333333333366, level1.volume(), "subdivision 1 volume")
++        closeVec(doubleArrayOf(-0.5555555555555555, -0.5555555555555555, -0.5555555555555555, 0.5555555555555555, -0.5555555555555555, -0.5555555555555555, -0.5555555555555555, 0.5555555555555555, -0.5555555555555555, 0.5555555555555555, 0.5555555555555555, -0.5555555555555555, -0.5555555555555555, -0.5555555555555555, 0.5555555555555555, 0.5555555555555555, -0.5555555555555555, 0.5555555555555555, -0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 0.0, -0.75, -0.75, -0.75, 0.0, -0.75, -0.75, -0.75, 0.0, 0.75, 0.0, -0.75, 0.75, -0.75, 0.0, 0.0, 0.75, -0.75, -0.75, 0.75, 0.0, 0.75, 0.75, 0.0, 0.0, -0.75, 0.75, -0.75, 0.0, 0.75, 0.75, 0.0, 0.75, 0.0, 0.75, 0.75, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0), level1.vertices, "subdivision 1 vertices")
++        closeVec(doubleArrayOf(-0.5773502691896258, -0.5773502691896257, -0.5773502691896258, 0.5773502691896257, -0.5773502691896257, -0.5773502691896257, -0.5773502691896257, 0.5773502691896257, -0.5773502691896257, 0.5773502691896258, 0.5773502691896257, -0.5773502691896258, -0.5773502691896257, -0.5773502691896257, 0.5773502691896257, 0.5773502691896258, -0.5773502691896257, 0.5773502691896258, -0.5773502691896258, 0.5773502691896257, 0.5773502691896258, 0.5773502691896257, 0.5773502691896257, 0.5773502691896257, 3.353212505712102e-17, -0.7071067811865475, -0.7071067811865476, -0.7071067811865476, 3.353212505712102e-17, -0.7071067811865475, -0.7071067811865475, -0.7071067811865476, 3.353212505712102e-17, 0.7071067811865476, -3.353212505712102e-17, -0.7071067811865475, 0.7071067811865475, -0.7071067811865476, -3.353212505712102e-17, -3.353212505712102e-17, 0.7071067811865475, -0.7071067811865476, -0.7071067811865475, 0.7071067811865476, -3.353212505712102e-17, 0.7071067811865475, 0.7071067811865476, 3.353212505712102e-17, -3.353212505712102e-17, -0.7071067811865475, 0.7071067811865476, -0.7071067811865476, -3.353212505712102e-17, 0.7071067811865475, 0.7071067811865476, 3.353212505712102e-17, 0.7071067811865475, 3.353212505712102e-17, 0.7071067811865475, 0.7071067811865476, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0), level1.vertexNormals(), "subdivision 1 normals")
++
++        val level2 = bModifierSubdivision(cube, 2)
++        assertEquals(98, level2.vertices.size)
++        assertEquals(96, level2.faces.size)
++        close(2.800937647355113, level2.volume(), "subdivision 2 volume")
++        closeVec(doubleArrayOf(-0.5092592592592592, -0.5092592592592592, -0.5092592592592592), listOf(level2.vertices[0]), "subdivision 2 vertex 0")
++        closeVec(doubleArrayOf(0.0, -0.3506944444444444, -0.8194444444444444), listOf(level2.vertices[50]), "subdivision 2 vertex 50")
++    }
++
++    @Test
++    fun booleanAndStackMatchGolden() {
++        val cube = BMesh.cube(2.0)
++        val other = BMesh.cube(2.0, BVec3(1.0, 0.0, 0.0))
++        close(3.9999999999999996, bModifierBoolean(cube, other, "intersect").volume(), "intersect")
++        close(12.0, bModifierBoolean(cube, other, "union").volume(), "union")
++        val difference = bModifierBoolean(cube, other, "difference")
++        close(3.9999999999999996, difference.volume(), "difference")
++        closeBounds(difference, doubleArrayOf(-1.0, -1.0, -1.0), doubleArrayOf(0.0, 1.0, 1.0), "difference")
++        close(8.0, bModifierBoolean(cube, BMesh.cube(2.0, BVec3(10.0, 0.0, 0.0)), "difference").volume(),
++            "disjoint difference")
++
++        val stacked = applyBModifierStack(
++            BMesh.cube(2.0, BVec3(1.5, 0.0, 0.0)),
++            listOf(BModifierSpec("mirror", axis = 0), BModifierSpec("subdivision", levels = 1)),
++        )
++        assertEquals(52, stacked.vertices.size)
++        assertEquals(48, stacked.faces.size)
++        close(6.666666666666662, stacked.volume(), "stack volume")
++
++        val disabled = applyBModifierStack(
++            cube,
++            listOf(
++                BModifierSpec("array", count = 4, offset = BVec3(3.0, 0.0, 0.0), enabled = false),
++                BModifierSpec("mirror", axis = 1),
++            ),
++        )
++        assertEquals(16, disabled.vertices.size)
++    }
++
++    @Test
++    fun specEncodingRoundTrips() {
++        val stack = listOf(
++            BModifierSpec("mirror", axis = 2),
++            BModifierSpec("array", count = 3, offset = BVec3(0.0, 1.0, 0.0)),
++            BModifierSpec("subdivision", levels = 2, enabled = false),
++            BModifierSpec("boolean", operation = "difference", boxSize = 1.5),
++        )
++        val encoded = BModifierSpec.encodeStack(stack)
++        assertEquals("mirror,2,1;array,3,0,1,0,1;subdivision,2,0;boolean,difference,1.5,1", encoded)
++        assertEquals(stack, BModifierSpec.decodeStack(encoded))
++        assertEquals(emptyList<BModifierSpec>(), BModifierSpec.decodeStack(""))
++        assertEquals(emptyList<BModifierSpec>(), BModifierSpec.decodeStack("nonsense;mirror,9,1"))
++    }
++
++    @Test
++    fun modelKeyCarriesModifiers() {
++        val key = modelKey("file:///m/a.glb", MODEL_SKIN_POSE,
++            listOf(1 to "paint.png"), "mirror,0,1;subdivision,1,1")
++        assertEquals("file:///m/a.glb", modelSource(key))
++        assertTrue(modelSkinned(key))
++        assertEquals(mapOf(1 to "paint.png"), modelLooks(key))
++        assertEquals(
++            listOf(BModifierSpec("mirror", axis = 0), BModifierSpec("subdivision", levels = 1)),
++            modelModifiers(key),
++        )
++        // Without modifiers the key is byte-identical to the old format.
++        assertEquals("skin:file:///m/a.glb", modelKey("file:///m/a.glb", MODEL_SKIN_POSE))
++        assertEquals(emptyList<BModifierSpec>(),
++            modelModifiers(modelKey("file:///m/a.glb", MODEL_SKIN_POSE)))
++    }
++
++    /** Host cube mesh: 8 vertices, 12 triangles, unit bounds. */
++    private fun hostCube(): Mesh {
++        val b = BMesh.cube(1.0)
++        val triangles = ArrayList<Int>()
++        val slots = ArrayList<Int>()
++        val parts = ArrayList<Int>()
++        for ((f, face) in b.faces.withIndex()) {
++            triangles += face[0]; triangles += face[1]; triangles += face[2]
++            triangles += face[0]; triangles += face[2]; triangles += face[3]
++            slots += f % 2; slots += f % 2
++            parts += f; parts += f
++        }
++        return Mesh(
++            FloatArray(24) { b.vertices[it / 3][it % 3].toFloat() },
++            FloatArray(24) { b.vertexNormals()[it / 3][it % 3].toFloat() },
++            FloatArray(16) { 0.25f },
++            IntArray(8) { -1 },
++            triangles.toIntArray(),
++            slots.toIntArray(),
++            emptyList(),
++            false,
++            parts.toIntArray(),
++            emptyList(),
++            null,
++        )
++    }
++
++    @Test
++    fun adapterAppliesStackToHostMesh() {
++        val cube = hostCube()
++        assertEquals(cube, cube.withBlenderModifiers(emptyList()))
++
++        val mirrored = cube.withBlenderModifiers(listOf(BModifierSpec("mirror", axis = 0)))
++        assertEquals(16, mirrored.vertexCount)
++        assertEquals(24, mirrored.triangleCount)
++        // Mirrored copies flip their normal x component and keep slots.
++        for (v in 8 until 16) {
++            assertEquals(-cube.normals[(v - 8) * 3], mirrored.normals[v * 3], 1e-6f)
++        }
++        assertEquals(cube.slots.toList(), mirrored.slots.take(12))
++        assertEquals(cube.slots.toList(), mirrored.slots.drop(12))
++
++        val arrayed = cube.withBlenderModifiers(
++            listOf(BModifierSpec("array", count = 2, offset = BVec3(1.0, 0.0, 0.0))))
++        assertEquals(16, arrayed.vertexCount)
++        assertEquals(24, arrayed.triangleCount)
++        var maxX = Float.NEGATIVE_INFINITY
++        for (v in 0 until arrayed.vertexCount) maxX = maxOf(maxX, arrayed.positions[v * 3])
++        assertEquals(1.5f, maxX, 1e-6f)
++
++        // Triangle cube subdivides to 8 + 18 edge + 12 face points,
++        // 36 quads triangulated to 72 triangles.
++        val subdivided = cube.withBlenderModifiers(listOf(BModifierSpec("subdivision", levels = 1)))
++        assertEquals(38, subdivided.vertexCount)
++        assertEquals(72, subdivided.triangleCount)
++        for (v in 0 until subdivided.vertexCount) {
++            val n = subdivided.normals
++            val length = kotlin.math.sqrt(
++                n[v * 3] * n[v * 3] + n[v * 3 + 1] * n[v * 3 + 1] + n[v * 3 + 2] * n[v * 3 + 2])
++            assertEquals(1f, length, 1e-5f)
++        }
++    }
++}
+diff --git a/shared/cpp/scene.cpp b/shared/cpp/scene.cpp
+index c958b17..bf8b9da 100644
+--- a/shared/cpp/scene.cpp
++++ b/shared/cpp/scene.cpp
+@@ -594,6 +594,10 @@ bool ParseLayer(const XmlNode& node, int fps, Layer* out) {
+             if (index && tint && *tint == '#') l.tints.emplace_back(atoi(index), (uint32_t)strtoul(tint + 1, nullptr, 16));
+         }
+         if (!looks.empty()) l.mediaUri += "\x1e" + looks;
++        // Modifier stack, byte-identical to the Kotlin model key
++        // (media/Models.kt modelKey): raw `modifiers` attribute text.
++        const std::string modifiers = StrAttr(*n, "modifiers");
++        if (!modifiers.empty()) l.mediaUri += "\x1c" + modifiers;
+     }
+     l.video = l.fillType == "media" && StrAttr(*n, "fillImage").empty() && !l.mediaUri.empty();
+     l.mediaFillMode = StrAttr(*n, "mediaFillMode");
+diff --git a/shared/kotlin/app/absentmotion/media/BlenderCore.kt b/shared/kotlin/app/absentmotion/media/BlenderCore.kt
+new file mode 100644
+index 0000000..5d62f9e
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/media/BlenderCore.kt
+@@ -0,0 +1,980 @@
++package app.absentmotion.media
++
++import kotlin.math.cos
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++/**
++ * Blender foundation core, ported 1:1 (double precision) from the Python
++ * reference in editor/foundation/blender.py: mat4/TRS, polygon mesh data
++ * and the modifier stack (mirror / array / Catmull-Clark subdivision /
++ * boolean at AABB level).
++ *
++ * Wired into the host through [Mesh.withBlenderModifiers], which the
++ * model-import path (loadModel) applies to every imported OBJ/glTF mesh
++ * whose layer carries a modifier stack; the stack itself is authored in
++ * the model panel and stored in the layer's `modifiers` attribute.
++ *
++ * Not ported yet (no host entry point reaches them): Scene/SceneObject
++ * evaluation, MaterialNodes, FCurve/Action/NLA and render tiling. Pose
++ * evaluation and shading run in C++ (shared/cpp/model.cpp), and the host
++ * has no NLA strip authoring or material-node graph yet.
++ *
++ * Conventions follow the Python original: Z up, right-handed, Euler XYZ
++ * order, matrices are 4x4 row-major applied as M @ [x, y, z, 1].
++ */
++
++data class BVec3(val x: Double, val y: Double, val z: Double) {
++    operator fun plus(other: BVec3) = BVec3(x + other.x, y + other.y, z + other.z)
++    operator fun minus(other: BVec3) = BVec3(x - other.x, y - other.y, z - other.z)
++    operator fun times(scale: Double) = BVec3(x * scale, y * scale, z * scale)
++    operator fun get(axis: Int) = when (axis) { 0 -> x; 1 -> y; else -> z }
++    fun withAxis(axis: Int, value: Double) = when (axis) {
++        0 -> BVec3(value, y, z); 1 -> BVec3(x, value, z); else -> BVec3(x, y, value)
++    }
++    fun dot(other: BVec3) = x * other.x + y * other.y + z * other.z
++    fun cross(other: BVec3) = BVec3(
++        y * other.z - z * other.y,
++        z * other.x - x * other.z,
++        x * other.y - y * other.x,
++    )
++    fun length() = sqrt(dot(this))
++
++    companion object { val ZERO = BVec3(0.0, 0.0, 0.0) }
++}
++
++private fun bAvg(points: List<BVec3>): BVec3 {
++    var sum = BVec3.ZERO
++    for (p in points) sum += p
++    return sum * (1.0 / points.size)
++}
++
++/** 4x4 row-major matrix, applied as M @ [x, y, z, 1] with w divide. */
++class BMat4(val m: DoubleArray) {
++    init { require(m.size == 16) { "BMat4 needs 16 elements" } }
++    operator fun get(row: Int, col: Int) = m[row * 4 + col]
++
++    operator fun times(other: BMat4): BMat4 {
++        val out = DoubleArray(16)
++        for (i in 0..3) for (j in 0..3) {
++            var sum = 0.0
++            for (k in 0..3) sum += this[i, k] * other[k, j]
++            out[i * 4 + j] = sum
++        }
++        return BMat4(out)
++    }
++
++    fun apply(p: BVec3): BVec3 {
++        val w = this[3, 0] * p.x + this[3, 1] * p.y + this[3, 2] * p.z + this[3, 3]
++        return BVec3(
++            (this[0, 0] * p.x + this[0, 1] * p.y + this[0, 2] * p.z + this[0, 3]) / w,
++            (this[1, 0] * p.x + this[1, 1] * p.y + this[1, 2] * p.z + this[1, 3]) / w,
++            (this[2, 0] * p.x + this[2, 1] * p.y + this[2, 2] * p.z + this[2, 3]) / w,
++        )
++    }
++
++    companion object {
++        fun identity() = BMat4(doubleArrayOf(
++            1.0, 0.0, 0.0, 0.0,
++            0.0, 1.0, 0.0, 0.0,
++            0.0, 0.0, 1.0, 0.0,
++            0.0, 0.0, 0.0, 1.0,
++        ))
++    }
++}
++
++/** T @ Rz @ Ry @ Rx @ S (Blender 'XYZ' Euler). */
++fun bComposeTrs(
++    location: BVec3 = BVec3.ZERO,
++    rotationEuler: BVec3 = BVec3.ZERO,
++    scale: BVec3 = BVec3(1.0, 1.0, 1.0),
++): BMat4 {
++    val (rx, ry, rz) = rotationEuler
++    val cx = cos(rx); val sx = sin(rx)
++    val cy = cos(ry); val sy = sin(ry)
++    val cz = cos(rz); val sz = sin(rz)
++    val rotX = BMat4(doubleArrayOf(
++        1.0, 0.0, 0.0, 0.0, 0.0, cx, -sx, 0.0, 0.0, sx, cx, 0.0, 0.0, 0.0, 0.0, 1.0))
++    val rotY = BMat4(doubleArrayOf(
++        cy, 0.0, sy, 0.0, 0.0, 1.0, 0.0, 0.0, -sy, 0.0, cy, 0.0, 0.0, 0.0, 0.0, 1.0))
++    val rotZ = BMat4(doubleArrayOf(
++        cz, -sz, 0.0, 0.0, sz, cz, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0))
++    val scl = BMat4(doubleArrayOf(
++        scale.x, 0.0, 0.0, 0.0, 0.0, scale.y, 0.0, 0.0,
++        0.0, 0.0, scale.z, 0.0, 0.0, 0.0, 0.0, 1.0))
++    val trn = BMat4(doubleArrayOf(
++        1.0, 0.0, 0.0, location.x, 0.0, 1.0, 0.0, location.y,
++        0.0, 0.0, 1.0, location.z, 0.0, 0.0, 0.0, 1.0))
++    return trn * (rotZ * (rotY * (rotX * scl)))
++}
++
++/** Polygon mesh: vertices, edges and n-gon faces (Blender Mesh data). */
++class BMesh(
++    val vertices: List<BVec3>,
++    val edges: List<Pair<Int, Int>>,
++    val faces: List<IntArray>,
++) {
++    fun validate(): Boolean {
++        val n = vertices.size
++        for (e in edges) {
++            require(e.first in 0 until n && e.second in 0 until n) { "bad edge $e" }
++        }
++        for (f in faces) {
++            require(f.size >= 3 && f.toSet().size == f.size && f.all { it in 0 until n }) {
++                "bad face ${f.contentToString()}"
++            }
++        }
++        return true
++    }
++
++    fun bounds(): Pair<BVec3, BVec3> {
++        require(vertices.isNotEmpty()) { "empty mesh" }
++        var lo = vertices[0]
++        var hi = vertices[0]
++        for (v in vertices) {
++            lo = BVec3(min(lo.x, v.x), min(lo.y, v.y), min(lo.z, v.z))
++            hi = BVec3(max(hi.x, v.x), max(hi.y, v.y), max(hi.z, v.z))
++        }
++        return lo to hi
++    }
++
++    /** Newell's method (robust for non-planar polygons). */
++    fun faceNormal(face: IntArray): BVec3 {
++        var nx = 0.0; var ny = 0.0; var nz = 0.0
++        for (i in face.indices) {
++            val a = vertices[face[i]]
++            val b = vertices[face[(i + 1) % face.size]]
++            nx += (a.y - b.y) * (a.z + b.z)
++            ny += (a.z - b.z) * (a.x + b.x)
++            nz += (a.x - b.x) * (a.y + b.y)
++        }
++        val n = sqrt(nx * nx + ny * ny + nz * nz)
++        return if (n == 0.0) BVec3.ZERO else BVec3(nx / n, ny / n, nz / n)
++    }
++
++    fun faceArea(face: IntArray): Double {
++        var total = 0.0
++        val p0 = vertices[face[0]]
++        for (i in 1 until face.size - 1) {
++            val c = (vertices[face[i]] - p0).cross(vertices[face[i + 1]] - p0)
++            total += 0.5 * sqrt(c.dot(c))
++        }
++        return total
++    }
++
++    fun vertexNormals(): List<BVec3> {
++        val acc = Array(vertices.size) { DoubleArray(3) }
++        for (f in faces) {
++            val n = faceNormal(f)
++            val w = faceArea(f)
++            for (i in f) {
++                acc[i][0] += n.x * w; acc[i][1] += n.y * w; acc[i][2] += n.z * w
++            }
++        }
++        return acc.map { a ->
++            val len = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
++            if (len > 0) BVec3(a[0] / len, a[1] / len, a[2] / len) else BVec3(0.0, 0.0, 1.0)
++        }
++    }
++
++    /** Signed volume via divergence theorem (fan triangulation). */
++    fun volume(): Double {
++        var total = 0.0
++        for (f in faces) {
++            val p0 = vertices[f[0]]
++            for (i in 1 until f.size - 1) {
++                total += p0.dot(vertices[f[i]].cross(vertices[f[i + 1]])) / 6.0
++            }
++        }
++        return total
++    }
++
++    fun transformed(matrix: BMat4) = BMesh(vertices.map { matrix.apply(it) }, edges, faces)
++
++    fun merged(other: BMesh): BMesh {
++        val off = vertices.size
++        return BMesh(
++            vertices + other.vertices,
++            edges + other.edges.map { (it.first + off) to (it.second + off) },
++            faces + other.faces.map { f -> IntArray(f.size) { f[it] + off } },
++        )
++    }
++
++    companion object {
++        fun cube(size: Double = 2.0, center: BVec3 = BVec3.ZERO): BMesh {
++            val h = size / 2
++            val v = ArrayList<BVec3>(8)
++            for (dz in listOf(-h, h)) for (dy in listOf(-h, h)) for (dx in listOf(-h, h)) {
++                v += BVec3(center.x + dx, center.y + dy, center.z + dz)
++            }
++            // outward-wound quads
++            val faces = listOf(
++                intArrayOf(0, 2, 3, 1), intArrayOf(4, 5, 7, 6),
++                intArrayOf(0, 1, 5, 4), intArrayOf(2, 6, 7, 3),
++                intArrayOf(0, 4, 6, 2), intArrayOf(1, 3, 7, 5),
++            )
++            val edges = sortedSetOf(compareBy<Pair<Int, Int>>({ it.first }, { it.second }))
++            for (f in faces) for (i in f.indices) {
++                val a = f[i]; val b = f[(i + 1) % f.size]
++                edges += min(a, b) to max(a, b)
++            }
++            return BMesh(v, edges.toList(), faces)
++        }
++
++        fun fromAabb(lo: BVec3, hi: BVec3): BMesh {
++            val cx = (lo.x + hi.x) / 2; val cy = (lo.y + hi.y) / 2; val cz = (lo.z + hi.z) / 2
++            val sx = hi.x - lo.x; val sy = hi.y - lo.y; val sz = hi.z - lo.z
++            val m = cube(2.0, BVec3(cx, cy, cz))
++            return BMesh(
++                m.vertices.map {
++                    BVec3(cx + (it.x - cx) * sx / 2, cy + (it.y - cy) * sy / 2, cz + (it.z - cz) * sz / 2)
++                },
++                m.edges, m.faces,
++            )
++        }
++    }
++}
++
++private fun bEdgesOf(mesh: BMesh): List<Pair<Int, Int>> {
++    val es = sortedSetOf(compareBy<Pair<Int, Int>>({ it.first }, { it.second }))
++    for (f in mesh.faces) for (i in f.indices) {
++        val a = f[i]; val b = f[(i + 1) % f.size]
++        es += min(a, b) to max(a, b)
++    }
++    for (e in mesh.edges) es += min(e.first, e.second) to max(e.first, e.second)
++    return es.toList()
++}
++
++/**
++ * A modifier result plus the provenance the host adapter needs to carry
++ * per-vertex attributes (uv/color/normal/skin) and per-face material
++ * slots across the modifier: [weights] is, per output vertex, the sparse
++ * linear combination of input vertices that produced it (empty = no
++ * source, e.g. boolean boxes); [faceSource] is the input face each
++ * output face came from (-1 = none); [flipped] marks mirror copies whose
++ * normals must flip along the mirror axis.
++ */
++class BModified(
++    val mesh: BMesh,
++    val weights: List<Map<Int, Double>>,
++    val faceSource: IntArray,
++    val flipped: BooleanArray,
++)
++
++private fun identityWeights(count: Int): List<Map<Int, Double>> =
++    List(count) { mapOf(it to 1.0) }
++
++/**
++ * Mirror across the plane coord[axis]=0. Vertices on the plane are
++ * shared (merged); mirrored faces flip winding to stay outward.
++ */
++fun bMirrorTracked(mesh: BMesh, axis: Int = 0, mergeTolerance: Double = 1e-6): BModified {
++    val verts = mesh.vertices.toMutableList()
++    val weights = identityWeights(mesh.vertices.size).toMutableList()
++    val flipped = BooleanArray(mesh.vertices.size).toMutableList()
++    val indexMap = IntArray(mesh.vertices.size)
++    for ((i, v) in mesh.vertices.withIndex()) {
++        if (kotlin.math.abs(v[axis]) <= mergeTolerance) {
++            indexMap[i] = i
++        } else {
++            indexMap[i] = verts.size
++            verts += v.withAxis(axis, -v[axis])
++            weights += mapOf(i to 1.0)
++            flipped += true
++        }
++    }
++    val faces = mesh.faces.toMutableList()
++    for (f in mesh.faces) {
++        faces += IntArray(f.size) { indexMap[f[f.size - 1 - it]] }
++    }
++    val out = BMesh(verts, emptyList(), faces)
++    val withEdges = BMesh(verts, bEdgesOf(out), faces)
++    val faceSource = if (mesh.faces.isEmpty()) IntArray(0)
++        else IntArray(faces.size) { it % mesh.faces.size }
++    return BModified(withEdges, weights, faceSource, flipped.toBooleanArray())
++}
++
++fun bModifierMirror(mesh: BMesh, axis: Int = 0, mergeTolerance: Double = 1e-6): BMesh =
++    bMirrorTracked(mesh, axis, mergeTolerance).mesh
++
++/**
++ * Linear array. [relativeOffset] multiplies the mesh bounds size
++ * (Blender's Relative Offset), added to the constant [offset].
++ */
++fun bArrayTracked(
++    mesh: BMesh,
++    count: Int = 2,
++    offset: BVec3 = BVec3.ZERO,
++    relativeOffset: BVec3? = null,
++): BModified {
++    require(count >= 1) { "array count must be >= 1" }
++    var step = offset
++    if (relativeOffset != null) {
++        val (lo, hi) = mesh.bounds()
++        step = BVec3(
++            step.x + relativeOffset.x * (hi.x - lo.x),
++            step.y + relativeOffset.y * (hi.y - lo.y),
++            step.z + relativeOffset.z * (hi.z - lo.z),
++        )
++    }
++    var result = mesh
++    for (c in 1 until count) {
++        // Same translation the Python original applies per copy, expressed
++        // through the TRS core so both paths share one transform.
++        result = result.merged(mesh.transformed(bComposeTrs(location = step * c.toDouble())))
++    }
++    val weights = ArrayList<Map<Int, Double>>(result.vertices.size)
++    repeat(count) { weights += identityWeights(mesh.vertices.size) }
++    val faceSource = if (mesh.faces.isEmpty()) IntArray(0)
++        else IntArray(result.faces.size) { it % mesh.faces.size }
++    return BModified(result, weights, faceSource, BooleanArray(result.vertices.size))
++}
++
++fun bModifierArray(
++    mesh: BMesh,
++    count: Int = 2,
++    offset: BVec3 = BVec3.ZERO,
++    relativeOffset: BVec3? = null,
++): BMesh = bArrayTracked(mesh, count, offset, relativeOffset).mesh
++
++private fun addWeighted(into: MutableMap<Int, Double>, weights: Map<Int, Double>, scale: Double) {
++    for ((index, w) in weights) into[index] = (into[index] ?: 0.0) + w * scale
++}
++
++/**
++ * One Catmull-Clark level (general n-gon form).
++ *
++ * Face point F = centroid; edge point E = avg(endpoints, adjacent F);
++ * vertex point V' = (avg F + 2*avg edge-midpoints + (n-3)V) / n for
++ * interior vertices of valence n; boundary vertices use the curve rule
++ * (6V + neighbours)/8. Output is all quads.
++ */
++fun bSubdivisionOnceTracked(mesh: BMesh): BModified {
++    mesh.validate()
++    val facePts = mesh.faces.map { f -> bAvg(f.map { mesh.vertices[it] }) }
++    val faceWeights = mesh.faces.map { f ->
++        val w = 1.0 / f.size
++        f.associateWith { w }
++    }
++    val edgeFaces = LinkedHashMap<Pair<Int, Int>, MutableList<Int>>()
++    val vertFaces = Array(mesh.vertices.size) { ArrayList<Int>() }
++    val vertEdges = Array(mesh.vertices.size) { LinkedHashSet<Pair<Int, Int>>() }
++    for ((fi, f) in mesh.faces.withIndex()) {
++        for (i in f) vertFaces[i] += fi
++        for (k in f.indices) {
++            val a = f[k]; val b = f[(k + 1) % f.size]
++            val e = min(a, b) to max(a, b)
++            edgeFaces.getOrPut(e) { ArrayList() } += fi
++            vertEdges[e.first] += e
++            vertEdges[e.second] += e
++        }
++    }
++
++    val sortedEdges = edgeFaces.keys.sortedWith(compareBy({ it.first }, { it.second }))
++    val edgePts = HashMap<Pair<Int, Int>, BVec3>()
++    val edgeWeights = HashMap<Pair<Int, Int>, Map<Int, Double>>()
++    for (e in sortedEdges) {
++        val fis = edgeFaces.getValue(e)
++        if (fis.size == 2) {
++            edgePts[e] = bAvg(listOf(mesh.vertices[e.first], mesh.vertices[e.second]) +
++                fis.map { facePts[it] })
++            val w = HashMap<Int, Double>()
++            w[e.first] = (w[e.first] ?: 0.0) + 0.25
++            w[e.second] = (w[e.second] ?: 0.0) + 0.25
++            for (fi in fis) addWeighted(w, faceWeights[fi], 0.25)
++            edgeWeights[e] = w
++        } else {
++            // boundary edge (1 adjacent face): midpoint rule
++            edgePts[e] = bAvg(listOf(mesh.vertices[e.first], mesh.vertices[e.second]))
++            edgeWeights[e] = mapOf(e.first to 0.5, e.second to 0.5)
++        }
++    }
++
++    val vertPts = ArrayList<BVec3>(mesh.vertices.size)
++    val vertWeights = ArrayList<Map<Int, Double>>(mesh.vertices.size)
++    for ((i, v) in mesh.vertices.withIndex()) {
++        val boundary = vertEdges[i].filter { edgeFaces.getValue(it).size == 1 }
++        if (boundary.isNotEmpty()) {
++            val neighbours = boundary.map { if (it.first == i) it.second else it.first }
++            if (neighbours.size == 2) {
++                // boundary curve rule: (6V + both neighbours) / 8
++                val a = mesh.vertices[neighbours[0]]
++                val b = mesh.vertices[neighbours[1]]
++                vertPts += BVec3(
++                    (6 * v.x + a.x + b.x) / 8,
++                    (6 * v.y + a.y + b.y) / 8,
++                    (6 * v.z + a.z + b.z) / 8,
++                )
++                val w = HashMap<Int, Double>()
++                w[i] = 6.0 / 8
++                w[neighbours[0]] = (w[neighbours[0]] ?: 0.0) + 1.0 / 8
++                w[neighbours[1]] = (w[neighbours[1]] ?: 0.0) + 1.0 / 8
++                vertWeights += w
++            } else {
++                vertPts += v // corner / non-manifold: keep
++                vertWeights += mapOf(i to 1.0)
++            }
++            continue
++        }
++        val n = vertFaces[i].size
++        if (n == 0) {
++            vertPts += v
++            vertWeights += mapOf(i to 1.0)
++            continue
++        }
++        val fAvg = bAvg(vertFaces[i].map { facePts[it] })
++        val mids = vertEdges[i].map { e -> bAvg(listOf(mesh.vertices[e.first], mesh.vertices[e.second])) }
++        val rAvg = bAvg(mids)
++        vertPts += BVec3(
++            (fAvg.x + 2 * rAvg.x + (n - 3) * v.x) / n,
++            (fAvg.y + 2 * rAvg.y + (n - 3) * v.y) / n,
++            (fAvg.z + 2 * rAvg.z + (n - 3) * v.z) / n,
++        )
++        val w = HashMap<Int, Double>()
++        for (fi in vertFaces[i]) addWeighted(w, faceWeights[fi], 1.0 / (n * vertFaces[i].size))
++        val edgeCount = vertEdges[i].size
++        for (e in vertEdges[i]) {
++            val scale = 2.0 / (n * edgeCount) * 0.5
++            w[e.first] = (w[e.first] ?: 0.0) + scale
++            w[e.second] = (w[e.second] ?: 0.0) + scale
++        }
++        w[i] = (w[i] ?: 0.0) + (n - 3).toDouble() / n
++        vertWeights += w
++    }
++
++    val verts = vertPts + sortedEdges.map { edgePts.getValue(it) } + facePts
++    val weights = vertWeights + sortedEdges.map { edgeWeights.getValue(it) } + faceWeights
++    val edgeIndex = HashMap<Pair<Int, Int>, Int>()
++    sortedEdges.forEachIndexed { j, e -> edgeIndex[e] = vertPts.size + j }
++    val faces = ArrayList<IntArray>()
++    val faceSource = ArrayList<Int>()
++    for ((fi, f) in mesh.faces.withIndex()) {
++        val facePoint = vertPts.size + sortedEdges.size + fi
++        for (k in f.indices) {
++            val cur = f[k]
++            val nxt = f[(k + 1) % f.size]
++            val prv = f[(k - 1 + f.size) % f.size]
++            val eNext = edgeIndex.getValue(min(cur, nxt) to max(cur, nxt))
++            val ePrev = edgeIndex.getValue(min(prv, cur) to max(prv, cur))
++            faces += intArrayOf(cur, eNext, facePoint, ePrev)
++            faceSource += fi
++        }
++    }
++    val out = BMesh(verts, emptyList(), faces)
++    val withEdges = BMesh(verts, bEdgesOf(out), faces)
++    return BModified(withEdges, weights, faceSource.toIntArray(), BooleanArray(verts.size))
++}
++
++fun bModifierSubdivision(mesh: BMesh, levels: Int = 1): BMesh {
++    require(levels >= 0) { "levels must be >= 0" }
++    var result = mesh
++    repeat(levels) { result = bSubdivisionOnceTracked(result).mesh }
++    return result
++}
++
++private fun bAabbIntersect(aLo: BVec3, aHi: BVec3, bLo: BVec3, bHi: BVec3): Pair<BVec3, BVec3>? {
++    val lo = BVec3(max(aLo.x, bLo.x), max(aLo.y, bLo.y), max(aLo.z, bLo.z))
++    val hi = BVec3(min(aHi.x, bHi.x), min(aHi.y, bHi.y), min(aHi.z, bHi.z))
++    if (hi.x <= lo.x || hi.y <= lo.y || hi.z <= lo.z) return null
++    return lo to hi
++}
++
++/**
++ * Boolean at AABB level, exact for axis-aligned boxes:
++ * intersect = overlap box; union = bounding box; difference = exact
++ * slab decomposition of A\B (up to 6 boxes) when B overlaps A.
++ */
++fun bBooleanTracked(mesh: BMesh, other: BMesh, operation: String = "union"): BModified {
++    val (aLo, aHi) = mesh.bounds()
++    val (bLo, bHi) = other.bounds()
++    val inter = bAabbIntersect(aLo, aHi, bLo, bHi)
++    val result = when (operation) {
++        "intersect" -> if (inter == null) BMesh(emptyList(), emptyList(), emptyList())
++            else BMesh.fromAabb(inter.first, inter.second)
++        "union" -> BMesh.fromAabb(
++            BVec3(min(aLo.x, bLo.x), min(aLo.y, bLo.y), min(aLo.z, bLo.z)),
++            BVec3(max(aHi.x, bHi.x), max(aHi.y, bHi.y), max(aHi.z, bHi.z)),
++        )
++        "difference" -> {
++            if (inter == null) {
++                BMesh.fromAabb(aLo, aHi)
++            } else {
++                val (iLo, iHi) = inter
++                val slabs = ArrayList<Pair<BVec3, BVec3>>()
++                // carve along each axis sequentially
++                val curLo = doubleArrayOf(aLo.x, aLo.y, aLo.z)
++                val curHi = doubleArrayOf(aHi.x, aHi.y, aHi.z)
++                val inLo = doubleArrayOf(iLo.x, iLo.y, iLo.z)
++                val inHi = doubleArrayOf(iHi.x, iHi.y, iHi.z)
++                for (axis in 0..2) {
++                    if (inLo[axis] > curLo[axis]) {
++                        val hi = curHi.copyOf(); hi[axis] = inLo[axis]
++                        slabs += BVec3(curLo[0], curLo[1], curLo[2]) to BVec3(hi[0], hi[1], hi[2])
++                    }
++                    if (inHi[axis] < curHi[axis]) {
++                        val lo = curLo.copyOf(); lo[axis] = inHi[axis]
++                        slabs += BVec3(lo[0], lo[1], lo[2]) to BVec3(curHi[0], curHi[1], curHi[2])
++                    }
++                    curLo[axis] = max(curLo[axis], inLo[axis])
++                    curHi[axis] = min(curHi[axis], inHi[axis])
++                }
++                var acc = BMesh(emptyList(), emptyList(), emptyList())
++                for ((lo, hi) in slabs) {
++                    if (hi.x > lo.x && hi.y > lo.y && hi.z > lo.z) {
++                        acc = acc.merged(BMesh.fromAabb(lo, hi))
++                    }
++                }
++                acc
++            }
++        }
++        else -> throw IllegalArgumentException("unknown boolean operation '$operation'")
++    }
++    return BModified(
++        result,
++        List(result.vertices.size) { emptyMap() },
++        IntArray(result.faces.size) { -1 },
++        BooleanArray(result.vertices.size),
++    )
++}
++
++fun bModifierBoolean(mesh: BMesh, other: BMesh, operation: String = "union"): BMesh =
++    bBooleanTracked(mesh, other, operation).mesh
++
++/**
++ * One modifier in a layer's stack, as authored in the model panel and
++ * stored in the layer's `modifiers` attribute. [offset] is the array
++ * relative offset (Blender's Relative Offset, in bounds-size units).
++ * The boolean modifier's operand is a centred box of [boxSize]; it is
++ * reachable through the stack encoding but the panel does not offer it,
++ * because the AABB-level result would replace an imported model's
++ * geometry with boxes.
++ */
++data class BModifierSpec(
++    val type: String,
++    val axis: Int = 0,
++    val count: Int = 2,
++    val offset: BVec3 = BVec3(1.0, 0.0, 0.0),
++    val levels: Int = 1,
++    val operation: String = "difference",
++    val boxSize: Double = 1.0,
++    val enabled: Boolean = true,
++) {
++    fun encode(): String {
++        val on = if (enabled) "1" else "0"
++        return when (type) {
++            "mirror" -> "mirror,$axis,$on"
++            "array" -> "array,$count,${num(offset.x)},${num(offset.y)},${num(offset.z)},$on"
++            "subdivision" -> "subdivision,$levels,$on"
++            "boolean" -> "boolean,$operation,${num(boxSize)},$on"
++            else -> "$type,$on"
++        }
++    }
++
++    companion object {
++        private fun num(value: Double): String =
++            if (value == kotlin.math.floor(value) && kotlin.math.abs(value) < 1e15) {
++                value.toLong().toString()
++            } else value.toString()
++
++        /** Parse one encoded modifier; null when malformed or unknown. */
++        fun decode(text: String): BModifierSpec? {
++            val parts = text.split(',')
++            fun intAt(i: Int) = parts.getOrNull(i)?.toIntOrNull()
++            fun doubleAt(i: Int) = parts.getOrNull(i)?.toDoubleOrNull()
++            fun enabledAt(i: Int) = parts.getOrNull(i) != "0"
++            return when (parts.firstOrNull()) {
++                "mirror" -> intAt(1)?.takeIf { it in 0..2 }?.let {
++                    BModifierSpec("mirror", axis = it, enabled = enabledAt(2))
++                }
++                "array" -> {
++                    val count = intAt(1)?.takeIf { it in 1..64 } ?: return null
++                    val x = doubleAt(2) ?: return null
++                    val y = doubleAt(3) ?: return null
++                    val z = doubleAt(4) ?: return null
++                    BModifierSpec("array", count = count, offset = BVec3(x, y, z),
++                        enabled = enabledAt(5))
++                }
++                "subdivision" -> intAt(1)?.takeIf { it in 0..4 }?.let {
++                    BModifierSpec("subdivision", levels = it, enabled = enabledAt(2))
++                }
++                "boolean" -> {
++                    val operation = parts.getOrNull(1)
++                        ?.takeIf { it == "intersect" || it == "union" || it == "difference" }
++                        ?: return null
++                    val box = doubleAt(2)?.takeIf { it > 0 } ?: return null
++                    BModifierSpec("boolean", operation = operation, boxSize = box,
++                        enabled = enabledAt(3))
++                }
++                else -> null
++            }
++        }
++
++        fun encodeStack(stack: List<BModifierSpec>): String =
++            stack.joinToString(";") { it.encode() }
++
++        fun decodeStack(text: String?): List<BModifierSpec> =
++            text?.split(';')?.mapNotNull { decode(it.trim()) } ?: emptyList()
++    }
++}
++
++/** Apply a modifier stack in order, skipping disabled entries. */
++fun applyBModifierStack(mesh: BMesh, stack: List<BModifierSpec>): BMesh {
++    var result = mesh
++    for (spec in stack) {
++        if (!spec.enabled) continue
++        result = when (spec.type) {
++            "mirror" -> bModifierMirror(result, spec.axis)
++            "array" -> bModifierArray(result, spec.count, relativeOffset = spec.offset)
++            "subdivision" -> bModifierSubdivision(result, spec.levels)
++            "boolean" -> bModifierBoolean(result, BMesh.cube(spec.boxSize), spec.operation)
++            else -> throw IllegalArgumentException("unknown modifier '${spec.type}'")
++        }
++    }
++    return result
++}
++
++// ---------------------------------------------------------------------------
++// Host adapter: apply a modifier stack to an imported model mesh, carrying
++// uv/color/normal/material-slot/part and skin attributes across each
++// modifier through the provenance weights above.
++// ---------------------------------------------------------------------------
++
++/** Subdivision stops adding levels past this many faces (pre-decimation). */
++private const val MAX_SUBDIVISION_FACES = 150_000
++
++/** Array/mirror results past this many faces are skipped, not allocated. */
++private const val MAX_MODIFIED_FACES = 2_000_000
++
++private class BSkinState(
++    val bones: List<ModelBone>,
++    val locals: FloatArray,
++    val jointBones: IntArray,
++    val inverseBinds: FloatArray,
++    val normalise: FloatArray,
++    var bind: List<BVec3>,
++    var bindNormals: List<BVec3>,
++    var joints: IntArray,
++    var weights: FloatArray,
++) {
++    /** Bind-space centre the normalised positions were centred on. */
++    fun centre(): BVec3 {
++        val s = normalise[0]
++        if (s == 0f) return BVec3.ZERO
++        return BVec3(
++            (-normalise[12] / s).toDouble(),
++            (-normalise[13] / s).toDouble(),
++            (-normalise[14] / s).toDouble(),
++        )
++    }
++
++    /** Normalised-space length of one bind-space unit. */
++    fun scale(): Double = normalise[0].toDouble()
++}
++
++private class BAttrState(
++    var mesh: BMesh,
++    var normals: List<BVec3>,
++    var uvs: FloatArray,
++    var colors: IntArray,
++    var slots: IntArray,
++    var parts: IntArray,
++    var skin: BSkinState?,
++) {
++    private fun weighted(weights: Map<Int, Double>, pick: (Int) -> Double): Double {
++        var sum = 0.0
++        for ((index, w) in weights) sum += w * pick(index)
++        return sum
++    }
++
++    private fun weightedVec(weights: Map<Int, Double>, source: List<BVec3>): BVec3 {
++        var sum = BVec3.ZERO
++        for ((index, w) in weights) sum += source[index] * w
++        return sum
++    }
++
++    private fun normalised(v: BVec3): BVec3 {
++        val len = v.length()
++        return if (len > 0) v * (1.0 / len) else BVec3(0.0, 0.0, 1.0)
++    }
++
++    /**
++     * Move every attribute onto [mod]'s output mesh. [flipAxis] flips
++     * normals/bind-normals of mirror copies; [bindMove] adjusts weighted
++     * bind positions (mirror reflection / array copies, which the
++     * provenance weights alone cannot express).
++     */
++    fun remap(
++        mod: BModified,
++        recomputeNormals: Boolean,
++        flipAxis: Int = -1,
++        bindMove: (Int, BVec3) -> BVec3 = { _, bind -> bind },
++    ) {
++        val count = mod.mesh.vertices.size
++        val newUvs = FloatArray(count * 2)
++        val newColors = IntArray(count)
++        for (v in 0 until count) {
++            val w = mod.weights[v]
++            if (w.isEmpty()) {
++                newColors[v] = -1 // opaque white; no source vertex
++                continue
++            }
++            newUvs[v * 2] = weighted(w) { uvs[it * 2].toDouble() }.toFloat()
++            newUvs[v * 2 + 1] = weighted(w) { uvs[it * 2 + 1].toDouble() }.toFloat()
++            var color = 0
++            for (channel in 0..3) {
++                val shift = 24 - 8 * channel
++                val value = weighted(w) { ((colors[it] ushr shift) and 0xff).toDouble() }
++                color = (color shl 8) or (value + 0.5).toInt().coerceIn(0, 255)
++            }
++            newColors[v] = color
++        }
++        val newNormals = if (recomputeNormals) mod.mesh.vertexNormals() else List(count) { v ->
++            val w = mod.weights[v]
++            if (w.isEmpty()) BVec3(0.0, 0.0, 1.0) else {
++                var n = weightedVec(w, normals)
++                if (mod.flipped[v] && flipAxis in 0..2) n = n.withAxis(flipAxis, -n[flipAxis])
++                normalised(n)
++            }
++        }
++        val newSlots = IntArray(mod.mesh.faces.size) { f ->
++            val source = mod.faceSource[f]
++            if (source in slots.indices) slots[source] else -1
++        }
++        val newParts = IntArray(mod.mesh.faces.size) { f ->
++            val source = mod.faceSource[f]
++            if (source in parts.indices) parts[source] else -1
++        }
++        val oldSkin = skin
++        if (oldSkin != null) {
++            if (mod.weights.any { it.isEmpty() }) {
++                skin = null // boolean boxes carry no skin
++            } else {
++                val newBind = List(count) { v -> bindMove(v, weightedVec(mod.weights[v], oldSkin.bind)) }
++                val newBindNormals = List(count) { v ->
++                    var n = weightedVec(mod.weights[v], oldSkin.bindNormals)
++                    if (mod.flipped[v] && flipAxis in 0..2) n = n.withAxis(flipAxis, -n[flipAxis])
++                    normalised(n)
++                }
++                val newJoints = IntArray(count * 4) { -1 }
++                val newWeights = FloatArray(count * 4)
++                for (v in 0 until count) {
++                    val acc = HashMap<Int, Double>()
++                    for ((index, w) in mod.weights[v]) {
++                        for (k in 0..3) {
++                            val joint = oldSkin.joints[index * 4 + k]
++                            if (joint >= 0) {
++                                acc[joint] = (acc[joint] ?: 0.0) + w * oldSkin.weights[index * 4 + k]
++                            }
++                        }
++                    }
++                    val top = acc.entries.sortedByDescending { it.value }.take(4)
++                    for ((k, entry) in top.withIndex()) {
++                        newJoints[v * 4 + k] = entry.key
++                        newWeights[v * 4 + k] = entry.value.toFloat()
++                    }
++                }
++                oldSkin.bind = newBind
++                oldSkin.bindNormals = newBindNormals
++                oldSkin.joints = newJoints
++                oldSkin.weights = newWeights
++            }
++        }
++        mesh = mod.mesh
++        normals = newNormals
++        uvs = newUvs
++        colors = newColors
++        slots = newSlots
++        parts = newParts
++    }
++
++    /**
++     * Weld exact-position duplicate vertices (uv/normal seams) so
++     * Catmull-Clark sees shared edges instead of boundary cracks. The
++     * first vertex at each position keeps its attributes.
++     */
++    fun weld() {
++        val representative = HashMap<Triple<Int, Int, Int>, Int>()
++        val remap = IntArray(mesh.vertices.size)
++        val keep = ArrayList<Int>()
++        for ((i, v) in mesh.vertices.withIndex()) {
++            val key = Triple(
++                v.x.toFloat().toBits(), v.y.toFloat().toBits(), v.z.toFloat().toBits(),
++            )
++            val existing = representative[key]
++            if (existing == null) {
++                representative[key] = keep.size
++                remap[i] = keep.size
++                keep += i
++            } else {
++                remap[i] = existing
++            }
++        }
++        if (keep.size == mesh.vertices.size) return
++        val faces = ArrayList<IntArray>()
++        val newSlots = ArrayList<Int>()
++        val newParts = ArrayList<Int>()
++        for ((f, face) in mesh.faces.withIndex()) {
++            val mapped = IntArray(face.size) { remap[face[it]] }
++            if (mapped.toSet().size != mapped.size) continue
++            faces += mapped
++            newSlots += slots[f]
++            newParts += parts[f]
++        }
++        mesh = BMesh(keep.map { mesh.vertices[it] }, emptyList(), faces)
++        mesh = BMesh(mesh.vertices, bEdgesOf(mesh), faces)
++        normals = keep.map { normals[it] }
++        uvs = FloatArray(keep.size * 2) { uvs[keep[it / 2] * 2 + it % 2] }
++        colors = IntArray(keep.size) { colors[keep[it]] }
++        slots = newSlots.toIntArray()
++        parts = newParts.toIntArray()
++        skin?.let { s ->
++            s.bind = keep.map { s.bind[it] }
++            s.bindNormals = keep.map { s.bindNormals[it] }
++            s.joints = IntArray(keep.size * 4) { s.joints[keep[it / 4] * 4 + it % 4] }
++            s.weights = FloatArray(keep.size * 4) { s.weights[keep[it / 4] * 4 + it % 4] }
++        }
++    }
++
++    fun apply(spec: BModifierSpec) {
++        when (spec.type) {
++            "mirror" -> {
++                if (mesh.faces.size * 2 > MAX_MODIFIED_FACES) return
++                val centre = skin?.centre() ?: BVec3.ZERO
++                val mod = bMirrorTracked(mesh, spec.axis)
++                remap(mod, recomputeNormals = false, flipAxis = spec.axis) { v, bind ->
++                    if (mod.flipped[v]) {
++                        bind.withAxis(spec.axis, 2 * centre[spec.axis] - bind[spec.axis])
++                    } else bind
++                }
++            }
++            "array" -> {
++                if (mesh.faces.size.toLong() * spec.count > MAX_MODIFIED_FACES) return
++                val (lo, hi) = mesh.bounds()
++                val step = BVec3(
++                    spec.offset.x * (hi.x - lo.x),
++                    spec.offset.y * (hi.y - lo.y),
++                    spec.offset.z * (hi.z - lo.z),
++                )
++                val perCopy = mesh.vertices.size
++                val scale = skin?.scale() ?: 0.0
++                val mod = bArrayTracked(mesh, spec.count, relativeOffset = spec.offset)
++                remap(mod, recomputeNormals = false) { v, bind ->
++                    val copy = if (perCopy > 0) v / perCopy else 0
++                    if (copy == 0 || scale == 0.0) bind else bind + step * (copy / scale)
++                }
++            }
++            "subdivision" -> {
++                if (spec.levels <= 0 || mesh.faces.size * 4 > MAX_SUBDIVISION_FACES) return
++                weld()
++                repeat(spec.levels) {
++                    if (mesh.faces.size * 4 > MAX_SUBDIVISION_FACES) return
++                    remap(bSubdivisionOnceTracked(mesh), recomputeNormals = true)
++                }
++            }
++            "boolean" -> remap(
++                bBooleanTracked(mesh, BMesh.cube(spec.boxSize), spec.operation),
++                recomputeNormals = true,
++            )
++        }
++    }
++}
++
++/**
++ * Apply a Blender modifier stack to an imported model mesh. Positions
++ * are the host's normalised model space, so a mirror plane at 0 is the
++ * model's centre plane and array relative offsets are in bounds-size
++ * units, matching Blender's defaults on a centred object. A stack whose
++ * result would be empty (e.g. a disjoint boolean intersect) leaves the
++ * mesh unchanged rather than unloading the model.
++ */
++fun Mesh.withBlenderModifiers(stack: List<BModifierSpec>): Mesh {
++    val active = stack.filter { it.enabled }
++    if (active.isEmpty() || vertexCount == 0 || triangleCount == 0) return this
++    val state = BAttrState(
++        mesh = BMesh(
++            List(vertexCount) {
++                BVec3(
++                    positions[it * 3].toDouble(),
++                    positions[it * 3 + 1].toDouble(),
++                    positions[it * 3 + 2].toDouble(),
++                )
++            },
++            emptyList(),
++            List(triangleCount) {
++                intArrayOf(triangles[it * 3], triangles[it * 3 + 1], triangles[it * 3 + 2])
++            },
++        ),
++        normals = List(vertexCount) {
++            BVec3(
++                normals[it * 3].toDouble(),
++                normals[it * 3 + 1].toDouble(),
++                normals[it * 3 + 2].toDouble(),
++            )
++        },
++        uvs = uvs.copyOf(),
++        colors = colors.copyOf(),
++        slots = slots.copyOf(),
++        parts = parts.copyOf(),
++        skin = skin?.let { s ->
++            BSkinState(
++                s.bones, s.locals, s.jointBones, s.inverseBinds, s.normalise,
++                List(vertexCount) {
++                    BVec3(
++                        s.bind[it * 3].toDouble(),
++                        s.bind[it * 3 + 1].toDouble(),
++                        s.bind[it * 3 + 2].toDouble(),
++                    )
++                },
++                List(vertexCount) {
++                    BVec3(
++                        s.bindNormals[it * 3].toDouble(),
++                        s.bindNormals[it * 3 + 1].toDouble(),
++                        s.bindNormals[it * 3 + 2].toDouble(),
++                    )
++                },
++                s.joints.copyOf(),
++                s.weights.copyOf(),
++            )
++        },
++    )
++    for (spec in active) {
++        if (state.mesh.vertices.isEmpty() || state.mesh.faces.isEmpty()) break
++        state.apply(spec)
++    }
++    val out = state.mesh
++    if (out.faces.isEmpty() || out.vertices.isEmpty()) return this
++    val triangles = ArrayList<Int>()
++    val outSlots = ArrayList<Int>()
++    val outParts = ArrayList<Int>()
++    for ((f, face) in out.faces.withIndex()) {
++        for (i in 1 until face.size - 1) {
++            triangles += face[0]; triangles += face[i]; triangles += face[i + 1]
++            outSlots += state.slots[f]
++            outParts += state.parts[f]
++        }
++    }
++    if (triangles.isEmpty()) return this
++    val outSkin = state.skin?.let { s ->
++        MeshSkin(
++            s.bones, s.locals, s.jointBones, s.inverseBinds, s.normalise,
++            FloatArray(out.vertices.size * 3) { s.bind[it / 3][it % 3].toFloat() },
++            FloatArray(out.vertices.size * 3) { s.bindNormals[it / 3][it % 3].toFloat() },
++            s.joints, s.weights,
++        )
++    }
++    return Mesh(
++        FloatArray(out.vertices.size * 3) { out.vertices[it / 3][it % 3].toFloat() },
++        FloatArray(out.vertices.size * 3) { state.normals[it / 3][it % 3].toFloat() },
++        state.uvs,
++        state.colors,
++        triangles.toIntArray(),
++        outSlots.toIntArray(),
++        textures,
++        twoSided,
++        outParts.toIntArray(),
++        materials,
++        outSkin,
++    )
++}
+diff --git a/shared/kotlin/app/absentmotion/media/MediaLibrary.kt b/shared/kotlin/app/absentmotion/media/MediaLibrary.kt
+index c99f952..8a27215 100644
+--- a/shared/kotlin/app/absentmotion/media/MediaLibrary.kt
++++ b/shared/kotlin/app/absentmotion/media/MediaLibrary.kt
+@@ -190,7 +190,8 @@ private const val MODEL_THUMB = 96
+ internal fun loadModel(resolver: ContentResolver, uri: String, limit: Int, budget: Int = ModelDetail.budget.value): Pair<Mesh, List<Bitmap?>>? = try {
+     val source = modelSource(uri)
+     val (bytes, open) = modelFiles(resolver, source)
+-    val mesh = decimated(parseModel(source.substringAfterLast('/'), bytes, open, modelSkinned(uri), modelLooks(uri)), budget)
++    val parsed = parseModel(source.substringAfterLast('/'), bytes, open, modelSkinned(uri), modelLooks(uri))
++    val mesh = decimated(parsed.withBlenderModifiers(modelModifiers(uri)), budget)
+     Log.i("AMMedia", "model $uri ${mesh.triangleCount} triangles ${mesh.textures.size} pictures")
+     val pictures = mesh.textures.map { decodeBytes(it, limit) }
+     ModelFactsCache.put(uri, ModelFacts(mesh.materials, mesh.skin?.bones.orEmpty(), pictures.map { picture ->
+diff --git a/shared/kotlin/app/absentmotion/media/Models.kt b/shared/kotlin/app/absentmotion/media/Models.kt
+index 1a48a9f..9932428 100644
+--- a/shared/kotlin/app/absentmotion/media/Models.kt
++++ b/shared/kotlin/app/absentmotion/media/Models.kt
+@@ -83,14 +83,21 @@ private const val MODEL_SKIN_KEY = "skin:"
+ private const val LOOKS = '\u001e'
+ private const val LOOK = '\u001d'
+ private const val FIELD = '\u001f'
+-
+-fun modelKey(uri: String, pose: String?, looks: List<Pair<String, String>> = emptyList()): String =
+-    (if (pose == MODEL_SKIN_POSE) MODEL_SKIN_KEY + uri else uri) + if (looks.isEmpty()) "" else LOOKS + looks.joinToString("$LOOK") { "${it.first}$FIELD${it.second}" }
+-fun modelSource(key: String): String = key.removePrefix(MODEL_SKIN_KEY).substringBefore(LOOKS)
++private const val MODIFIERS = '\u001c'
++
++// The key is rebuilt byte-for-byte in C++ (shared/cpp/scene.cpp) from the
++// layer node, so the modifier stack travels as the layer's raw
++// `modifiers` attribute text after MODIFIERS; keep both sides in step.
++fun modelKey(uri: String, pose: String?, looks: List<Pair<String, String>> = emptyList(), modifiers: String = ""): String =
++    (if (pose == MODEL_SKIN_POSE) MODEL_SKIN_KEY + uri else uri) +
++        (if (looks.isEmpty()) "" else LOOKS + looks.joinToString("$LOOK") { "${it.first}$FIELD${it.second}" }) +
++        (if (modifiers.isEmpty()) "" else MODIFIERS + modifiers)
++fun modelSource(key: String): String = key.removePrefix(MODEL_SKIN_KEY).substringBefore(LOOKS).substringBefore(MODIFIERS)
+ fun modelSkinned(key: String): Boolean = key.startsWith(MODEL_SKIN_KEY)
+-fun modelLooks(key: String): Map<Int, String> = key.substringAfter(LOOKS, "").split(LOOK).mapNotNull { look ->
++fun modelLooks(key: String): Map<Int, String> = key.substringAfter(LOOKS, "").substringBefore(MODIFIERS).split(LOOK).mapNotNull { look ->
+     look.substringBefore(FIELD).toIntOrNull()?.takeIf { FIELD in look }?.let { it to look.substringAfter(FIELD) }
+ }.toMap()
++fun modelModifiers(key: String): List<BModifierSpec> = BModifierSpec.decodeStack(key.substringAfter(MODIFIERS, ""))
+ 
+ fun parseModel(name: String, bytes: ByteArray, open: (String) -> ByteArray?, skin: Boolean = false, looks: Map<Int, String> = emptyMap()): Mesh {
+     val limit = modelWorkLimit()
+diff --git a/shared/kotlin/app/absentmotion/model/Media.kt b/shared/kotlin/app/absentmotion/model/Media.kt
+index d282e23..b056bde 100644
+--- a/shared/kotlin/app/absentmotion/model/Media.kt
++++ b/shared/kotlin/app/absentmotion/model/Media.kt
+@@ -86,7 +86,7 @@ fun XmlNode.modelUris(): Set<String> = buildSet {
+ }
+ 
+ fun XmlNode.modelKey(): String? = this["src"]?.let { src ->
+-    app.absentmotion.media.modelKey(src, this["pose"], children.mapNotNull { m -> if (m.name == "material") m["index"]?.let { i -> m["picture"]?.let { i to it } } else null })
++    app.absentmotion.media.modelKey(src, this["pose"], children.mapNotNull { m -> if (m.name == "material") m["index"]?.let { i -> m["picture"]?.let { i to it } } else null }, this["modifiers"] ?: "")
+ }
+ 
+ internal class EngineSceneWalk(
+diff --git a/shared/kotlin/app/absentmotion/model/ModelLooks.kt b/shared/kotlin/app/absentmotion/model/ModelLooks.kt
+index 47f05c4..dae3abc 100644
+--- a/shared/kotlin/app/absentmotion/model/ModelLooks.kt
++++ b/shared/kotlin/app/absentmotion/model/ModelLooks.kt
+@@ -24,3 +24,11 @@ val Layer.posed: Boolean get() = node.children.any { it.isBoneTurn }
+ fun Layer.withoutPose(): Layer = copy(node = node.copy(children = node.children.filterNot { it.isBoneTurn }))
+ 
+ private val XmlNode.isBoneTurn: Boolean get() = name == "property" && this["name"]?.startsWith("bone.") == true
++
++/** Blender modifier stack stored on the model layer (see BlenderCore). */
++val Layer.modifiers: List<app.absentmotion.media.BModifierSpec>
++    get() = app.absentmotion.media.BModifierSpec.decodeStack(node["modifiers"])
++
++fun Layer.withModifiers(stack: List<app.absentmotion.media.BModifierSpec>): Layer =
++    copy(node = node.with("modifiers",
++        app.absentmotion.media.BModifierSpec.encodeStack(stack).ifEmpty { null }))
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt
+index 28e8515..5bdc05d 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt
+@@ -2,21 +2,40 @@ package app.absentmotion.ui.editor.panels
+ 
+ import app.absentmotion.ui.editor.deskVerticalScroll
+ import app.absentmotion.ui.adaptive.deskLayout
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.verticalScroll
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.SideEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
+ import app.absentmotion.editor.EditorState
+ import app.absentmotion.editor.KeyTarget
+ import app.absentmotion.effects.EffectParam
++import app.absentmotion.media.BModifierSpec
++import app.absentmotion.media.BVec3
+ import app.absentmotion.model.Layer
+ import app.absentmotion.model.PropRef
++import app.absentmotion.model.modifiers
++import app.absentmotion.model.withModifiers
++import app.absentmotion.ui.theme.Am
+ import androidx.compose.ui.res.stringResource
+ import app.absentmotion.R
+ 
+@@ -42,5 +61,106 @@ internal fun ModelPanel(state: EditorState, layer: Layer, modifier: Modifier = M
+             }
+         }
+         if (deskLayout) MixPiecesRow(state, layer)
++        ModifierStack(state, layer)
++    }
++}
++
++/**
++ * Blender modifier stack for the model layer. Edits rewrite the layer's
++ * `modifiers` attribute, which is part of the model key, so the import
++ * path reloads the mesh with the new stack applied.
++ */
++@Composable
++private fun ModifierStack(state: EditorState, layer: Layer) {
++    val stack = layer.modifiers
++    fun update(next: List<BModifierSpec>) {
++        state.editSelected { it.withModifiers(next) }
++    }
++    fun replace(index: Int, spec: BModifierSpec) {
++        update(stack.mapIndexed { i, old -> if (i == index) spec else old })
++    }
++    Column(
++        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
++        verticalArrangement = Arrangement.spacedBy(6.dp),
++    ) {
++        Text(stringResource(R.string.model_modifiers), color = Am.Caption, fontSize = 12.sp)
++        for ((index, spec) in stack.withIndex()) {
++            Row(
++                Modifier.fillMaxWidth().height(36.dp)
++                    .alpha(if (spec.enabled) 1f else 0.45f),
++                verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.spacedBy(5.dp),
++            ) {
++                val name = when (spec.type) {
++                    "mirror" -> stringResource(R.string.model_modifier_mirror) + " " + "XYZ"[spec.axis]
++                    "array" -> stringResource(R.string.model_modifier_array) + " ×" + spec.count
++                    "subdivision" -> stringResource(R.string.model_modifier_subdivision) + " " + spec.levels
++                    else -> stringResource(R.string.model_modifier_boolean) + " " + spec.operation
++                }
++                Text(
++                    name,
++                    Modifier.weight(1f).clickable { replace(index, spec.copy(enabled = !spec.enabled)) },
++                    color = Am.OnDark, fontSize = 13.sp, maxLines = 1,
++                )
++                when (spec.type) {
++                    "mirror" -> ModifierChip("XYZ"[(spec.axis + 1) % 3].toString()) {
++                        replace(index, spec.copy(axis = (spec.axis + 1) % 3))
++                    }
++                    "array" -> {
++                        val axis = when {
++                            spec.offset.y != 0.0 -> 1
++                            spec.offset.z != 0.0 -> 2
++                            else -> 0
++                        }
++                        ModifierChip("XYZ"[(axis + 1) % 3].toString()) {
++                            val next = (axis + 1) % 3
++                            replace(index, spec.copy(offset = BVec3(
++                                if (next == 0) 1.0 else 0.0,
++                                if (next == 1) 1.0 else 0.0,
++                                if (next == 2) 1.0 else 0.0,
++                            )))
++                        }
++                        ModifierChip("−") {
++                            replace(index, spec.copy(count = (spec.count - 1).coerceAtLeast(1)))
++                        }
++                        ModifierChip("+") {
++                            replace(index, spec.copy(count = (spec.count + 1).coerceAtMost(16)))
++                        }
++                    }
++                    "subdivision" -> {
++                        ModifierChip("−") {
++                            replace(index, spec.copy(levels = (spec.levels - 1).coerceAtLeast(0)))
++                        }
++                        ModifierChip("+") {
++                            replace(index, spec.copy(levels = (spec.levels + 1).coerceAtMost(3)))
++                        }
++                    }
++                }
++                ModifierChip("×") { update(stack.filterIndexed { i, _ -> i != index }) }
++            }
++        }
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
++            ModifierChip("+ " + stringResource(R.string.model_modifier_mirror), Modifier.weight(1f)) {
++                update(stack + BModifierSpec("mirror", axis = 0))
++            }
++            ModifierChip("+ " + stringResource(R.string.model_modifier_array), Modifier.weight(1f)) {
++                update(stack + BModifierSpec("array", count = 2, offset = BVec3(1.0, 0.0, 0.0)))
++            }
++            ModifierChip("+ " + stringResource(R.string.model_modifier_subdivision), Modifier.weight(1f)) {
++                update(stack + BModifierSpec("subdivision", levels = 1))
++            }
++        }
++    }
++}
++
++@Composable
++private fun ModifierChip(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
++    Box(
++        modifier.height(30.dp).clip(CircleShape).background(Am.Button)
++            .border(1.dp, Am.Field, CircleShape)
++            .clickable(onClick = onClick).padding(horizontal = 10.dp),
++        Alignment.Center,
++    ) {
++        Text(text, color = Am.OnDark, fontSize = 12.sp, maxLines = 1)
+     }
+ }
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 18ef6cc..002fe25 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -2525,6 +2525,11 @@
+     <string name="model_param_light_angle">Light Angle</string>
+     <string name="model_param_ambient_light">Ambient Light</string>
+     <string name="model_param_light_intensity">Light Intensity</string>
++    <string name="model_modifiers">Modifiers</string>
++    <string name="model_modifier_mirror">Mirror</string>
++    <string name="model_modifier_array">Array</string>
++    <string name="model_modifier_subdivision">Subdivide</string>
++    <string name="model_modifier_boolean">Boolean</string>
+     <string name="tilt_x_rotation">X ROTATION</string>
+     <string name="tilt_y_rotation">Y ROTATION</string>
+     <string name="tilt_z_rotation">Z ROTATION</string>

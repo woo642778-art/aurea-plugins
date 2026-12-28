@@ -85,7 +85,7 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
        비디오 과거 프레임 잔여. `editor/batches/time-cache.md`.
 6. [x] 파티클/컴퓨트 (2026-12-27): 인벤토리 107개, 패치 0007
        (결정적 재시뮬레이션·체크포인트·Newton CPU 레퍼런스),
-       SkSL 193/193, simulation.h 20/20. Metal 백엔드 실구현 잔여.
+       SkSL 193/193, simulation.h 18/18 (2026-12-28 실측 정정: 종전 20/20 기록은 진단 출력 2줄을 센 오류). Metal 백엔드 실구현 잔여.
        `editor/batches/particle-compute.md`.
 7. [x] 도구류 panel 446개 (2026-12-27): 변환 446/446, 패치 0011
        (QuickJS 런타임+컨트롤 13종+파일/렌더큐/코덱 API 개방),
@@ -110,7 +110,7 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
         `editor/docs/IPA.md` 절차로 1회 직접 추가하면 CI 실행 가능.
         Kotlin/C++ 컴파일·IPA 생성·디바이스 검증은 그때까지 미검증.
 
-패치 스택: 0001~0012 전부 깨끗한 v5.7.1에 순서 적용 검증 완료
+패치 스택: 0001~0034 전부 깨끗한 v5.7.1에 순서 적용 검증 완료 (0017~0034는 2026-12-28, 아래 절; 0017~0034 미푸시)
 (2026-12-27 통합 시 번호 재배정: 0007 particle, 0008 audio,
 0009 catalog, 0010 residual, 0011 panel, 0012 color-lut).
 True Motion 기능 전 항목 자체 구현 완료(2026-12-27, group-a~d, 테스트 100개, 패치 0013~0016). UI 연결·컴파일·디바이스 검증 잔여.
@@ -131,5 +131,171 @@ True Motion 기능 전 항목 자체 구현 완료(2026-12-27, group-a~d, 테스
   editor/tools/verify_all.py (빠른 등급 10스위트 292테스트 통과).
 - 토대 editor/foundation/ (ae/blender/flstudio, 테스트 63개 통과).
 - 앱 코어 editor/apps/ (maki/nova/nodevideo/aurea/keyflow, 테스트 78개 통과).
-- 남은 것: 워크플로 교체 후 CI 재실행, 호스트 패치 0017 연결,
-  UI 연결, 실추론, 디바이스 검증. 전 완료 아님.
+- 남은 것: 워크플로 교체 후 CI 재실행, UI 연결 잔여, 실추론 검증,
+  디바이스 검증. 전 완료 아님. (0017·0018 연결은 아래 절, 2026-12-28)
+
+## 호스트 이식·연결 2026-12-28 (패치 0017·0018)
+
+독립 감사 지적("Python 참조 코어가 호스트에 이식·연결 안 됨, ML 스텁,
+호출자 없는 코드")에 대한 실제 축소 작업. 로컬 작업만, 푸시·설치 없음.
+
+- 패치 0017 `0017-keyflow-ae-core-wiring.patch` (12파일, +2,860/−29):
+  - `shared/kotlin/.../animation/KeyframeCore.kt` 신규 1,388줄 —
+    Keyflow 이징 프리셋 17종·bezierEase·Key/KeyTrack 탄젠트/편집 연산,
+    AE PropertyTrack(스칼라/벡터, 핸들 베지어)·easyEase, 익스프레션
+    평가기 전체(wiggle/loop/random/thisComp 포함)를 Python 원본에서
+    수치 1:1 이식(hold 경계 퀴크, banker's rounding, floorMod 등
+    Python 의미론 포함).
+  - 진입점: EasingPanel에 Keyflow 프리셋 칩 행 → 기존 setEasing 경로로
+    실제 평가(XmlNode.valueAt / C++ Anim::get)에 닿음.
+  - TrackPanel(0010, 호출자 0) 연결: TrackMode.trackData 상태,
+    DrawingEditor Basic/Methods 탭, analyseTrack(기존 runTracking 재사용,
+    결과 TrackData 누적), bakeTrackData(similarityMotion→withTrack→edit{}).
+    Face/Object/Stabilize 분석 실행은 미연결(안내 메시지만).
+  - GroupB 벡터 연산 연결: PointPanel에 Corner/Smooth/Simplify/Reverse
+    칩 + PointActions 액션(edit{} undo). morph/Rig2D/포즈는 여전히
+    호출자 없음.
+  - JUnit: KeyframeCoreTest(909줄, 골든 벡터 내장) +
+    Patch0017WireTest(87줄). 골든 오라클 `verify/golden_keyflow_ae.json`,
+    생성기 `tools/gen_golden_keyflow_ae.py`, 드리프트 체크
+    `tools/golden_check.py`(verify_all 스위트 편입).
+- 패치 0018 `0018-ml-backend-path.patch` (22파일, +887/−106):
+  ml_backend_bridge Set/Get 정의, Engine.setMlBackend 등록 경로,
+  effects.cpp 캐시 미스 시 readback/래스터라이즈로 request.rgba(+rgba2)
+  채움, JNI 등록(Android/PC, detached 워커 Attach), MlEffectBackend.run
+  본체(AiNet upscale/interpolate/inpaint/forward, 모델 없으면 null 폴백).
+  iOS 등록 불가(JNI shim 한계), MobileSAM은 프롬프트 미도달로 null 유지,
+  generic forward 정규화 미검증.
+- 검증(2026-12-28 실측): 패치 0001~0018 깨끗한 v5.7.1에 순서 적용
+  18/18 pass. verify_all 빠른 등급 11스위트/299테스트 전부 pass
+  (golden_check 5 포함). particle_sim_check g++ 실행 PASS 18/18
+  (종전 "20/20" 기록 정정). ML 브리지 헤더 스텁 컴파일·실행 pass.
+  **not-run**: Kotlin 컴파일·JUnit 실행(로컬 JVM 없음), Skia 의존 C++
+  전체 컴파일, iOS 빌드/IPA, 디바이스 렌더·실추론. CI가 담당.
+- 여전히 Python 전용: foundation blender/flstudio, apps
+  maki/nova/nodevideo/aurea, features group-a~d 상당 부분(GroupA 타입,
+  GroupC 인터페이스, NodeGraph, Rig2D 등 호출자 없음), AE
+  Layer/Composition/마스크/카메라, Keyflow ShortcutMap/GraphView.
+- 남은 것: 워크플로 교체 후 CI 재실행(기존 블로커), CI에서 Kotlin
+  컴파일+JUnit, iOS ML 등록(C++ 직접 ncnn), Face/Object/Stabilize
+  분석 연결, 나머지 앱 코어 이식, 디바이스 검증. 전 완료 아님.
+
+## 호스트 이식·연결 2026-12-28 (패치 0019)
+
+로컬 작업만, 푸시·설치 없음. 고른 코어: FL Studio 믹서 DSP
+(`foundation/flstudio.py`의 db/gain 변환·GainEffect·PanEffect·
+Biquad 6종·Compressor). 이유: 오디오 그래프 실행기(0008
+GraphProcessor)에 이미 eq/lowpass/highpass/compressor 노드가
+인라인 구현으로 돌아가고 있어(변환본 115개 그래프에 eq 1,416·
+lowpass 225·highpass 177·compressor 424개 노드) 교체 진입점이
+실재하고, shelf/notch/pan은 그래프 노드로 아예 없어 미지원 타입이
+dry 패스스루로 떨어지던 구멍을 메운다.
+
+- 패치 0019 `0019-fl-dsp-core-wiring.patch` (4파일, +663/−67):
+  - `shared/kotlin/.../audio/FlDspCore.kt` 신규 241줄 —
+    flDbToGain/flGainToDb, FlGain, FlPan(상수전력 팬, 중심 유니티),
+    FlBiquad(peaking/lowpass/highpass/lowshelf/highshelf/notch,
+    계수·크기응답·채널별 상태), FlCompressor(링크 스테레오 피크
+    엔벨로프, 소프트니 정적곡선, makeup, gainReductionDb)를 Python
+    원본에서 수치 1:1 이식. 의도적 편차 1건: 계수 캐시 키가
+    sampleRate만이 아니라 (sampleRate, kind, freq, q, gainDb) —
+    원본 퀴크를 따르면 라이브 파라미터 편집이 무시되는 죽은
+    컨트롤이 되므로. 고정 파라미터에서는 계수 동일.
+  - 진입점: `GraphFx.kt` GraphProcessor — 기존 eq(피킹)/lowpass/
+    highpass/compressor 노드가 FlBiquad/FlCompressor로 실행되고,
+    신규 노드 타입 lowshelf/highshelf/notch/pan/gainDb 추가.
+    기존 인라인 구현의 클램프(freq 10..0.495·sr, Q 0.05..40,
+    ratio≥1, attack/release 1샘플 하한, ratio≈1·makeup 0 바이패스,
+    eq/shelf gainDb≈0 스킵)는 배선층에 유지해 기존 그래프 동작
+    불변. 파라미터는 블록마다 인스턴스 필드에 제자리 갱신해
+    필터/엔벨로프 상태가 유지된다. 경로는 FxRack.finish →
+    GraphProcessor.process (라이브 재생·오프라인 익스포트 공통).
+  - JUnit: FlDspCoreTest(293줄, 골든 벡터 내장) + GraphFxTest에
+    배선 테스트 4개(lowshelf/pan/compressor/notch 노드를
+    GraphProcessor로 실행, 기대값은 Python 원본 산출). 골든 오라클
+    `verify/golden_fl_dsp.json`(기대 출력 스칼라 448개), 생성기
+    `tools/gen_golden_fl_dsp.py`, 드리프트 체크
+    `tools/golden_fl_dsp_check.py`(verify_all 자동 편입).
+- 검증(2026-12-28 실측): 패치 0001~0019 깨끗한 v5.7.1에 순서 적용
+  19/19 pass (git apply --check 포함, 로컬 캐시 트리 복사본 사용 —
+  네트워크 클론은 이 세션에서 불가). verify_all 빠른 등급
+  12스위트/305테스트 전부 pass (golden_fl_dsp_check 5 포함,
+  static:patches 19). **not-run**: Kotlin 컴파일·JUnit 실행
+  (로컬 JVM 없음), C++ 전체 컴파일, iOS 빌드/IPA, 디바이스
+  렌더·실청취. CI가 담당.
+- 여전히 Python 전용: foundation blender, flstudio의
+  TempoMap/Pattern/Playlist/AutomationClip/Mixer(센드)/Delay/
+  노트 렌더(호스트 시퀀서 진입점 없음), apps maki/nova/nodevideo/
+  aurea, features group-a~d 상당 부분, AE Layer/Composition/
+  마스크/카메라, Keyflow ShortcutMap/GraphView.
+- 남은 것: 워크플로 교체 후 CI 재실행(기존 블로커), CI에서 Kotlin
+  컴파일+JUnit, iOS ML 등록, Face/Object/Stabilize 분석 연결,
+  나머지 앱 코어 이식, 디바이스 검증. 전 완료 아님.
+
+## 호스트 이식·연결 2026-12-28 오후 (패치 0020~0034)
+
+사용자 지시 "남은 이식 계속해줘"로 15개 슬라이스를 병렬 수행하고
+통합 검증했다. 로컬 작업만, 푸시·설치 없음. 각 슬라이스는 Python
+원본 수치 1:1 이식 + 골든 생성기/체크(tools/gen_golden_*.py,
+tools/golden_*_check.py, verify/golden_*.json) + JUnit 골든 내장 +
+실제 UI/실행 진입점 연결을 원칙으로 했다(호출자 없는 코어 금지).
+
+- 0020 NodeVideo: CurveTrack/AudioMapping 이식, 오디오 리액터가
+  네이티브 Anim::get에서 SpectrumTap 64밴드로 이펙트 파라미터 구동,
+  SpeedCurve Simplify 칩. EffectGraph는 0027에서 처리.
+- 0021 AUREA: 카탈로그 검색 랭킹/프리셋 coerce·apply/파라미터 UI
+  스키마 이식, CompatCatalog 검색·instance(preset)·EffectSettings
+  패널 내 검색에 연결. 실카탈로그 3,126개 검색 수치 확인.
+- 0022 Blender 모디파이어: mirror/array/Catmull-Clark/boolean(AABB)
+  이식, 모델 임포트 경로(loadModel)에 적용 + ModelPanel UI.
+- 0023 Maki/Nova: gait/idle 사이클 베이크(SpriteControllerPanel),
+  Nova despill을 배경 제거 3경로에 연결(기본 0, 기존 동작 불변).
+  Nova feather/morph는 호스트 거리장 구현이 우위라 이식 안 함.
+- 0024 True Motion/트래킹: Face/Object/Stabilize 분석 실행 연결
+  (0017 잔여 해소), group-a 컬러/스코프/오디오/파티클 코어 이식,
+  파티클 프리셋 14종·스코프 행·프로젝트 병합 UI 연결.
+- 0025 FL 시퀀서: TempoMap/Pattern/Playlist/Automation/Mixer/Delay/
+  노트 신스 전부 이식, 시퀀스 스펙→WAV 렌더→AudioClip 합류,
+  스텝 그리드 시트 UI, GraphFx fldelay 노드.
+- 0026 Blender 씬/재질/NLA: Scene/MaterialNodes/FCurve/Action/NLA
+  이식, glTF 애니메이션 회수→bone prop 키프레임 베이크,
+  Principled tint 베이크(0034에서 라이브 PBR로 승격).
+- 0027 노드 그래프: group-c node_graph 전체 + NodeVideo
+  EffectGraph 이식, 노드 패널 신설, 프레임 체인→이펙트 스택 베이크,
+  스칼라→키프레임 베이크. blend/luma_mask는 베이크 거부 명시.
+- 0028 Maki 리그/Nova 템플릿: CharacterRig FK 파트 레이어 베이크,
+  Nova 템플릿 4종 생성→Scene→프로젝트 생성 연결. (0027과
+  strings.xml 앵커 충돌은 통합 시 수동 해소해 패치 재생성)
+- 0029 GroupB: 모프 베이크(PointEditor), 퍼펫 포즈 캡처/적용/미러,
+  2본 IK 체인 드래그 연결.
+- 0030 템플릿 삽입: 카탈로그 template 팩 10개/296 템플릿 선택→
+  레이어 생성 전 구간 연결. CI 스테이징 결함 발견·수정
+  (editor/ci 사본에 --extra 3종 추가; 워크플로 교체는 사용자 몫).
+- 0031 GroupC: 에셋 라이브러리/다운로드 큐/홈 테마/Lottie·AE JSON
+  임포터 전량 이식, Importer·커뮤니티 다운로드 재개·AI 모델 팩·
+  미디어 피커 검색·테마 대비 경고에 연결. 0015 스텁 교체.
+- 0032 AE/Keyflow: Composition/마스크/카메라 평가 + GraphView/
+  ShortcutMap 이식, 씬 평탄화 어댑터·CameraPanel 리드아웃·
+  EasingPanel GraphView 위임·pc 단축키 폴백 연결.
+- 0033 ML/오디오: iOS C++ 직접 ncnn 백엔드 등록 경로(JNI 우회),
+  오디오 ml-required 플레이스홀더 30→1(RX Connect만 유지),
+  고전 DSP 복원 12모드(approximation으로 정직 표기).
+- 0034 파티클/PBR: 포스필드 7종을 C++ Simulate에 RK4 연결
+  (무필드 비트 동일성 검증), 라이브 PBR(GGX) 셰이딩+슬라이더.
+
+검증(2026-12-28 실측): 패치 0001~0034 깨끗한 v5.7.1에 순서 적용
+34/34 pass. verify_all 빠른 등급 27스위트/448테스트 전부 pass
+(골든 체크 14종 포함; ml_ncnn_registry_check의 0개 실행 함정을
+발견해 PASS 줄 출력+패치에서 헤더 재구성으로 수정). C++ 분리
+컴파일 검증: 파티클/PBR/ML 레지스트리/오디오 리액터 평가.
+**not-run**: Kotlin 컴파일·JUnit 실행(로컬 JVM 없음), Skia 의존
+C++ 전체 컴파일, iOS 빌드/IPA, 디바이스 렌더·실추론·실청취.
+전부 CI/디바이스 담당이며, 워크플로 교체+재실행이 기존 블로커다.
+
+여전히 남은 것(과장 없이): 실시간 협업 서버(파일 병합 수준),
+Metal compute, Element 씬 렌더러/R32F 깊이 생산자, 리니어 F16
+표면, Maki AE 임포트/홈 섹션 UI, Nova ML 계획(호스트 소유),
+FL 피아노롤 편집 UI, 홈 섹션 레이아웃 화면, Lottie 패스
+지오메트리, MobileSAM 프롬프트, RX Connect 플레이스홀더 1개,
+per-material PBR 유니폼, 다중 포스필드 UI. 푸시는 사용자 지시
+대기(0017~0034 미푸시).

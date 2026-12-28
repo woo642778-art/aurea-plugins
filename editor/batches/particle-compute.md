@@ -22,7 +22,7 @@ STATE.md 수정 없음(부모 통합). DustTransition 원본/변환본은 건드
   (Newton은 셰이더 변경 포함 재변환, 보존 해시/매니페스트 검증)
 - `editor/tools/convert.py` — simulation 메타데이터 연결, Newton
   상태 버퍼 uniform + 런타임 valid 게이트
-- `editor/tools/particle_sim_check.cpp` — simulation.h 수치 검증 20개
+- `editor/tools/particle_sim_check.cpp` — simulation.h 수치 검증 18개 (2026-12-28 실측 정정)
 - `editor/tools/particle_render_check.mjs` — 대표 렌더 + Newton sim
   (`editor/render/particle-results.json`, PNG `editor/render/particle/`)
 - `editor/tools/host_graph_check.mjs` — `--time` 옵션, aurea_sim_*
@@ -156,7 +156,7 @@ Apache-2.0 고지 유지, 수정 파일 변경 표시, NOTICE 무수정.
 | 전수 인벤토리 | pass. 3,094개 스캔, compute/buffers Newton 1개, 분류 107개, 누락 0 |
 | 메타데이터 주입 | pass. 106/107(DustTransition 제외), 보존 해시 일치, Newton 재변환 매니페스트 보존 검증 |
 | SkSL 컴파일 | pass. 인벤토리 107개 전수 193/193 패스 (`render/particle-sksl-check.json`). 상태 6개만으로는 49/49 |
-| simulation.h 수치 | pass 20/20 (g++ 실제 컴파일·실행). 선언 검증, 플랜, 피드백 슬롯, 체크포인트 해시 규칙, 순차 vs 체크포인트 스크럽 vs 콜드 스크럽 비트 동일, 3초 후 지면 정착(meanY 0.8476/ground 0.88), 유한성/컨테이너, 겹친 몸체 분리 0.0200→0.0499 |
+| simulation.h 수치 | pass 18/18 (g++ 실제 컴파일·실행, 2026-12-28 재실측). 선언 검증, 플랜, 피드백 슬롯, 체크포인트 해시 규칙, 순차 vs 체크포인트 스크럽 vs 콜드 스크럽 비트 동일, 3초 후 지면 정착(meanY 0.8476/ground 0.88), 유한성/컨테이너, 겹친 몸체 분리 0.0200→0.0499 |
 | 오프라인 렌더 대표 9개 | pass. Newton/Tao/BCC Particle Illusion/S_Feedback/Furikake/Splash/Vectory/Physarum/Particle Playground, t=2s, 128×72, 검정+노을. NaN 0 전 장면. 가장자리 알파 최소 1.0(S_Feedback만 0 — 피드백이 가장자리를 비우는 기존 동작). 이미지 직접 확인: Tao 주황 루프, Particle Illusion 화염 덩어리, Physarum 적색 에이전트 필드, Vectory 노을 위 스트릭. Splash는 t=2s에 버스트 종료로 노을만 남고(t=0.5s 평균휘도 0.0032로 입자 확인), Vectory는 검정 장면에서 스폰 소스가 없어 검정이다 |
 | Newton sim 바인딩 렌더 | pass. 프레임 60 상태(순차 vs 프레임45 체크포인트 스크럽 상태 최대차 0)를 valid=1로 바인딩하면 폴백과 픽셀 최대차 12/255, 차이 픽셀 4.19%, NaN 0, 가장자리 알파 1.0. 검정 장면에서 몸체는 지면 근처 어둡게 정착해 보인다 |
 | 무거운 5개 렌더 | **not-run**. Particular/Form/Stardust/Plexus/CC Particle Systems II는 96×54 CanvasKit CPU 렌더가 각 25초 안에 끝나지 않았다(측정). SkSL 컴파일은 pass. 픽셀당 512루프×유사 패스 3개의 비용이며, GPU 호스트 성능과는 별개로 기록한다 |

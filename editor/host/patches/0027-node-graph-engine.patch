@@ -1,0 +1,2479 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/NodeGraphBakeTest.kt b/android/src/test/kotlin/app/absentmotion/editor/NodeGraphBakeTest.kt
+new file mode 100644
+index 0000000..8cd72e0
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/NodeGraphBakeTest.kt
+@@ -0,0 +1,200 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0027): node graph
++// bake wiring tests -- frame chain -> gen="nodegraph" effect stack,
++// scalar output -> gen="nodegraph" property keyframes, re-bake
++// replacement, clear restoring the pre-bake state, and rejection of
++// chains that cannot bake.  AbsentMotion is Apache-2.0; this test
++// file is new work.
++
++import app.absentmotion.features.groupc.EffectGraph
++import app.absentmotion.features.groupc.GraphError
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.effectProperty
++import app.absentmotion.model.effects
++import app.absentmotion.model.keyframes
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Assert.fail
++import org.junit.Test
++
++class NodeGraphBakeTest {
++    private fun layer(children: List<XmlNode> = emptyList()) = Layer(
++        XmlNode(
++            "shape",
++            mapOf("id" to "1", "startTime" to "0", "endTime" to "2000"),
++            children,
++        ),
++    )
++
++    private fun gradeGraph(): EffectGraph {
++        val g = EffectGraph()
++        g.addNode("brightness_contrast", "bc", mapOf("brightness" to 0.1, "contrast" to 1.5))
++        g.addNode("saturation", "sat", mapOf("amount" to 0.5))
++        g.addNode("invert", "inv")
++        g.addNode("frame_output", "out")
++        g.connect("bc", "out", "sat", "image")
++        g.connect("sat", "out", "inv", "image")
++        g.connect("inv", "out", "out", "image")
++        return g
++    }
++
++    private fun prop(effect: XmlNode, name: String): String? =
++        effect.effectProperty(name)?.get("value")
++
++    @Test fun frameChainBakesToEffectStack() {
++        val baked = layer().withNodeGraphEffects(gradeGraph())
++        val effects = baked.effects
++        assertEquals(
++            listOf("brightnesscontrast", "huesaturation", "invert"),
++            effects.map { it["id"] },
++        )
++        assertTrue(effects.all { it["gen"] == "nodegraph" })
++        assertEquals("0.100000", prop(effects[0], "brightness"))
++        // Node contrast is a multiplier; host contrast is offset by 1.
++        assertEquals("0.500000", prop(effects[0], "contrast"))
++        assertEquals("0.000000", prop(effects[1], "hue"))
++        assertEquals("0.500000", prop(effects[1], "saturation"))
++        assertEquals("1.000000", prop(effects[2], "amount"))
++        assertTrue(baked.hasNodeGraphBake)
++        // The graph is stored on the layer and reopens.
++        val reopened = baked.nodeGraph()
++        assertNotNull(reopened)
++        assertEquals(gradeGraph().nodes.keys, reopened!!.nodes.keys)
++        assertEquals(gradeGraph().wires, reopened.wires)
++    }
++
++    @Test fun rebakeReplacesAndKeepsUserEffects() {
++        val user = XmlNode("effect", mapOf("id" to "blur", "hidden" to "false"))
++        val once = layer(listOf(user)).withNodeGraphEffects(gradeGraph())
++        val twice = once.withNodeGraphEffects(gradeGraph())
++        assertEquals(once.effects, twice.effects)
++        assertEquals("blur", twice.effects.first()["id"])
++        assertEquals(4, twice.effects.size)
++    }
++
++    @Test fun wiredScalarResolvesAtBakeTime() {
++        val g = EffectGraph()
++        g.addNode("time", "t")
++        g.addNode("constant", "two", mapOf("value" to 2.0))
++        g.addNode("multiply", "amount")
++        g.connect("t", "out", "amount", "a")
++        g.connect("two", "out", "amount", "b")
++        g.addNode("gain", "gain")
++        g.connect("amount", "out", "gain", "amount")
++        g.addNode("frame_output", "out")
++        g.connect("gain", "out", "out", "image")
++        // t=0.5 -> amount 1.0 -> 0 stops; t=1 -> amount 2 -> 1 stop.
++        val atHalf = layer().withNodeGraphEffects(g, timeSeconds = 0.5)
++        assertEquals("exposure", atHalf.effects.single()["id"])
++        assertEquals("0.000000", prop(atHalf.effects.single(), "stops"))
++        val atOne = layer().withNodeGraphEffects(g, timeSeconds = 1.0)
++        assertEquals("1.000000", prop(atOne.effects.single(), "stops"))
++    }
++
++    @Test fun mutedNodeIsSkippedInChain() {
++        val g = gradeGraph()
++        g.setMuted("sat", true)
++        val baked = layer().withNodeGraphEffects(g)
++        assertEquals(
++            listOf("brightnesscontrast", "invert"),
++            baked.effects.map { it["id"] },
++        )
++    }
++
++    @Test fun blendChainIsRejected() {
++        val g = EffectGraph()
++        g.addNode("solid", "a")
++        g.addNode("solid", "b")
++        g.addNode("blend", "mix")
++        g.addNode("frame_output", "out")
++        g.connect("a", "out", "mix", "base")
++        g.connect("b", "out", "mix", "top")
++        g.connect("mix", "out", "out", "image")
++        try {
++            layer().withNodeGraphEffects(g)
++            fail("blend chain baked")
++        } catch (e: GraphError) {
++            assertTrue(e.message!!.contains("'mix' (blend)"))
++        }
++    }
++
++    @Test fun missingFrameOutputIsRejected() {
++        val g = EffectGraph()
++        g.addNode("invert", "inv")
++        try {
++            layer().withNodeGraphEffects(g)
++            fail("baked without frame_output")
++        } catch (e: GraphError) {
++            assertEquals("no frame_output node to bake from", e.message)
++        }
++    }
++
++    @Test fun scalarBakesToOpacityKeys() {
++        val g = EffectGraph()
++        g.addNode("time", "t")
++        g.addNode("sin", "wave")
++        g.addNode("multiply", "scaled", mapOf("b" to 0.25))
++        g.addNode("add", "lifted", mapOf("b" to 0.5))
++        g.addNode("output", "out")
++        g.connect("t", "out", "wave", "a")
++        g.connect("wave", "out", "scaled", "a")
++        g.connect("scaled", "out", "lifted", "a")
++        g.connect("lifted", "out", "out", "value")
++        val baked = layer().withNodeGraphKeys(g, "out", NodeBakeTarget.Opacity, fps = 10)
++        val keys = baked.element(PropRef.Opacity)!!.keyframes
++        // 2 s at 10 fps -> 20 steps -> 21 keys, all tagged.
++        assertEquals(21, keys.size)
++        assertTrue(keys.all { it.gen == "nodegraph" })
++        assertEquals(0f, keys.first().t)
++        assertEquals(1f, keys.last().t)
++        // t=0: 0.5 + 0.25*sin(0) = 0.5; t=0.25 of span = 0.5 s:
++        // 0.5 + 0.25*sin(0.5).
++        assertEquals("0.500000", keys.first().v)
++        val atQuarter = keys.first { it.t == 0.25f }
++        val expected = 0.5 + 0.25 * kotlin.math.sin(0.5)
++        assertEquals(expected, atQuarter.v.toDouble(), 1e-6)
++        assertTrue(baked.hasNodeGraphBake)
++        // Clear restores the pre-bake static opacity (default 1).
++        val cleared = baked.withoutNodeGraphBake()
++        assertFalse(cleared.hasNodeGraphBake)
++        assertEquals("1.000000", cleared.element(PropRef.Opacity)?.get("value"))
++        assertTrue(cleared.element(PropRef.Opacity)!!.keyframes.isEmpty())
++        // The stored graph survives clearing the bake.
++        assertNotNull(cleared.nodeGraph())
++    }
++
++    @Test fun scalarBakeComposesOtherComponents() {
++        val transform = XmlNode(
++            "transform", emptyMap(),
++            listOf(XmlNode("location", mapOf("value" to "10.000000,20.000000,0.000000"))),
++        )
++        val g = EffectGraph()
++        g.addNode("constant", "c", mapOf("value" to 7.0))
++        g.addNode("output", "out")
++        g.connect("c", "out", "out", "value")
++        val baked = layer(listOf(transform))
++            .withNodeGraphKeys(g, "out", NodeBakeTarget.LocationY, fps = 10)
++        val keys = baked.element(PropRef.Location)!!.keyframes
++        assertTrue(keys.isNotEmpty())
++        assertTrue(keys.all { it.v == "10.000000,7.000000,0.000000" })
++        val cleared = baked.withoutNodeGraphBake()
++        assertEquals(
++            "10.000000,20.000000,0.000000",
++            cleared.element(PropRef.Location)?.get("value"),
++        )
++    }
++
++    @Test fun clearRemovesBakedEffects() {
++        val baked = layer().withNodeGraphEffects(gradeGraph())
++        val cleared = baked.withoutNodeGraphBake()
++        assertTrue(cleared.effects.isEmpty())
++        assertFalse(cleared.hasNodeGraphBake)
++        assertNull(layer().nodeGraph())
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/features/NodeGraphCoreTest.kt b/android/src/test/kotlin/app/absentmotion/features/NodeGraphCoreTest.kt
+new file mode 100644
+index 0000000..3899788
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/features/NodeGraphCoreTest.kt
+@@ -0,0 +1,380 @@
++package app.absentmotion.features
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0027): node graph
++// engine tests.  Expected values are golden vectors generated from
++// the Python originals (features/group-c/group_c/node_graph.py and
++// apps/nodevideo.py EffectGraph/effect_types) by
++// editor/tools/gen_golden_node_graph.py (oracle:
++// editor/verify/golden_node_graph.json, drift-checked by
++// editor/tools/golden_node_graph_check.py).  AbsentMotion is
++// Apache-2.0; this test file is new work.
++
++import app.absentmotion.features.groupc.CycleError
++import app.absentmotion.features.groupc.EffectGraph
++import app.absentmotion.features.groupc.GraphError
++import app.absentmotion.features.groupc.NodeFrame
++import app.absentmotion.features.groupc.NodeGraph
++import app.absentmotion.features.groupc.builtinNodeTypes
++import app.absentmotion.features.groupc.effectNodeTypes
++import app.absentmotion.features.groupc.nodeCoerce
++import app.absentmotion.features.groupc.nodeTypesCompatible
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Assert.fail
++import org.junit.Test
++
++class NodeGraphCoreTest {
++    private fun assertClose(expected: Double, actual: Double) =
++        assertEquals(expected, actual, 1e-9)
++
++    private fun assertResults(
++        expected: Map<String, Map<String, DoubleArray>>,
++        actual: Map<String, Map<String, Any?>>,
++    ) {
++        assertEquals(expected.keys, actual.keys)
++        for ((node, ports) in expected) {
++            assertEquals(ports.keys, actual.getValue(node).keys)
++            for ((port, values) in ports) {
++                val got = actual.getValue(node)[port]
++                val gotValues = when (got) {
++                    is DoubleArray -> got
++                    is Number -> doubleArrayOf(got.toDouble())
++                    else -> throw AssertionError("node $node port $port: $got")
++                }
++                assertEquals("$node.$port size", values.size, gotValues.size)
++                for (i in values.indices) assertClose(values[i], gotValues[i])
++            }
++        }
++    }
++
++    private fun assertFrame(expected: DoubleArray, frame: NodeFrame) {
++        val flat = frame.flatMap { row -> row.flatMap { it.toList() } }
++        assertEquals(expected.size, flat.size)
++        for (i in expected.indices) assertClose(expected[i], flat[i])
++    }
++
++    private fun scalarGraph(): NodeGraph {
++        val g = NodeGraph()
++        g.addNode("time", "t")
++        g.addNode("constant", "freq", mapOf("value" to 2.0))
++        g.addNode("multiply", "phase")
++        g.connect("t", "out", "phase", "a")
++        g.connect("freq", "out", "phase", "b")
++        g.addNode("sin", "wave")
++        g.connect("phase", "out", "wave", "a")
++        g.addNode("constant", "half", mapOf("value" to 0.5))
++        g.addNode("multiply", "scaled")
++        g.connect("wave", "out", "scaled", "a")
++        g.connect("half", "out", "scaled", "b")
++        g.addNode("add", "lifted")
++        g.connect("scaled", "out", "lifted", "a")
++        g.connect("half", "out", "lifted", "b")
++        g.addNode("clamp", "clamped", mapOf("min" to 0.1, "max" to 0.9))
++        g.connect("lifted", "out", "clamped", "a")
++        g.addNode("smoothstep", "smooth", mapOf("edge0" to 0.2, "edge1" to 0.8))
++        g.connect("clamped", "out", "smooth", "a")
++        g.addNode("mix", "mixed", mapOf("b" to 10.0, "t" to 0.25))
++        g.connect("smooth", "out", "mixed", "a")
++        g.addNode("power", "pow", mapOf("b" to 0.5))
++        g.connect("clamped", "out", "pow", "a")
++        g.addNode("divide", "divzero", mapOf("b" to 0.0))
++        g.connect("lifted", "out", "divzero", "a")
++        g.addNode("output", "out")
++        g.connect("mixed", "out", "out", "value")
++        return g
++    }
++
++    @Test fun typeCompatibilityAndCoerce() {
++        val cases = listOf(
++            Triple("float", "float", true), Triple("float", "vec3", true),
++            Triple("float", "color", true), Triple("vec3", "float", false),
++            Triple("vec4", "color", true), Triple("color", "vec4", true),
++            Triple("vec2", "vec3", false), Triple("bool", "float", false),
++            Triple("any", "vec2", true), Triple("vec3", "any", true),
++            Triple("bool", "bool", true),
++        )
++        for ((src, dst, expected) in cases) {
++            assertEquals("$src->$dst", expected, nodeTypesCompatible(src, dst))
++        }
++        assertTrue((nodeCoerce(2.5, "vec3") as DoubleArray)
++            .contentEquals(doubleArrayOf(2.5, 2.5, 2.5)))
++        assertTrue((nodeCoerce(doubleArrayOf(1.0, 2.0), "vec4") as DoubleArray)
++            .contentEquals(doubleArrayOf(1.0, 2.0, 2.0, 2.0)))
++        assertClose(1.0, nodeCoerce(doubleArrayOf(1.0, 2.0, 3.0, 4.0), "float") as Double)
++        assertEquals(false, nodeCoerce(0.0, "bool"))
++        assertEquals(true, nodeCoerce(3.0, "bool"))
++        assertTrue((nodeCoerce(DoubleArray(0), "vec2") as DoubleArray)
++            .contentEquals(doubleArrayOf(0.0, 0.0)))
++        assertTrue((nodeCoerce(doubleArrayOf(7.0), "vec3") as DoubleArray)
++            .contentEquals(doubleArrayOf(7.0, 7.0, 7.0)))
++        assertEquals("x", nodeCoerce("x", "any"))
++        assertEquals(25, builtinNodeTypes().size)
++        assertEquals(39, effectNodeTypes().size)
++    }
++
++    @Test fun scalarGraphEvaluateAndIncremental() {
++        val g = scalarGraph()
++        assertEquals(
++            listOf(
++                "t", "freq", "half", "phase", "wave", "scaled", "lifted",
++                "clamped", "divzero", "smooth", "pow", "mixed", "out",
++            ),
++            g.topologicalOrder(),
++        )
++        val evals = listOf(
++            0.0 to mapOf("t" to mapOf("out" to doubleArrayOf(0.0)), "freq" to mapOf("out" to doubleArrayOf(2.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(0.0)), "wave" to mapOf("out" to doubleArrayOf(0.0)), "scaled" to mapOf("out" to doubleArrayOf(0.0)), "lifted" to mapOf("out" to doubleArrayOf(0.5)), "clamped" to mapOf("out" to doubleArrayOf(0.5)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(0.4999999999999998)), "pow" to mapOf("out" to doubleArrayOf(0.7071067811865476)), "mixed" to mapOf("out" to doubleArrayOf(2.875)), "out" to mapOf("value" to doubleArrayOf(2.875))),
++            0.25 to mapOf("t" to mapOf("out" to doubleArrayOf(0.25)), "freq" to mapOf("out" to doubleArrayOf(2.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(0.5)), "wave" to mapOf("out" to doubleArrayOf(0.479425538604203)), "scaled" to mapOf("out" to doubleArrayOf(0.2397127693021015)), "lifted" to mapOf("out" to doubleArrayOf(0.7397127693021015)), "clamped" to mapOf("out" to doubleArrayOf(0.7397127693021015)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(0.9717409425814821)), "pow" to mapOf("out" to doubleArrayOf(0.8600655610487502)), "mixed" to mapOf("out" to doubleArrayOf(3.228805706936112)), "out" to mapOf("value" to doubleArrayOf(3.228805706936112))),
++            1.3 to mapOf("t" to mapOf("out" to doubleArrayOf(1.3)), "freq" to mapOf("out" to doubleArrayOf(2.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(2.6)), "wave" to mapOf("out" to doubleArrayOf(0.5155013718214642)), "scaled" to mapOf("out" to doubleArrayOf(0.2577506859107321)), "lifted" to mapOf("out" to doubleArrayOf(0.7577506859107321)), "clamped" to mapOf("out" to doubleArrayOf(0.7577506859107321)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(0.9858232512091833)), "pow" to mapOf("out" to doubleArrayOf(0.8704887626562058)), "mixed" to mapOf("out" to doubleArrayOf(3.2393674384068873)), "out" to mapOf("value" to doubleArrayOf(3.2393674384068873))),
++        )
++        for ((time, expected) in evals) assertResults(expected, g.evaluate(time))
++        assertTrue(g.dirtyNodes.isEmpty())
++        assertResults(evals.last().second, g.evaluate(1.3))
++        g.setParam("freq", "value", 3.0)
++        assertEquals(
++            setOf(
++                "clamped", "divzero", "freq", "lifted", "mixed", "out",
++                "phase", "pow", "scaled", "smooth", "wave",
++            ),
++            g.dirtyNodes,
++        )
++        assertResults(mapOf("t" to mapOf("out" to doubleArrayOf(1.3)), "freq" to mapOf("out" to doubleArrayOf(3.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(3.9000000000000004)), "wave" to mapOf("out" to doubleArrayOf(-0.6877661591839741)), "scaled" to mapOf("out" to doubleArrayOf(-0.34388307959198705)), "lifted" to mapOf("out" to doubleArrayOf(0.15611692040801295)), "clamped" to mapOf("out" to doubleArrayOf(0.15611692040801295)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(0.0)), "pow" to mapOf("out" to doubleArrayOf(0.39511633781458966)), "mixed" to mapOf("out" to doubleArrayOf(2.5)), "out" to mapOf("value" to doubleArrayOf(2.5))), g.evaluate(1.3))
++        g.setParam("freq", "value", 3.0)
++        assertTrue(g.dirtyNodes.isEmpty())
++        g.setMuted("wave", true)
++        assertResults(mapOf("t" to mapOf("out" to doubleArrayOf(1.3)), "freq" to mapOf("out" to doubleArrayOf(3.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(3.9000000000000004)), "wave" to mapOf("out" to doubleArrayOf(3.9000000000000004)), "scaled" to mapOf("out" to doubleArrayOf(1.9500000000000002)), "lifted" to mapOf("out" to doubleArrayOf(2.45)), "clamped" to mapOf("out" to doubleArrayOf(0.9)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(1.0)), "pow" to mapOf("out" to doubleArrayOf(0.9486832980505138)), "mixed" to mapOf("out" to doubleArrayOf(3.25)), "out" to mapOf("value" to doubleArrayOf(3.25))), g.evaluate(1.3))
++        g.setMuted("wave", false)
++        assertTrue(g.disconnect("scaled", "a"))
++        assertEquals(
++            setOf(
++                "clamped", "divzero", "lifted", "mixed", "out", "pow",
++                "scaled", "smooth", "wave",
++            ),
++            g.dirtyNodes,
++        )
++        assertResults(mapOf("t" to mapOf("out" to doubleArrayOf(1.3)), "freq" to mapOf("out" to doubleArrayOf(3.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(3.9000000000000004)), "scaled" to mapOf("out" to doubleArrayOf(0.0)), "wave" to mapOf("out" to doubleArrayOf(-0.6877661591839741)), "lifted" to mapOf("out" to doubleArrayOf(0.5)), "clamped" to mapOf("out" to doubleArrayOf(0.5)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(0.4999999999999998)), "pow" to mapOf("out" to doubleArrayOf(0.7071067811865476)), "mixed" to mapOf("out" to doubleArrayOf(2.875)), "out" to mapOf("value" to doubleArrayOf(2.875))), g.evaluate(1.3))
++        assertFalse(g.disconnect("scaled", "a"))
++    }
++
++    @Test fun vecColorGraph() {
++        val g = NodeGraph()
++        g.addNode("vec2", "v2", mapOf("x" to 3.0, "y" to 4.0))
++        g.addNode("constant", "z", mapOf("value" to 12.0))
++        g.addNode("color", "col", mapOf("r" to 0.2, "g" to 0.4, "b" to 0.6, "a" to 0.8))
++        g.addNode("multiply", "tint", mapOf("b" to 0.5))
++        g.connect("col", "out", "tint", "a")
++        g.addNode("length", "len")
++        g.connect("tint", "out", "len", "a")
++        g.addNode("normalize", "norm")
++        g.connect("tint", "out", "norm", "a")
++        g.addNode("split_vec3", "split")
++        g.connect("norm", "out", "split", "a")
++        g.addNode("length", "len_broadcast")
++        g.connect("z", "out", "len_broadcast", "a")
++        g.addNode("add", "broadcast")
++        g.connect("col", "out", "broadcast", "a")
++        g.connect("z", "out", "broadcast", "b")
++        g.addNode("negate", "neg")
++        g.connect("v2", "out", "neg", "a")
++        g.addNode("fract", "frac", mapOf("a" to -1.25))
++        g.addNode("floor", "flr", mapOf("a" to -1.25))
++        g.addNode("sqrt", "root", mapOf("a" to -4.0))
++        g.addNode("power", "negpow", mapOf("a" to -8.0, "b" to 1.0 / 3.0))
++        g.addNode("min", "mn", mapOf("a" to 3.0, "b" to -2.0))
++        g.addNode("max", "mx", mapOf("a" to 3.0, "b" to -2.0))
++        g.addNode("subtract", "sub", mapOf("a" to 1.5, "b" to 2.25))
++        g.addNode("cos", "cosn", mapOf("a" to 0.7))
++        g.addNode("abs", "absn", mapOf("a" to -0.3))
++        assertResults(mapOf("v2" to mapOf("out" to doubleArrayOf(3.0, 4.0)), "z" to mapOf("out" to doubleArrayOf(12.0)), "col" to mapOf("out" to doubleArrayOf(0.2, 0.4, 0.6, 0.8)), "frac" to mapOf("out" to doubleArrayOf(0.75)), "flr" to mapOf("out" to doubleArrayOf(-2.0)), "root" to mapOf("out" to doubleArrayOf(0.0)), "negpow" to mapOf("out" to doubleArrayOf(-2.0)), "mn" to mapOf("out" to doubleArrayOf(-2.0)), "mx" to mapOf("out" to doubleArrayOf(3.0)), "sub" to mapOf("out" to doubleArrayOf(-0.75)), "cosn" to mapOf("out" to doubleArrayOf(0.7648421872844885)), "absn" to mapOf("out" to doubleArrayOf(0.3)), "neg" to mapOf("out" to doubleArrayOf(-3.0, -4.0)), "len_broadcast" to mapOf("out" to doubleArrayOf(20.784609690826528)), "tint" to mapOf("out" to doubleArrayOf(0.1, 0.2, 0.3, 0.4)), "broadcast" to mapOf("out" to doubleArrayOf(12.2, 12.4, 12.6, 12.8)), "len" to mapOf("out" to doubleArrayOf(0.37416573867739417)), "norm" to mapOf("out" to doubleArrayOf(0.2672612419124244, 0.5345224838248488, 0.8017837257372731)), "split" to mapOf("x" to doubleArrayOf(0.2672612419124244), "y" to doubleArrayOf(0.5345224838248488), "z" to doubleArrayOf(0.8017837257372731))), g.evaluate(0.0))
++    }
++
++    @Test fun cycleAndTypeErrors() {
++        val g = NodeGraph()
++        g.addNode("add", "a")
++        g.addNode("add", "b")
++        g.connect("a", "out", "b", "a")
++        try {
++            g.connect("b", "out", "a", "a")
++            fail("cycle not rejected")
++        } catch (e: CycleError) {
++            assertEquals(listOf("a", "b", "a"), e.path)
++            assertEquals("cycle: a -> b -> a", e.message)
++        }
++        assertEquals(1, g.wires.size) // failed connect rolled back
++        try {
++            g.connect("a", "out", "a", "b")
++            fail("self cycle not rejected")
++        } catch (e: CycleError) {
++            assertEquals(listOf("a", "a"), e.path)
++        }
++        g.addNode("vec2", "v")
++        g.addNode("length", "l")
++        g.connect("l", "out", "v", "x") // float -> float is fine
++        g.addNode("split_vec3", "s")
++        assertGraphError("type mismatch vec2 -> vec3") { g.connect("v", "out", "s", "a") }
++        assertGraphError("unknown node type 'nope'") { g.addNode("nope") }
++        assertGraphError("duplicate node id 'a'") { g.addNode("add", "a") }
++        assertGraphError("a has no output 'zzz'") { g.connect("a", "zzz", "b", "b") }
++        assertGraphError("b has no input 'zzz'") { g.connect("a", "out", "b", "zzz") }
++        assertGraphError("no node 'ghost'") { g.setParam("ghost", "x", 1.0) }
++        assertGraphError("no node 'ghost'") { g.removeNode("ghost") }
++        // One wire per input: connecting replaces.
++        g.addNode("constant", "c1", mapOf("value" to 1.0))
++        g.addNode("constant", "c2", mapOf("value" to 2.0))
++        g.connect("c1", "out", "b", "b")
++        g.connect("c2", "out", "b", "b")
++        val intoB = g.wires.filter { it.dstNode == "b" && it.dstPort == "b" }
++        assertEquals(1, intoB.size)
++        assertEquals("c2", intoB.single().srcNode)
++        assertClose(2.0, g.evaluate(0.0).getValue("b")["out"] as Double)
++        g.removeNode("c2")
++        assertEquals(setOf("b"), g.dirtyNodes)
++        assertClose(0.0, g.evaluate(0.0).getValue("b")["out"] as Double)
++    }
++
++    private fun assertGraphError(message: String, block: () -> Unit) {
++        try {
++            block()
++            fail("expected GraphError: $message")
++        } catch (e: GraphError) {
++            assertEquals(message, e.message)
++        }
++    }
++
++    @Test fun serializationRoundTrip() {
++        val g = scalarGraph()
++        g.nodes.getValue("wave").label = "wave!"
++        g.nodes.getValue("wave").position = 10.0 to 20.0
++        g.evaluate(0.5) // _time must not serialize
++        val json = g.toJson()
++        assertFalse(json.contains("_time"))
++        val restored = NodeGraph.fromJson(json)
++        assertEquals("wave!", restored.nodes.getValue("wave").label)
++        assertEquals(10.0 to 20.0, restored.nodes.getValue("wave").position)
++        assertEquals(g.wires, restored.wires)
++        assertResults(mapOf("t" to mapOf("out" to doubleArrayOf(0.25)), "freq" to mapOf("out" to doubleArrayOf(2.0)), "half" to mapOf("out" to doubleArrayOf(0.5)), "phase" to mapOf("out" to doubleArrayOf(0.5)), "wave" to mapOf("out" to doubleArrayOf(0.479425538604203)), "scaled" to mapOf("out" to doubleArrayOf(0.2397127693021015)), "lifted" to mapOf("out" to doubleArrayOf(0.7397127693021015)), "clamped" to mapOf("out" to doubleArrayOf(0.7397127693021015)), "divzero" to mapOf("out" to doubleArrayOf(0.0)), "smooth" to mapOf("out" to doubleArrayOf(0.9717409425814821)), "pow" to mapOf("out" to doubleArrayOf(0.8600655610487502)), "mixed" to mapOf("out" to doubleArrayOf(3.228805706936112)), "out" to mapOf("value" to doubleArrayOf(3.228805706936112))), restored.evaluate(0.25))
++        assertGraphError("unsupported graph version 2") {
++            NodeGraph.fromMap(mapOf("version" to 2, "nodes" to emptyList<Any>(), "wires" to emptyList<Any>()))
++        }
++    }
++
++    @Test fun frameChainSourcesBlur() {
++        val chain = EffectGraph()
++        chain.addNode(
++            "solid", "src",
++            mapOf("width" to 4.0, "height" to 3.0, "r" to 0.8, "g" to 0.4, "b" to 0.2, "a" to 0.9),
++        )
++        chain.addNode("brightness_contrast", "bc", mapOf("brightness" to 0.1, "contrast" to 1.5))
++        chain.connect("src", "out", "bc", "image")
++        chain.addNode("saturation", "sat", mapOf("amount" to 0.5))
++        chain.connect("bc", "out", "sat", "image")
++        chain.addNode("invert", "inv")
++        chain.connect("sat", "out", "inv", "image")
++        chain.addNode("frame_output", "out")
++        chain.connect("inv", "out", "out", "image")
++        assertFrame(doubleArrayOf(0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9, 0.22736500000000004, 0.502365, 0.652365, 0.9), chain.render("out"))
++
++        val sources = EffectGraph()
++        sources.addNode(
++            "gradient", "grad",
++            mapOf(
++                "width" to 4.0, "height" to 2.0, "r0" to 0.0, "g0" to 0.25,
++                "b0" to 0.5, "r1" to 1.0, "g1" to 0.75, "b1" to 0.0,
++            ),
++        )
++        sources.addNode(
++            "checker", "chk",
++            mapOf(
++                "width" to 4.0, "height" to 4.0, "cell" to 2.0, "r0" to 0.1,
++                "g0" to 0.2, "b0" to 0.3, "r1" to 0.9, "g1" to 0.8, "b1" to 0.7,
++            ),
++        )
++        sources.addNode("threshold", "thr", mapOf("level" to 0.45))
++        sources.connect("grad", "out", "thr", "image")
++        assertFrame(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), sources.render("thr"))
++        // Checker evaluated too (not rendered above): corners alternate.
++        val chk = sources.render("chk")
++        assertClose(0.1, chk[0][0][0])
++        assertClose(0.9, chk[0][2][0])
++
++        val blur = EffectGraph()
++        blur.addNode(
++            "checker", "chk",
++            mapOf(
++                "width" to 5.0, "height" to 5.0, "cell" to 1.0, "r0" to 0.0,
++                "g0" to 0.0, "b0" to 0.0, "r1" to 1.0, "g1" to 1.0, "b1" to 1.0,
++            ),
++        )
++        blur.addNode("blur", "blr", mapOf("radius" to 1.0))
++        blur.connect("chk", "out", "blr", "image")
++        assertFrame(doubleArrayOf(0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.5555555555555555, 0.5555555555555555, 0.5555555555555555, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0, 0.4444444444444444, 0.4444444444444444, 0.4444444444444444, 1.0), blur.render("blr"))
++    }
++
++    @Test fun blendModes() {
++        val expected = mapOf(
++            "normal" to doubleArrayOf(0.07500000000000001, 0.15000000000000002, 0.22499999999999998, 1.0, 0.07500000000000001, 0.15000000000000002, 0.22499999999999998, 1.0, 0.07500000000000001, 0.15000000000000002, 0.22499999999999998, 1.0, 0.825, 0.9, 0.975, 1.0, 0.825, 0.9, 0.975, 1.0, 0.825, 0.9, 0.975, 1.0),
++            "add" to doubleArrayOf(0.3, 0.6, 0.9, 1.0, 0.3, 0.6, 0.9, 1.0, 0.3, 0.6, 0.9, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
++            "multiply" to doubleArrayOf(0.07500000000000001, 0.15000000000000002, 0.22499999999999998, 1.0, 0.07500000000000001, 0.15000000000000002, 0.22499999999999998, 1.0, 0.07500000000000001, 0.15000000000000002, 0.22499999999999998, 1.0, 0.3, 0.6, 0.9, 1.0, 0.3, 0.6, 0.9, 1.0, 0.3, 0.6, 0.9, 1.0),
++            "screen" to doubleArrayOf(0.30000000000000004, 0.6, 0.9, 1.0, 0.30000000000000004, 0.6, 0.9, 1.0, 0.30000000000000004, 0.6, 0.9, 1.0, 0.825, 0.9, 0.975, 1.0, 0.825, 0.9, 0.975, 1.0, 0.825, 0.9, 0.975, 1.0),
++            "difference" to doubleArrayOf(0.3, 0.6, 0.9, 1.0, 0.3, 0.6, 0.9, 1.0, 0.3, 0.6, 0.9, 1.0, 0.6, 0.45, 0.29999999999999993, 1.0, 0.6, 0.45, 0.29999999999999993, 1.0, 0.6, 0.45, 0.29999999999999993, 1.0),
++            "overlay" to doubleArrayOf(0.07500000000000001, 0.29999999999999993, 0.8250000000000001, 1.0, 0.07500000000000001, 0.29999999999999993, 0.8250000000000001, 1.0, 0.07500000000000001, 0.29999999999999993, 0.8250000000000001, 1.0, 0.5249999999999999, 0.9, 0.975, 1.0, 0.5249999999999999, 0.9, 0.975, 1.0, 0.5249999999999999, 0.9, 0.975, 1.0),
++        )
++        for ((mode, frame) in expected) {
++            val g = EffectGraph()
++            g.addNode(
++                "solid", "base",
++                mapOf("width" to 3.0, "height" to 2.0, "r" to 0.3, "g" to 0.6, "b" to 0.9, "a" to 1.0),
++            )
++            g.addNode("gradient", "top", mapOf("width" to 3.0, "height" to 2.0, "vertical" to true))
++            g.addNode("blend", "mix", mapOf("mode" to mode, "opacity" to 0.75))
++            g.connect("base", "out", "mix", "base")
++            g.connect("top", "out", "mix", "top")
++            assertFrame(frame, g.render("mix"))
++        }
++    }
++
++    @Test fun maskTransformGainAudio() {
++        val g = EffectGraph()
++        g.addNode("gradient", "img", mapOf("width" to 4.0, "height" to 3.0))
++        g.addNode(
++            "gradient", "msk",
++            mapOf(
++                "width" to 4.0, "height" to 3.0, "vertical" to true,
++                "r0" to 1.0, "g0" to 1.0, "b0" to 1.0,
++                "r1" to 0.0, "g1" to 0.0, "b1" to 0.0,
++            ),
++        )
++        g.addNode("luma_mask", "masked")
++        g.connect("img", "out", "masked", "image")
++        g.connect("msk", "out", "masked", "mask")
++        g.addNode("transform", "moved", mapOf("dx" to 1.0, "dy" to -1.0, "scale" to 2.0))
++        g.connect("masked", "out", "moved", "image")
++        g.addNode("audio_value", "audio", mapOf("value" to 0.5))
++        g.addNode("gain", "gained")
++        g.connect("moved", "out", "gained", "image")
++        g.connect("audio", "out", "gained", "amount")
++        assertFrame(doubleArrayOf(0.0, 0.0, 0.0, 0.5, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.5, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.5, 0.3333333333333333, 0.3333333333333333, 0.3333333333333333, 0.5, 0.0, 0.0, 0.0, 0.0, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.0, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.0, 0.3333333333333333, 0.3333333333333333, 0.3333333333333333, 0.0, 0.0, 0.0, 0.0, 0.0, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.0, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.0, 0.3333333333333333, 0.3333333333333333, 0.3333333333333333, 0.0), g.render("gained"))
++        g.setAudioValue("audio", 1.5)
++        assertFrame(doubleArrayOf(0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0, 1.0, 1.0, 1.0, 0.0), g.render("gained"))
++        assertTrue(g.dirtyNodes.isEmpty())
++    }
++
++    @Test fun mutedFrameAndRenderErrors() {
++        val g = EffectGraph()
++        g.addNode("solid", "src", mapOf("width" to 2.0, "height" to 2.0, "r" to 0.25))
++        g.addNode("invert", "inv")
++        g.connect("src", "out", "inv", "image")
++        g.setMuted("inv", true)
++        assertFrame(doubleArrayOf(0.25, 0.0, 0.0, 1.0, 0.25, 0.0, 0.0, 1.0, 0.25, 0.0, 0.0, 1.0, 0.25, 0.0, 0.0, 1.0), g.render("inv"))
++        assertGraphError("no node 'src_missing'") { g.render("src_missing") }
++        g.addNode("constant", "c", mapOf("value" to 1.0))
++        assertGraphError("node 'c' did not produce a frame") { g.render("c") }
++        val bad = EffectGraph()
++        bad.addNode("solid", "a", mapOf("width" to 2.0, "height" to 2.0))
++        bad.addNode("solid", "b", mapOf("width" to 2.0, "height" to 2.0))
++        bad.addNode("blend", "m", mapOf("mode" to "bogus"))
++        bad.connect("a", "out", "m", "base")
++        bad.connect("b", "out", "m", "top")
++        assertGraphError("unknown blend mode 'bogus'") { bad.render("m") }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/EditorState.kt b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+index 0db703c..dfbea3e 100644
+--- a/shared/kotlin/app/absentmotion/editor/EditorState.kt
++++ b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+@@ -40,6 +40,7 @@ enum class EditorPanel(@StringRes val title: Int) {
+     BorderShadow(R.string.edit_panel_frame_shadow), Blending(R.string.edit_panel_opacity_blend), Effects(R.string.edit_panel_effects), Camera(R.string.edit_panel_camera_options), Model(R.string.edit_panel_model_options), Crop(R.string.layer_tool_crop),
+     Edge(R.string.cutout_edge), Light(R.string.light_options), Frame(R.string.layer_tool_frame),
+     Textures(R.string.model_textures), Pose(R.string.model_pose), SpriteController(R.string.sprite_controller_title),
++    NodeGraph(R.string.node_graph_title),
+ }
+ 
+ data class KeyTarget(val ref: PropRef, val default: String, val type: String = "float")
+diff --git a/shared/kotlin/app/absentmotion/editor/NodeGraphBake.kt b/shared/kotlin/app/absentmotion/editor/NodeGraphBake.kt
+new file mode 100644
+index 0000000..1a4edcc
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/NodeGraphBake.kt
+@@ -0,0 +1,414 @@
++// Node graph entry point (patch 0027): the graph engine
++// (features/groupc/NodeGraph.kt + EffectGraph.kt) reaches the real
++// renderer by baking, because the host has no node-graph render
++// pass of its own:
++//
++//  * Frame chain -> effect stack.  The chain feeding frame_output
++//    is walked backwards and each frame node becomes the host
++//    effect with the same maths (brightnesscontrast, huesaturation,
++//    invert, threshold, blur, exposure for gain, rastertransform,
++//    solid/gradientoverlay/checker for sources), tagged
++//    gen="nodegraph" so re-baking replaces exactly the previous
++//    bake.  Wired scalar inputs (e.g. gain.amount from a
++//    time/sin/audio_value subgraph) are resolved by actually
++//    evaluating the graph at the bake time.  Two-input frame nodes
++//    (blend, luma_mask) cannot bake into a linear stack and are
++//    rejected with the node named, nothing applied.
++//  * Scalar output -> property keyframes.  The chosen output node
++//    is sampled across the layer span (the time node sees seconds
++//    from the layer start) and baked as gen="nodegraph" keys on
++//    opacity / rotation / location / scale, composing the other
++//    components from the pre-bake animation like MakiCycleBake.
++//
++// The graph itself is stored as JSON in the layer node's
++// "nodeGraph" attribute so the panel reopens where the user left
++// it; the baked effects/keys are what renders and exports.
++
++package app.absentmotion.editor
++
++import app.absentmotion.features.groupc.EffectGraph
++import app.absentmotion.features.groupc.GraphError
++import app.absentmotion.features.groupc.GraphNode
++import app.absentmotion.features.groupc.nodeNum
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.effects
++import app.absentmotion.model.floats
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.valueAt
++import app.absentmotion.model.withKeyframes
++import java.util.Locale
++import kotlin.math.ceil
++import kotlin.math.log2
++import kotlin.math.roundToInt
++
++internal const val NodeGraphTag = "nodegraph"
++internal const val NodeGraphAttr = "nodeGraph"
++
++/** The graph stored on this layer, or null if none/unreadable. */
++internal fun Layer.nodeGraph(): EffectGraph? {
++    val json = node[NodeGraphAttr] ?: return null
++    return runCatching { EffectGraph.fromJson(json) }.getOrNull()
++}
++
++internal fun Layer.withNodeGraph(graph: EffectGraph): Layer =
++    copy(node = node.with(NodeGraphAttr, graph.toJson()))
++
++internal val Layer.hasNodeGraphBake: Boolean
++    get() = effects.any { it["gen"] == NodeGraphTag } ||
++        NodeBakeTarget.entries.any { target ->
++            element(target.ref)?.keyframes.orEmpty().any { it.gen == NodeGraphTag }
++        }
++
++// ------------------------------------------------------------ effect bake
++
++/**
++ * A copy of [graph] that is safe to evaluate for preview/bake
++ * resolution: source frames shrunk to 8x8 and every unwired frame
++ * input fed by a dummy solid (the chain head's image input is the
++ * layer itself, which only exists at render time).  Scalar outputs
++ * are unaffected by frame size or the dummy pixels.
++ */
++internal fun nodeGraphProbe(graph: EffectGraph): EffectGraph {
++    val probe = EffectGraph.fromJson(graph.toJson())
++    for (node in probe.nodes.values) {
++        for (key in listOf("width", "height")) {
++            val v = node.params[key]
++            if (v is Number && v.toDouble() > 8) node.params[key] = 8.0
++        }
++    }
++    val framePorts = setOf("image", "base", "top", "mask")
++    val unwired = probe.nodes.values.flatMap { node ->
++        probe.types.getValue(node.type).inputs.keys
++            .filter { it in framePorts }
++            .filter { port ->
++                probe.wires.none { it.dstNode == node.id && it.dstPort == port }
++            }
++            .map { node.id to it }
++    }
++    if (unwired.isNotEmpty()) {
++        probe.addNode(
++            "solid", "__probe_input",
++            mapOf("width" to 8.0, "height" to 8.0, "r" to 0.5, "g" to 0.5, "b" to 0.5),
++        )
++        for ((dst, port) in unwired) {
++            runCatching { probe.connect("__probe_input", "out", dst, port) }
++        }
++    }
++    return probe
++}
++
++
++private fun effectNode(id: String, vararg props: Triple<String, String, String>): XmlNode =
++    XmlNode(
++        "effect",
++        linkedMapOf("id" to id, "hidden" to "false", "gen" to NodeGraphTag),
++        props.map { (name, type, value) ->
++            XmlNode("property", linkedMapOf("name" to name, "type" to type, "value" to value))
++        },
++    )
++
++private fun f(value: Double): String = formatFloats(floatArrayOf(value.toFloat()))
++
++private fun colorHex(r: Double, g: Double, b: Double, a: Double): String {
++    fun byte(v: Double): Int = (v.coerceIn(0.0, 1.0) * 255).roundToInt()
++    return String.format(Locale.US, "#%02x%02x%02x%02x", byte(a), byte(r), byte(g), byte(b))
++}
++
++/**
++ * Bake the frame chain feeding frame_output into this layer's
++ * effect stack.  Throws GraphError (nothing applied) when there is
++ * no frame_output, the chain contains a node that cannot bake, or
++ * the graph does not evaluate.
++ */
++internal fun Layer.withNodeGraphEffects(graph: EffectGraph, timeSeconds: Double = 0.0): Layer {
++    val output = graph.nodes.values.firstOrNull { it.type == "frame_output" }
++        ?: throw GraphError("no frame_output node to bake from")
++    // Evaluate a probe copy first: proves the graph runs and
++    // resolves wired scalar inputs at the bake time.
++    val probe = nodeGraphProbe(graph)
++    val evaluated = try {
++        probe.evaluate(timeSeconds).also { probe.render(output.id, timeSeconds) }
++    } catch (e: GraphError) {
++        throw e
++    } catch (e: Exception) {
++        throw GraphError("graph does not evaluate: ${e.message}")
++    }
++
++    fun wiredValue(node: GraphNode, port: String): Double? {
++        val wire = graph.wires.firstOrNull { it.dstNode == node.id && it.dstPort == port }
++            ?: return null
++        return nodeNum(evaluated[wire.srcNode]?.get(wire.srcPort))
++    }
++    fun param(node: GraphNode, key: String): Double = nodeNum(node.params[key] ?: 0.0)
++
++    // Walk the chain backwards from frame_output.
++    val chain = mutableListOf<GraphNode>()
++    var cursor: String? = graph.wires
++        .firstOrNull { it.dstNode == output.id && it.dstPort == "image" }?.srcNode
++        ?: throw GraphError("frame_output '${output.id}' has no image wired in")
++    while (cursor != null) {
++        val node = graph.requireNode(cursor)
++        when (node.type) {
++            "blend", "luma_mask" -> throw GraphError(
++                "node '${node.id}' (${node.type}) has two frame inputs and " +
++                    "cannot bake into a linear effect stack")
++            "brightness_contrast", "saturation", "invert", "threshold",
++            "blur", "gain", "transform", "solid", "gradient", "checker" -> Unit
++            else -> throw GraphError(
++                "node '${node.id}' (${node.type}) is not a frame node and " +
++                    "cannot bake into the effect stack")
++        }
++        if (!node.muted) chain += node
++        cursor = graph.wires
++            .firstOrNull { it.dstNode == node.id && it.dstPort == "image" }?.srcNode
++    }
++    chain.reverse()
++
++    val baked = chain.map { node ->
++        when (node.type) {
++            // Host: (rgb-0.5)*(1+contrast)+0.5+brightness, so the
++            // node contrast (a plain multiplier) maps to contrast-1.
++            "brightness_contrast" -> effectNode(
++                "brightnesscontrast",
++                Triple("brightness", "float", f(param(node, "brightness"))),
++                Triple("contrast", "float", f(param(node, "contrast") - 1)),
++                Triple("style", "float", f(0.0)),
++            )
++            // huesaturation style 0 is mix(luma, rgb, saturation)
++            // with the same Rec.709 luma as the node; hue 0 is the
++            // identity rotation.
++            "saturation" -> effectNode(
++                "huesaturation",
++                Triple("hue", "float", f(0.0)),
++                Triple("saturation", "float", f(param(node, "amount"))),
++                Triple("vibrance", "float", f(0.0)),
++                Triple("lightness", "float", f(0.0)),
++                Triple("style", "float", f(0.0)),
++            )
++            "invert" -> effectNode(
++                "invert",
++                Triple("amount", "float", f(1.0)),
++                Triple("invert_alpha", "bool", "false"),
++                Triple("red", "float", f(1.0)),
++                Triple("green", "float", f(1.0)),
++                Triple("blue", "float", f(1.0)),
++            )
++            "threshold" -> effectNode(
++                "threshold",
++                Triple("level", "float", f(param(node, "level"))),
++                Triple("feather", "float", f(0.0)),
++                Triple("invert", "bool", "false"),
++                Triple("blend", "float", f(0.0)),
++            )
++            // Box shape; strength is in layer pixels, the node
++            // radius in graph-frame pixels -- same number, so the
++            // bake matches when the graph frame is layer-sized.
++            "blur" -> effectNode(
++                "blur",
++                Triple("strength", "float", f(param(node, "radius"))),
++                Triple("shape", "float", f(1.0)),
++                Triple("iterations", "float", f(3.0)),
++                Triple("style", "float", f(0.0)),
++            )
++            // gain amount (wired or param) -> exposure stops.
++            // amount <= 0 clamps to -4 stops (near black; exposure
++            // cannot reach the node's exact black).
++            "gain" -> {
++                val amount = wiredValue(node, "amount") ?: param(node, "amount")
++                val stops = if (amount > 0) log2(amount).coerceIn(-4.0, 4.0) else -4.0
++                effectNode(
++                    "exposure",
++                    Triple("stops", "float", f(stops)),
++                    Triple("offset", "float", f(0.0)),
++                    Triple("gamma", "float", f(1.0)),
++                    Triple("soft", "bool", "false"),
++                )
++            }
++            "transform" -> effectNode(
++                "rastertransform",
++                Triple("scale", "float", f(param(node, "scale").let { if (it == 0.0) 1.0 else it })),
++                Triple("angle", "float", f(0.0)),
++                Triple(
++                    "offset", "vec2",
++                    formatFloats(floatArrayOf(param(node, "dx").toFloat(), param(node, "dy").toFloat())),
++                ),
++                Triple("mask", "bool", "false"),
++                Triple("alpha", "float", f(1.0)),
++                Triple("fill", "float", f(0.0)),
++                Triple("sampling", "float", f(0.0)), // Nearest, like the node
++                Triple("style", "float", f(0.0)),
++            )
++            // Sources bake as overlays on the layer (the host stack
++            // always starts from the layer image).
++            "solid" -> effectNode(
++                "solid",
++                Triple(
++                    "color", "color",
++                    colorHex(param(node, "r"), param(node, "g"), param(node, "b"), param(node, "a")),
++                ),
++                Triple("amount", "float", f(1.0)),
++                Triple("blend", "float", f(0.0)),
++            )
++            "gradient" -> effectNode(
++                "gradientoverlay",
++                Triple(
++                    "color1", "color",
++                    colorHex(param(node, "r0"), param(node, "g0"), param(node, "b0"), 1.0),
++                ),
++                Triple(
++                    "color2", "color",
++                    colorHex(param(node, "r1"), param(node, "g1"), param(node, "b1"), 1.0),
++                ),
++                Triple("shape", "float", f(0.0)),
++                // angle 0: color1 left -> color2 right; 90: top -> bottom.
++                Triple("angle", "float", f(if (node.params["vertical"] == true) 90.0 else 0.0)),
++                Triple("scale", "float", f(1.0)),
++                Triple("opacity", "float", f(1.0)),
++                Triple("blend", "float", f(0.0)),
++                Triple("offset", "vec2", formatFloats(floatArrayOf(0f, 0f))),
++                Triple("style", "float", f(0.0)),
++                Triple("look", "float", f(0.0)),
++            )
++            // The host checker draws one colour over the layer; the
++            // node's second colour has no counterpart, so color1 is
++            // baked and the layer shows through the other cells.
++            "checker" -> {
++                val cell = maxOf(1.0, param(node, "cell"))
++                val cells = (param(node, "height") / cell).coerceIn(0.5, 200.0)
++                effectNode(
++                    "checker",
++                    Triple("offset", "vec2", formatFloats(floatArrayOf(0f, 0f))),
++                    Triple("cells", "float", f(cells)),
++                    Triple("stretch", "vec2", formatFloats(floatArrayOf(1f, 1f))),
++                    Triple(
++                        "color", "color",
++                        colorHex(param(node, "r0"), param(node, "g0"), param(node, "b0"), 1.0),
++                    ),
++                    Triple("punch", "bool", "false"),
++                    Triple("angle", "float", f(0.0)),
++                    Triple("screenSpace", "bool", "false"),
++                )
++            }
++            else -> throw GraphError("node '${node.id}' (${node.type}) cannot bake")
++        }
++    }
++
++    val kept = node.children.filterNot { it.name == "effect" && it["gen"] == NodeGraphTag }
++    val insertAt = node.children.indexOfFirst {
++        it.name == "effect" && it["gen"] == NodeGraphTag
++    }.let { if (it < 0) kept.size else minOf(it, kept.size) }
++    val children = kept.toMutableList().also { it.addAll(insertAt, baked) }
++    return copy(node = node.copy(children = children)).withNodeGraph(graph)
++}
++
++// ------------------------------------------------------------ scalar bake
++
++internal enum class NodeBakeTarget(
++    val ref: PropRef,
++    /** Component to drive; -1 drives every component. */
++    val component: Int,
++    val defaults: FloatArray,
++    /** Stored value = graph value * sign (rotation is stored negated). */
++    val sign: Double = 1.0,
++) {
++    Opacity(PropRef.Opacity, 0, floatArrayOf(1f)),
++    Rotation(PropRef.Rotation, 0, floatArrayOf(0f), sign = -1.0),
++    LocationX(PropRef.Location, 0, floatArrayOf(0f, 0f, 0f)),
++    LocationY(PropRef.Location, 1, floatArrayOf(0f, 0f, 0f)),
++    Scale(PropRef.Scale, -1, floatArrayOf(1f, 1f)),
++}
++
++/**
++ * Sample [outputNodeId]'s value across the layer span (time node =
++ * seconds from layer start) and bake it as gen="nodegraph" keys on
++ * [target].  Other components compose from the pre-bake animation;
++ * user keys inside the span are replaced (their values for the
++ * driven component would fight the samples), keys outside survive.
++ * Throws GraphError when the layer has no span or a sample is not
++ * a finite number.
++ */
++internal fun Layer.withNodeGraphKeys(
++    graph: EffectGraph,
++    outputNodeId: String,
++    target: NodeBakeTarget,
++    fps: Int,
++): Layer {
++    val spanMs = endTime - startTime
++    if (spanMs <= 0) throw GraphError("layer has no duration to bake over")
++    graph.requireNode(outputNodeId)
++    val spanSeconds = spanMs / 1000.0
++    val steps = ceil(spanSeconds * fps.coerceAtLeast(1)).toInt().coerceIn(1, 480)
++    val probe = nodeGraphProbe(graph)
++    val base = withoutNodeGraphKeys(target.ref)
++    val element = base.element(target.ref)
++    val kept = element?.keyframes.orEmpty().filterNot { it.gen == NodeGraphTag }
++    val baked = (0..steps).map { i ->
++        val seconds = spanSeconds * i / steps
++        val t = (i.toFloat() / steps).coerceIn(0f, 1f)
++        val value = try {
++            nodeNum(probe.outputValue(outputNodeId, seconds))
++        } catch (e: GraphError) {
++            throw e
++        } catch (e: Exception) {
++            throw GraphError("graph does not evaluate: ${e.message}")
++        }
++        if (!value.isFinite()) {
++            throw GraphError("node '$outputNodeId' produced $value at ${seconds}s")
++        }
++        val current = floats(element?.valueAt(t), target.defaults)
++        val size = maxOf(current.size, target.defaults.size)
++        val composed = FloatArray(size) { c ->
++            if (target.component < 0 || c == target.component) (value * target.sign).toFloat()
++            else current.getOrElse(c) { target.defaults.getOrElse(c) { 0f } }
++        }
++        Keyframe(
++            t, formatFloats(composed), gen = NodeGraphTag,
++            extra = if (i == 0 && kept.isEmpty()) {
++                mapOf("base" to formatFloats(floats(element?.valueAt(0f), target.defaults)))
++            } else {
++                emptyMap()
++            },
++        )
++    }
++    val merged = (kept.filter { it.t < 0f || it.t > 1f } + baked).sortedBy { it.t }
++    val node = element ?: XmlNode(target.ref.name)
++    return base.withElement(target.ref, node.withKeyframes(merged)).withNodeGraph(graph)
++}
++
++private fun Layer.withoutNodeGraphKeys(ref: PropRef): Layer {
++    val element = element(ref) ?: return this
++    val kept = element.keyframes.filterNot { it.gen == NodeGraphTag }
++    if (kept.size == element.keyframes.size) return this
++    return if (kept.isEmpty()) {
++        val fallback = element.keyframes.firstOrNull { it.gen == NodeGraphTag }
++            ?.extra?.get("base") ?: element.valueAt(0.5f)
++        withElement(
++            ref,
++            XmlNode(
++                element.name,
++                if (fallback != null) linkedMapOf("value" to fallback) else element.attrs,
++            ),
++        )
++    } else {
++        withElement(ref, element.withKeyframes(kept))
++    }
++}
++
++/** Remove a previous bake (effects + keys), keeping the stored graph. */
++internal fun Layer.withoutNodeGraphBake(): Layer {
++    var result = copy(
++        node = node.copy(
++            children = node.children.filterNot {
++                it.name == "effect" && it["gen"] == NodeGraphTag
++            },
++        ),
++    )
++    for (target in NodeBakeTarget.entries) {
++        result = result.withoutNodeGraphKeys(target.ref)
++    }
++    return result
++}
+diff --git a/shared/kotlin/app/absentmotion/features/groupc/EffectGraph.kt b/shared/kotlin/app/absentmotion/features/groupc/EffectGraph.kt
+new file mode 100644
+index 0000000..3fed174
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/groupc/EffectGraph.kt
+@@ -0,0 +1,314 @@
++package app.absentmotion.features.groupc
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0027, node graph
++// engine): numeric 1:1 port of editor/apps/nodevideo.py
++// EffectGraph/effect_types and its frame ops.  AbsentMotion is
++// Apache-2.0; LICENSE/NOTICE are preserved and this file is an
++// addition by the aurea-plugins editor project.  Keep semantics in
++// sync with the Python original; golden vectors live in
++// editor/verify/golden_node_graph.json.
++//
++// Frames are small RGBA float grids: rows of pixels, each pixel a
++// DoubleArray(4).  The host does not render these grids directly --
++// editor/NodeGraphBake.kt evaluates the graph here (preview values,
++// wired scalar inputs) and bakes the frame chain into the layer's
++// real effect stack, so the baked result is what the renderer runs.
++
++import kotlin.math.abs
++import kotlin.math.max
++import kotlin.math.min
++import org.json.JSONObject
++
++typealias NodePixel = DoubleArray
++typealias NodeFrame = List<List<NodePixel>>
++
++private fun c01(v: Double): Double = min(1.0, max(0.0, v))
++
++fun nodeFrameSize(frame: NodeFrame): Pair<Int, Int> =
++    (if (frame.isEmpty()) 0 else frame[0].size) to frame.size
++
++private fun mapFrame(frame: NodeFrame, fn: (NodePixel) -> NodePixel): NodeFrame =
++    frame.map { row -> row.map(fn) }
++
++private fun paramNum(p: Map<String, Any?>, key: String): Double = nodeNum(p[key])
++
++private fun paramInt(p: Map<String, Any?>, key: String): Int =
++    nodeNum(p[key]).toInt() // Python int() truncates toward zero.
++
++/** Python round(): banker's rounding (half to even). */
++private fun pyRoundInt(v: Double): Int = Math.rint(v).toInt()
++
++private fun solidNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    val w = paramInt(p, "width")
++    val h = paramInt(p, "height")
++    val px = doubleArrayOf(
++        c01(paramNum(p, "r")), c01(paramNum(p, "g")),
++        c01(paramNum(p, "b")), c01(paramNum(p, "a")),
++    )
++    return mapOf("out" to List(h) { List(w) { px } })
++}
++
++private fun gradientNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    val w = paramInt(p, "width")
++    val h = paramInt(p, "height")
++    val c0 = doubleArrayOf(paramNum(p, "r0"), paramNum(p, "g0"), paramNum(p, "b0"), 1.0)
++    val c1 = doubleArrayOf(paramNum(p, "r1"), paramNum(p, "g1"), paramNum(p, "b1"), 1.0)
++    val vertical = nodeBool(p["vertical"] ?: false)
++    val out = List(h) { y ->
++        List(w) { x ->
++            val u = if (vertical) y.toDouble() / max(1, h - 1)
++            else x.toDouble() / max(1, w - 1)
++            DoubleArray(4) { c01(c0[it] + (c1[it] - c0[it]) * u) }
++        }
++    }
++    return mapOf("out" to out)
++}
++
++private fun checkerNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    val w = paramInt(p, "width")
++    val h = paramInt(p, "height")
++    val cell = max(1, paramInt(p, "cell"))
++    val a = doubleArrayOf(paramNum(p, "r0"), paramNum(p, "g0"), paramNum(p, "b0"), 1.0)
++    val b = doubleArrayOf(paramNum(p, "r1"), paramNum(p, "g1"), paramNum(p, "b1"), 1.0)
++    val out = List(h) { y ->
++        List(w) { x -> if ((x / cell + y / cell) % 2 == 0) a else b }
++    }
++    return mapOf("out" to out)
++}
++
++private fun brightnessContrastNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    val bright = paramNum(p, "brightness")
++    val contrast = paramNum(p, "contrast")
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    return mapOf("out" to mapFrame(frame) { px ->
++        DoubleArray(4) { i -> if (i < 3) c01((px[i] - 0.5) * contrast + 0.5 + bright) else px[i] }
++    })
++}
++
++private fun saturationNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    val s = paramNum(p, "amount")
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    return mapOf("out" to mapFrame(frame) { px ->
++        val luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]
++        DoubleArray(4) { i -> if (i < 3) c01(luma + (px[i] - luma) * s) else px[i] }
++    })
++}
++
++private fun invertNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    return mapOf("out" to mapFrame(frame) { px ->
++        doubleArrayOf(1 - px[0], 1 - px[1], 1 - px[2], px[3])
++    })
++}
++
++private fun thresholdNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    val level = paramNum(p, "level")
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    return mapOf("out" to mapFrame(frame) { px ->
++        val luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]
++        val v = if (luma >= level) 1.0 else 0.0
++        doubleArrayOf(v, v, v, px[3])
++    })
++}
++
++private fun blurNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    val radius = max(0, pyRoundInt(paramNum(p, "radius")))
++    if (radius == 0) return mapOf("out" to frame.map { it.toList() })
++    val (w, h) = nodeFrameSize(frame)
++    // separable box blur, edge-clamped
++    val tmp = List(h) { y ->
++        List(w) { x ->
++            val acc = DoubleArray(4)
++            for (d in -radius..radius) {
++                val px = frame[y][min(w - 1, max(0, x + d))]
++                for (c in 0..3) acc[c] += px[c]
++            }
++            DoubleArray(4) { acc[it] / (2 * radius + 1) }
++        }
++    }
++    val out = List(h) { y ->
++        List(w) { x ->
++            val acc = DoubleArray(4)
++            for (d in -radius..radius) {
++                val px = tmp[min(h - 1, max(0, y + d))][x]
++                for (c in 0..3) acc[c] += px[c]
++            }
++            DoubleArray(4) { acc[it] / (2 * radius + 1) }
++        }
++    }
++    return mapOf("out" to out)
++}
++
++private val BLENDS: Map<String, (Double, Double) -> Double> = mapOf(
++    "normal" to { _, b -> b },
++    "add" to { a, b -> a + b },
++    "multiply" to { a, b -> a * b },
++    "screen" to { a, b -> 1 - (1 - a) * (1 - b) },
++    "difference" to { a, b -> abs(a - b) },
++    "overlay" to { a, b -> if (a < 0.5) 2 * a * b else 1 - 2 * (1 - a) * (1 - b) },
++)
++
++val NODE_BLEND_MODES: List<String> = BLENDS.keys.toList()
++
++private fun blendNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    @Suppress("UNCHECKED_CAST")
++    val base = inp["base"] as NodeFrame
++    @Suppress("UNCHECKED_CAST")
++    val top = inp["top"] as NodeFrame
++    val modeName = (p["mode"] as? String) ?: "normal"
++    val mode = BLENDS[modeName]
++        ?: throw GraphError("unknown blend mode '$modeName'")
++    val opacity = c01(nodeNum(p["opacity"] ?: 1.0))
++    val (w, h) = nodeFrameSize(base)
++    val (tw, th) = nodeFrameSize(top)
++    val out = List(h) { y ->
++        List(w) { x ->
++            val a = base[y][x]
++            val b = top[min(th - 1, y)][min(tw - 1, x)]
++            val k = opacity * b[3]
++            DoubleArray(4) { c ->
++                if (c < 3) c01(a[c] + (mode(a[c], b[c]) - a[c]) * k)
++                else c01(a[3] + (1 - a[3]) * k)
++            }
++        }
++    }
++    return mapOf("out" to out)
++}
++
++private fun lumaMaskNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    @Suppress("UNCHECKED_CAST")
++    val mask = inp["mask"] as NodeFrame
++    val invert = nodeBool(p["invert"] ?: false)
++    val (mw, mh) = nodeFrameSize(mask)
++    val out = frame.mapIndexed { y, row ->
++        row.mapIndexed { x, px ->
++            val m = mask[min(mh - 1, y)][min(mw - 1, x)]
++            var luma = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]
++            if (invert) luma = 1 - luma
++            doubleArrayOf(px[0], px[1], px[2], px[3] * luma)
++        }
++    }
++    return mapOf("out" to out)
++}
++
++private fun transformNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    val (w, h) = nodeFrameSize(frame)
++    val dx = pyRoundInt(paramNum(p, "dx"))
++    val dy = pyRoundInt(paramNum(p, "dy"))
++    val scaleParam = paramNum(p, "scale")
++    val scale = if (scaleParam != 0.0) scaleParam else 1.0
++    val cx = (w - 1) / 2.0
++    val cy = (h - 1) / 2.0
++    val out = List(h) { y ->
++        List(w) { x ->
++            val sx = pyRoundInt(cx + (x - dx - cx) / scale)
++            val sy = pyRoundInt(cy + (y - dy - cy) / scale)
++            if (sx in 0 until w && sy in 0 until h) frame[sy][sx]
++            else doubleArrayOf(0.0, 0.0, 0.0, 0.0)
++        }
++    }
++    return mapOf("out" to out)
++}
++
++private fun gainNode(inp: Map<String, Any?>, p: Map<String, Any?>): Map<String, Any?> {
++    // Multiply an image by a wired float (audio-reactive hook).
++    val amount = nodeNum(inp["amount"])
++    @Suppress("UNCHECKED_CAST")
++    val frame = inp["image"] as NodeFrame
++    return mapOf("out" to mapFrame(frame) { px ->
++        DoubleArray(4) { i -> if (i < 3) c01(px[i] * amount) else px[i] }
++    })
++}
++
++/**
++ * Group C builtins + NodeVideo effect node types ("any" ports carry
++ * frames; float ports carry scalars, so value nodes from the base
++ * graph wire straight into effect parameters).
++ */
++fun effectNodeTypes(): LinkedHashMap<String, NodeType> {
++    val types = builtinNodeTypes()
++    fun add(nt: NodeType) { types[nt.name] = nt }
++    val size = mapOf<String, Any?>("width" to 64.0, "height" to 64.0)
++    add(NodeType("solid", emptyMap(), mapOf("out" to "any"),
++        size + mapOf("r" to 0.0, "g" to 0.0, "b" to 0.0, "a" to 1.0),
++        ::solidNode, "source"))
++    add(NodeType("gradient", emptyMap(), mapOf("out" to "any"),
++        size + mapOf(
++            "r0" to 0.0, "g0" to 0.0, "b0" to 0.0,
++            "r1" to 1.0, "g1" to 1.0, "b1" to 1.0, "vertical" to false,
++        ), ::gradientNode, "source"))
++    add(NodeType("checker", emptyMap(), mapOf("out" to "any"),
++        size + mapOf(
++            "cell" to 8.0, "r0" to 0.0, "g0" to 0.0, "b0" to 0.0,
++            "r1" to 1.0, "g1" to 1.0, "b1" to 1.0,
++        ), ::checkerNode, "source"))
++    add(NodeType("brightness_contrast", mapOf("image" to "any"), mapOf("out" to "any"),
++        mapOf("brightness" to 0.0, "contrast" to 1.0),
++        ::brightnessContrastNode, "color"))
++    add(NodeType("saturation", mapOf("image" to "any"), mapOf("out" to "any"),
++        mapOf("amount" to 1.0), ::saturationNode, "color"))
++    add(NodeType("invert", mapOf("image" to "any"), mapOf("out" to "any"),
++        emptyMap(), ::invertNode, "color"))
++    add(NodeType("threshold", mapOf("image" to "any"), mapOf("out" to "any"),
++        mapOf("level" to 0.5), ::thresholdNode, "color"))
++    add(NodeType("blur", mapOf("image" to "any"), mapOf("out" to "any"),
++        mapOf("radius" to 2.0), ::blurNode, "filter"))
++    add(NodeType("blend", mapOf("base" to "any", "top" to "any"), mapOf("out" to "any"),
++        mapOf("mode" to "normal", "opacity" to 1.0), ::blendNode, "composite"))
++    add(NodeType("luma_mask", mapOf("image" to "any", "mask" to "any"),
++        mapOf("out" to "any"), mapOf("invert" to false), ::lumaMaskNode, "composite"))
++    add(NodeType("transform", mapOf("image" to "any"), mapOf("out" to "any"),
++        mapOf("dx" to 0.0, "dy" to 0.0, "scale" to 1.0),
++        ::transformNode, "transform"))
++    add(NodeType("gain", mapOf("image" to "any", "amount" to "float"),
++        mapOf("out" to "any"), mapOf("amount" to 1.0), ::gainNode, "color"))
++    add(NodeType("audio_value", emptyMap(), mapOf("out" to "float"),
++        mapOf("value" to 0.0),
++        { _, p -> mapOf("out" to nodeNum(p["value"])) }, "input"))
++    add(NodeType("frame_output", mapOf("image" to "any"), mapOf("out" to "any"),
++        emptyMap(), { i, _ -> mapOf("out" to i["image"]) }, "output"))
++    return types
++}
++
++/** NodeGraph pre-registered with the effect node types. */
++class EffectGraph : NodeGraph(effectNodeTypes()) {
++
++    /** Evaluate and return the frame at [outputNode]. */
++    fun render(outputNode: String, time: Double = 0.0): NodeFrame {
++        val results = evaluate(time)
++        val outs = results[outputNode]
++            ?: throw GraphError("no node '$outputNode'")
++        val frame = outs.values.first()
++        if (frame !is List<*> || frame.isEmpty() || frame[0] !is List<*>) {
++            throw GraphError("node '$outputNode' did not produce a frame")
++        }
++        @Suppress("UNCHECKED_CAST")
++        return frame as NodeFrame
++    }
++
++    /** Push a live audio-reactive value (marks downstream dirty). */
++    fun setAudioValue(nodeId: String, value: Double) {
++        setParam(nodeId, "value", value)
++    }
++
++    companion object {
++        fun fromMap(data: Map<String, Any?>): EffectGraph {
++            val graph = EffectGraph()
++            NodeGraph.fillFromMap(graph, data)
++            return graph
++        }
++
++        fun fromJson(json: String): EffectGraph =
++            fromMap(NodeGraph.jsonToMap(JSONObject(json)))
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt b/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt
+index 2775b54..9f9185b 100644
+--- a/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt
++++ b/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt
+@@ -1,104 +1,360 @@
+ package app.absentmotion.features.groupc
+ 
+-// Added 2026-12-27 (aurea-plugins editor, True Motion group C).
++// Added 2026-12-27 (aurea-plugins editor, True Motion group C);
++// completed 2026-12-28 (patch 0027, node graph engine): the partial
++// port that shipped in patch 0015 (typed ports + evaluation only, no
++// builtin types, no coercion, no serialization, no caller) is
++// replaced by a numeric 1:1 port of the Python originals
++//   editor/features/group-c/group_c/node_graph.py  (this file)
++//   editor/apps/nodevideo.py EffectGraph/effect_types
++//     (EffectGraph.kt in this package)
+ // AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
+-// file is an addition by the aurea-plugins editor project. Original
+-// implementation; reference model + tests live in
+-// editor/features/group-c/ (Python). Keep semantics in sync with it.
++// file is an addition by the aurea-plugins editor project.  Keep
++// semantics in sync with the Python originals; golden vectors live
++// in editor/verify/golden_node_graph.json (generator
++// editor/tools/gen_golden_node_graph.py, drift check
++// editor/tools/golden_node_graph_check.py).
+ //
+-// Node editor core: typed ports, one wire per input, cycle rejection
+-// with rollback, topological evaluation, dirty-only recomputation.
++// Values flowing on wires are Double, DoubleArray (vec2/3/4 and
++// RGBA colour), Boolean, or a frame (List<List<DoubleArray>>, see
++// EffectGraph.kt).  Port types are the Python strings "float",
++// "vec2", "vec3", "vec4", "color", "bool", "any".  A float may feed
++// a vec/color port (broadcast); nothing else coerces implicitly.
++// Node params are Double/Boolean/String (numeric params are
++// normalised to Double on the way in; the Python original keeps
++// ints, which compare and serialise the same for our uses).
+ 
+-enum class PortType { FLOAT, VEC2, VEC3, VEC4, COLOR, BOOL, ANY }
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.floor
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++import kotlin.math.truncate
++import org.json.JSONArray
++import org.json.JSONObject
+ 
+-fun portTypesCompatible(src: PortType, dst: PortType): Boolean =
+-    src == dst || src == PortType.ANY || dst == PortType.ANY ||
+-        (src == PortType.FLOAT && dst in setOf(
+-            PortType.VEC2, PortType.VEC3, PortType.VEC4, PortType.COLOR)) ||
+-        setOf(src, dst) == setOf(PortType.VEC4, PortType.COLOR)
++val NODE_PORT_TYPES = setOf("float", "vec2", "vec3", "vec4", "color", "bool", "any")
+ 
+-data class NodeDef(
++private val VEC_LEN = mapOf("vec2" to 2, "vec3" to 3, "vec4" to 4, "color" to 4)
++
++open class GraphError(message: String) : Exception(message)
++
++class CycleError(val path: List<String>) :
++    GraphError("cycle: " + path.joinToString(" -> "))
++
++fun nodeTypesCompatible(src: String, dst: String): Boolean {
++    if (src == dst || src == "any" || dst == "any") return true
++    if (src == "float" && dst in VEC_LEN) return true
++    return setOf(src, dst) == setOf("vec4", "color")
++}
++
++/** Python float()/bool() semantics for wire values. */
++internal fun nodeNum(value: Any?): Double = when (value) {
++    is Boolean -> if (value) 1.0 else 0.0
++    is Number -> value.toDouble()
++    is DoubleArray -> value[0]
++    is List<*> -> nodeNum(value[0])
++    is String -> value.toDouble()
++    else -> throw GraphError("not a number: $value")
++}
++
++internal fun nodeBool(value: Any?): Boolean = when (value) {
++    null -> false
++    is Boolean -> value
++    is Number -> value.toDouble() != 0.0
++    is DoubleArray -> value.isNotEmpty()
++    is List<*> -> value.isNotEmpty()
++    is String -> value.isNotEmpty()
++    else -> true
++}
++
++fun nodeCoerce(value: Any?, dst: String): Any? {
++    if (dst == "float") return nodeNum(value)
++    val n = VEC_LEN[dst]
++    if (n != null) {
++        if (value is Number || value is Boolean) {
++            return DoubleArray(n) { nodeNum(value) }
++        }
++        val vals = when (value) {
++            is DoubleArray -> value.toMutableList()
++            is List<*> -> value.map {
++                if (it is List<*> || it is DoubleArray) {
++                    throw GraphError("not a vector element: $it")
++                }
++                nodeNum(it)
++            }.toMutableList()
++            else -> throw GraphError("not a vector: $value")
++        }
++        while (vals.size < n) vals += if (vals.isEmpty()) 0.0 else vals.last()
++        return DoubleArray(n) { vals[it] }
++    }
++    if (dst == "bool") return nodeBool(value)
++    return value
++}
++
++class NodeType(
++    val name: String,
++    val inputs: Map<String, String>,
++    val outputs: Map<String, String>,
++    val defaults: Map<String, Any?> = emptyMap(),
++    // (inputs, params) -> outputs; null = no function (Python None).
++    val fn: ((Map<String, Any?>, Map<String, Any?>) -> Map<String, Any?>)? = null,
++    val category: String = "math",
++)
++
++class GraphNode(
+     val id: String,
+     val type: String,
+-    val params: MutableMap<String, Double> = mutableMapOf(),
+-    var x: Float = 0f,
+-    var y: Float = 0f,
++    val params: MutableMap<String, Any?> = mutableMapOf(),
++    var position: Pair<Double, Double> = 0.0 to 0.0,
++    var label: String = "",
+     var muted: Boolean = false,
+ )
+ 
+-data class WireDef(
++data class Wire(
+     val srcNode: String, val srcPort: String,
+     val dstNode: String, val dstPort: String,
+ )
+ 
+-data class NodeTypeDef(
+-    val name: String,
+-    val inputs: Map<String, PortType>,
+-    val outputs: Map<String, PortType>,
+-    val defaults: Map<String, Double> = emptyMap(),
+-    // (input values by port, params) -> output values by port.
+-    // Values are Double, DoubleArray (vec/color) or Boolean.
+-    val fn: (Map<String, Any>, Map<String, Double>) -> Map<String, Any>,
+-)
++private fun unary(f: (Double) -> Double):
++    (Map<String, Any?>, Map<String, Any?>) -> Map<String, Any?> = { inp, _ ->
++    val v = inp["a"]
++    mapOf("out" to if (v is DoubleArray) DoubleArray(v.size) { f(v[it]) } else f(nodeNum(v)))
++}
++
++private fun binary(f: (Double, Double) -> Double):
++    (Map<String, Any?>, Map<String, Any?>) -> Map<String, Any?> = { inp, _ ->
++    val a = inp["a"]
++    val b = inp["b"]
++    if (a is DoubleArray || b is DoubleArray) {
++        val n = maxOf(if (a is DoubleArray) a.size else 1, if (b is DoubleArray) b.size else 1)
++        val av = if (a is DoubleArray) a else DoubleArray(n) { nodeNum(a) }
++        val bv = if (b is DoubleArray) b else DoubleArray(n) { nodeNum(b) }
++        // Python zip(av, bv) stops at the shorter side.
++        val m = minOf(av.size, bv.size)
++        mapOf("out" to DoubleArray(m) { f(av[it], bv[it]) })
++    } else {
++        mapOf("out" to f(nodeNum(a), nodeNum(b)))
++    }
++}
++
++private fun smoothstep(e0: Double, e1: Double, x: Double): Double {
++    if (e1 == e0) return if (x >= e1) 1.0 else 0.0
++    val u = minOf(1.0, maxOf(0.0, (x - e0) / (e1 - e0)))
++    return u * u * (3 - 2 * u)
++}
++
++private fun normalizeVec(v: DoubleArray): DoubleArray {
++    val n = sqrt(v.sumOf { it * it })
++    return if (n > 0) DoubleArray(v.size) { v[it] / n } else DoubleArray(v.size)
++}
++
++/** The 25 builtin node types, in the Python registration order. */
++fun builtinNodeTypes(): LinkedHashMap<String, NodeType> {
++    val t = LinkedHashMap<String, NodeType>()
++    fun add(nt: NodeType) { t[nt.name] = nt }
++    add(NodeType("constant", emptyMap(), mapOf("out" to "float"),
++        mapOf("value" to 0.0), { _, p -> mapOf("out" to nodeNum(p["value"])) }, "input"))
++    add(NodeType("time", emptyMap(), mapOf("out" to "float"),
++        emptyMap(), { _, p -> mapOf("out" to nodeNum(p["_time"] ?: 0.0)) }, "input"))
++    add(NodeType("vec2", mapOf("x" to "float", "y" to "float"), mapOf("out" to "vec2"),
++        mapOf("x" to 0.0, "y" to 0.0),
++        { i, _ -> mapOf("out" to doubleArrayOf(nodeNum(i["x"]), nodeNum(i["y"]))) }, "input"))
++    add(NodeType("color", emptyMap(), mapOf("out" to "color"),
++        mapOf("r" to 1.0, "g" to 1.0, "b" to 1.0, "a" to 1.0),
++        { _, p -> mapOf("out" to doubleArrayOf(nodeNum(p["r"]), nodeNum(p["g"]), nodeNum(p["b"]), nodeNum(p["a"]))) },
++        "input"))
++    val binaries: List<Pair<String, (Double, Double) -> Double>> = listOf(
++        "add" to { a, b -> a + b },
++        "subtract" to { a, b -> a - b },
++        "multiply" to { a, b -> a * b },
++        "divide" to { a, b -> if (b != 0.0) a / b else 0.0 },
++        "min" to { a, b -> minOf(a, b) },
++        "max" to { a, b -> maxOf(a, b) },
++        // Python: copysign(abs(a) ** b, a) if a < 0 and b != int(b)
++        // else a ** b.  int() truncates toward zero.
++        "power" to { a, b ->
++            if (a < 0 && b != truncate(b)) Math.copySign(abs(a).pow(b), a) else a.pow(b)
++        },
++    )
++    for ((name, f) in binaries) {
++        add(NodeType(name, mapOf("a" to "any", "b" to "any"), mapOf("out" to "any"),
++            mapOf("a" to 0.0, "b" to if (name == "multiply") 1.0 else 0.0), binary(f)))
++    }
++    val unaries: List<Pair<String, (Double) -> Double>> = listOf(
++        "negate" to { a -> -a },
++        "abs" to { a -> abs(a) },
++        "sin" to { a -> sin(a) },
++        "cos" to { a -> cos(a) },
++        "sqrt" to { a -> sqrt(maxOf(a, 0.0)) },
++        "floor" to { a -> floor(a) },
++        "fract" to { a -> a - floor(a) },
++    )
++    for ((name, f) in unaries) {
++        add(NodeType(name, mapOf("a" to "any"), mapOf("out" to "any"),
++            mapOf("a" to 0.0), unary(f)))
++    }
++    add(NodeType("clamp", mapOf("a" to "any"), mapOf("out" to "any"),
++        mapOf("a" to 0.0, "min" to 0.0, "max" to 1.0),
++        { i, p -> unary { x -> minOf(nodeNum(p["max"]), maxOf(nodeNum(p["min"]), x)) }(i, p) }))
++    add(NodeType("mix", mapOf("a" to "any", "b" to "any", "t" to "float"),
++        mapOf("out" to "any"), mapOf("a" to 0.0, "b" to 1.0, "t" to 0.5),
++        { i, p ->
++            val tt = nodeNum(i["t"])
++            binary { a, b -> a + (b - a) * tt }(mapOf("a" to i["a"], "b" to i["b"]), p)
++        }))
++    add(NodeType("smoothstep", mapOf("a" to "float"), mapOf("out" to "float"),
++        mapOf("a" to 0.0, "edge0" to 0.0, "edge1" to 1.0),
++        { i, p -> mapOf("out" to smoothstep(nodeNum(p["edge0"]), nodeNum(p["edge1"]), nodeNum(i["a"]))) }))
++    add(NodeType("length", mapOf("a" to "vec3"), mapOf("out" to "float"),
++        emptyMap(),
++        { i, _ -> mapOf("out" to sqrt((i["a"] as DoubleArray).sumOf { it * it })) }, "vector"))
++    add(NodeType("normalize", mapOf("a" to "vec3"), mapOf("out" to "vec3"),
++        emptyMap(),
++        { i, _ -> mapOf("out" to normalizeVec(i["a"] as DoubleArray)) }, "vector"))
++    add(NodeType("split_vec3", mapOf("a" to "vec3"),
++        mapOf("x" to "float", "y" to "float", "z" to "float"), emptyMap(),
++        { i, _ ->
++            val a = i["a"] as DoubleArray
++            mapOf("x" to a[0], "y" to a[1], "z" to a[2])
++        }, "vector"))
++    add(NodeType("output", mapOf("value" to "any"), mapOf("value" to "any"),
++        emptyMap(), { i, _ -> mapOf("value" to i["value"]) }, "output"))
++    return t
++}
++
++private fun pyNotEqual(a: Any?, b: Any?): Boolean {
++    // Python != : NaN != NaN, 1 == 1.0 == True.
++    if ((a is Number || a is Boolean) && (b is Number || b is Boolean)) {
++        return nodeNum(a) != nodeNum(b)
++    }
++    return a != b
++}
++
++private fun pyRepr(value: Any?): String = when (value) {
++    is String -> "'$value'"
++    is Number -> {
++        val d = value.toDouble()
++        if (d == truncate(d) && abs(d) < 1e15) d.toLong().toString() else d.toString()
++    }
++    else -> value.toString()
++}
+ 
+-class NodeGraph(val types: Map<String, NodeTypeDef>) {
+-    val nodes = linkedMapOf<String, NodeDef>()
+-    val wires = mutableListOf<WireDef>()
+-    private val cache = mutableMapOf<String, Map<String, Any>>()
++open class NodeGraph(types: Map<String, NodeType>? = null) {
++    val types: LinkedHashMap<String, NodeType> =
++        if (types != null) LinkedHashMap(types) else builtinNodeTypes()
++    val nodes = LinkedHashMap<String, GraphNode>()
++    val wires = mutableListOf<Wire>()
++    private var counter = 0
++    private val cache = mutableMapOf<String, Map<String, Any?>>()
+     private val dirty = mutableSetOf<String>()
+ 
+-    fun addNode(type: String, id: String): NodeDef {
+-        val def = types[type] ?: error("unknown node type $type")
+-        require(id !in nodes) { "duplicate node id $id" }
+-        val node = NodeDef(id, type, def.defaults.toMutableMap())
++    fun registerType(nt: NodeType) {
++        types[nt.name] = nt
++    }
++
++    fun addNode(
++        typeName: String,
++        nodeId: String? = null,
++        params: Map<String, Any?>? = null,
++        position: Pair<Double, Double> = 0.0 to 0.0,
++    ): GraphNode {
++        val type = types[typeName] ?: throw GraphError("unknown node type '$typeName'")
++        var id = nodeId
++        if (id == null) {
++            counter += 1
++            id = "${typeName}_$counter"
++            while (id in nodes) {
++                counter += 1
++                id = "${typeName}_$counter"
++            }
++        }
++        if (id in nodes) throw GraphError("duplicate node id '$id'")
++        val merged = LinkedHashMap<String, Any?>()
++        for ((k, v) in type.defaults) merged[k] = normalizeParam(v)
++        if (params != null) for ((k, v) in params) merged[k] = normalizeParam(v)
++        val node = GraphNode(id, typeName, merged, position)
+         nodes[id] = node
+         dirty += id
+         return node
+     }
+ 
+-    fun removeNode(id: String) {
+-        val downstream = downstream(id)
+-        wires.removeAll { it.srcNode == id || it.dstNode == id }
+-        nodes.remove(id)
+-        cache.remove(id)
+-        dirty += downstream intersect nodes.keys
++    fun removeNode(nodeId: String) {
++        requireNode(nodeId)
++        val down = downstream(nodeId)
++        wires.removeAll { it.srcNode == nodeId || it.dstNode == nodeId }
++        nodes.remove(nodeId)
++        cache.remove(nodeId)
++        dirty.remove(nodeId)
++        dirty += down intersect nodes.keys
+     }
+ 
+-    fun connect(src: String, srcPort: String, dst: String, dstPort: String) {
+-        val s = types[nodes[src]?.type] ?: error("no node $src")
+-        val d = types[nodes[dst]?.type] ?: error("no node $dst")
+-        val st = s.outputs[srcPort] ?: error("$src has no output $srcPort")
+-        val dt = d.inputs[dstPort] ?: error("$dst has no input $dstPort")
+-        require(portTypesCompatible(st, dt)) { "type mismatch $st -> $dt" }
++    fun connect(src: String, srcPort: String, dst: String, dstPort: String): Wire {
++        val s = requireNode(src)
++        val d = requireNode(dst)
++        val st = types.getValue(s.type)
++        val dt = types.getValue(d.type)
++        val srcType = st.outputs[srcPort]
++            ?: throw GraphError("$src has no output '$srcPort'")
++        val dstType = dt.inputs[dstPort]
++            ?: throw GraphError("$dst has no input '$dstPort'")
++        if (!nodeTypesCompatible(srcType, dstType)) {
++            throw GraphError("type mismatch $srcType -> $dstType")
++        }
++        // One wire per input: replacing is the editor convention.
+         val replaced = wires.filter { it.dstNode == dst && it.dstPort == dstPort }
+         wires.removeAll(replaced)
+-        val wire = WireDef(src, srcPort, dst, dstPort)
++        val wire = Wire(src, srcPort, dst, dstPort)
+         wires += wire
+-        findCycle()?.let { cycle ->
++        val cycle = findCycle()
++        if (cycle != null) {
+             wires.remove(wire)
+             wires += replaced
+-            error("cycle: " + cycle.joinToString(" -> "))
++            throw CycleError(cycle)
+         }
+         markDirty(dst)
++        return wire
+     }
+ 
+-    fun setParam(id: String, key: String, value: Double) {
+-        val node = nodes[id] ?: error("no node $id")
+-        if (node.params[key] != value) {
+-            node.params[key] = value
+-            markDirty(id)
++    fun disconnect(dst: String, dstPort: String): Boolean {
++        val before = wires.size
++        wires.removeAll { it.dstNode == dst && it.dstPort == dstPort }
++        if (wires.size != before) {
++            markDirty(dst)
++            return true
+         }
++        return false
+     }
+ 
+-    private fun edges(): Map<String, List<String>> =
+-        nodes.keys.associateWith { n ->
+-            wires.filter { it.srcNode == n }.map { it.dstNode }
++    fun setParam(nodeId: String, key: String, value: Any?) {
++        val node = requireNode(nodeId)
++        val normalized = normalizeParam(value)
++        if (pyNotEqual(node.params[key], normalized)) {
++            node.params[key] = normalized
++            markDirty(nodeId)
+         }
++    }
++
++    fun setMuted(nodeId: String, muted: Boolean) {
++        requireNode(nodeId).muted = muted
++        markDirty(nodeId)
++    }
++
++    fun requireNode(nodeId: String): GraphNode =
++        nodes[nodeId] ?: throw GraphError("no node '$nodeId'")
+ 
+-    fun downstream(id: String): Set<String> {
++    private fun edges(): Map<String, List<String>> {
++        val edges = LinkedHashMap<String, MutableList<String>>()
++        for (n in nodes.keys) edges[n] = mutableListOf()
++        for (w in wires) edges.getValue(w.srcNode) += w.dstNode
++        return edges
++    }
++
++    fun downstream(nodeId: String): Set<String> {
+         val edges = edges()
+         val seen = mutableSetOf<String>()
+-        val stack = mutableListOf(id)
++        val stack = mutableListOf(nodeId)
+         while (stack.isNotEmpty()) {
+             val cur = stack.removeAt(stack.lastIndex)
+             for (next in edges[cur].orEmpty()) {
+@@ -117,7 +373,7 @@ class NodeGraph(val types: Map<String, NodeTypeDef>) {
+             stack += n
+             for (m in edges[n].orEmpty()) {
+                 if (state[m] == 1) {
+-                    return stack.subList(stack.indexOf(m), stack.size) + m
++                    return stack.subList(stack.indexOf(m), stack.size).toList() + m
+                 }
+                 if (state[m] == null) visit(m)?.let { return it }
+             }
+@@ -132,17 +388,17 @@ class NodeGraph(val types: Map<String, NodeTypeDef>) {
+     }
+ 
+     fun topologicalOrder(): List<String> {
+-        findCycle()?.let { error("cycle: " + it.joinToString(" -> ")) }
++        findCycle()?.let { throw CycleError(it) }
++        val indeg = nodes.keys.associateWith { 0 }.toMutableMap()
+         val edges = edges()
+-        val indeg = nodes.keys.associateWith { n ->
+-            wires.count { it.dstNode == n }
+-        }.toMutableMap()
++        for (w in wires) indeg[w.dstNode] = indeg.getValue(w.dstNode) + 1
++        // Kahn, stable in insertion order for deterministic output.
+         val ready = nodes.keys.filter { indeg[it] == 0 }.toMutableList()
+         val order = mutableListOf<String>()
+         while (ready.isNotEmpty()) {
+             val cur = ready.removeAt(0)
+             order += cur
+-            for (next in edges[cur].orEmpty()) {
++            for (next in edges.getValue(cur)) {
+                 indeg[next] = indeg.getValue(next) - 1
+                 if (indeg[next] == 0) ready += next
+             }
+@@ -150,41 +406,161 @@ class NodeGraph(val types: Map<String, NodeTypeDef>) {
+         return order
+     }
+ 
+-    private fun markDirty(id: String) {
+-        dirty += id
+-        dirty += downstream(id)
++    private fun markDirty(nodeId: String) {
++        dirty += nodeId
++        dirty += downstream(nodeId)
+     }
+ 
+-    fun evaluate(force: Boolean = false): Map<String, Map<String, Any>> {
+-        if (force) dirty += nodes.keys
++    val dirtyNodes: Set<String> get() = dirty.toSet()
++
++    /**
++     * Evaluate all nodes; only dirty nodes recompute unless the graph
++     * contains a time node and time changed (then its whole
++     * downstream is dirty).  Returns {nodeId: {port: value}}.
++     */
++    fun evaluate(time: Double = 0.0, force: Boolean = false): Map<String, Map<String, Any?>> {
++        if (force) {
++            dirty.clear()
++            dirty += nodes.keys
++        }
++        for (node in nodes.values) {
++            if (node.type == "time" && pyNotEqual(node.params["_time"], time)) {
++                node.params["_time"] = time
++                markDirty(node.id)
++            }
++        }
+         val incoming = wires.associateBy { it.dstNode to it.dstPort }
+-        val results = mutableMapOf<String, Map<String, Any>>()
+-        for (id in topologicalOrder()) {
+-            val node = nodes.getValue(id)
+-            if (id !in dirty && cache.containsKey(id)) {
+-                results[id] = cache.getValue(id)
++        val results = LinkedHashMap<String, Map<String, Any?>>()
++        for (nodeId in topologicalOrder()) {
++            val node = nodes.getValue(nodeId)
++            if (nodeId !in dirty && cache.containsKey(nodeId)) {
++                results[nodeId] = cache.getValue(nodeId)
+                 continue
+             }
+-            val def = types.getValue(node.type)
+-            val inputs = def.inputs.keys.associateWith { port ->
+-                val wire = incoming[id to port]
+-                when {
+-                    wire != null -> results.getValue(wire.srcNode)
+-                        .getValue(wire.srcPort)
+-                    node.params.containsKey(port) -> node.params.getValue(port)
++            val nt = types.getValue(node.type)
++            val inputs = LinkedHashMap<String, Any?>()
++            for ((port, ptype) in nt.inputs) {
++                val wire = incoming[nodeId to port]
++                val raw: Any? = when {
++                    wire != null -> results.getValue(wire.srcNode)[wire.srcPort]
++                    node.params.containsKey(port) -> node.params[port]
+                     else -> 0.0
+                 }
++                inputs[port] = if (ptype != "any") nodeCoerce(raw, ptype) else raw
+             }
+-            val out = if (node.muted) {
+-                val pass = inputs.values.firstOrNull() ?: 0.0
+-                def.outputs.keys.associateWith { pass }
++            val out: MutableMap<String, Any?> = if (node.muted) {
++                // Pass first input through to every output (bypass).
++                val passthrough = inputs.values.firstOrNull() ?: 0.0
++                val m = LinkedHashMap<String, Any?>()
++                for ((p, t) in nt.outputs) {
++                    m[p] = if (t != "any") nodeCoerce(passthrough, t) else passthrough
++                }
++                m
+             } else {
+-                def.fn(inputs, node.params)
++                val fn = nt.fn
++                    ?: throw GraphError("node type '${node.type}' has no function")
++                LinkedHashMap(fn(inputs, node.params))
+             }
+-            cache[id] = out
+-            results[id] = out
++            for ((port, ptype) in nt.outputs) {
++                if (port !in out) throw GraphError("$nodeId missing output '$port'")
++                if (ptype != "any") out[port] = nodeCoerce(out[port], ptype)
++            }
++            cache[nodeId] = out
++            results[nodeId] = out
+         }
+         dirty.clear()
+         return results
+     }
++
++    fun outputValue(nodeId: String, time: Double = 0.0): Any? =
++        evaluate(time).getValue(nodeId).values.first()
++
++    // -- serialization -------------------------------------------------
++    fun toMap(): Map<String, Any?> = linkedMapOf(
++        "version" to 1,
++        "nodes" to nodes.values.map { n ->
++            linkedMapOf<String, Any?>(
++                "id" to n.id,
++                "type" to n.type,
++                "params" to n.params.filterKeys { !it.startsWith("_") },
++                "position" to listOf(n.position.first, n.position.second),
++                "label" to n.label,
++                "muted" to n.muted,
++            )
++        },
++        "wires" to wires.map { w ->
++            linkedMapOf<String, Any?>(
++                "src_node" to w.srcNode, "src_port" to w.srcPort,
++                "dst_node" to w.dstNode, "dst_port" to w.dstPort,
++            )
++        },
++    )
++
++    fun toJson(): String = JSONObject(toMap()).toString()
++
++    companion object {
++        internal fun normalizeParam(value: Any?): Any? =
++            if (value is Number) value.toDouble() else value
++
++        fun fromMap(
++            data: Map<String, Any?>,
++            types: Map<String, NodeType>? = null,
++        ): NodeGraph {
++            val graph = NodeGraph(types)
++            fillFromMap(graph, data)
++            return graph
++        }
++
++        fun fromJson(
++            json: String,
++            types: Map<String, NodeType>? = null,
++        ): NodeGraph = fromMap(jsonToMap(JSONObject(json)), types)
++
++        internal fun fillFromMap(graph: NodeGraph, data: Map<String, Any?>) {
++            val version = data["version"]
++            if (!(version is Number && version.toDouble() == 1.0)) {
++                throw GraphError("unsupported graph version ${pyRepr(version)}")
++            }
++            @Suppress("UNCHECKED_CAST")
++            val nodeList = (data["nodes"] as? List<Map<String, Any?>>) ?: emptyList()
++            for (nd in nodeList) {
++                @Suppress("UNCHECKED_CAST")
++                val params = nd["params"] as? Map<String, Any?>
++                val pos = nd["position"] as? List<*>
++                val node = graph.addNode(
++                    nd["type"] as String,
++                    nd["id"] as String,
++                    params,
++                    if (pos != null && pos.size >= 2) {
++                        nodeNum(pos[0]) to nodeNum(pos[1])
++                    } else {
++                        0.0 to 0.0
++                    },
++                )
++                node.label = (nd["label"] as? String) ?: ""
++                node.muted = nodeBool(nd["muted"] ?: false)
++            }
++            @Suppress("UNCHECKED_CAST")
++            val wireList = (data["wires"] as? List<Map<String, Any?>>) ?: emptyList()
++            for (wd in wireList) {
++                graph.connect(
++                    wd["src_node"] as String, wd["src_port"] as String,
++                    wd["dst_node"] as String, wd["dst_port"] as String,
++                )
++            }
++        }
++
++        internal fun jsonToMap(obj: JSONObject): Map<String, Any?> {
++            val map = LinkedHashMap<String, Any?>()
++            for (key in obj.keys()) map[key] = jsonValue(obj.get(key))
++            return map
++        }
++
++        private fun jsonValue(value: Any?): Any? = when (value) {
++            is JSONObject -> jsonToMap(value)
++            is JSONArray -> List(value.length()) { jsonValue(value.get(it)) }
++            JSONObject.NULL -> null
++            else -> value
++        }
++    }
+ }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt b/shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt
+index 72e6c1f..a4096b6 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt
+@@ -21,6 +21,7 @@ import app.absentmotion.editor.toggleKeyframe
+ import app.absentmotion.editor.beatLinks
+ import app.absentmotion.audio.gain
+ import app.absentmotion.model.PropRef
++import app.absentmotion.model.takesEffects
+ import app.absentmotion.model.contours
+ import app.absentmotion.model.ShapeCatalog
+ import app.absentmotion.model.isShapeTemplate
+@@ -274,6 +275,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean
+                 state.editSelected { it.copy(node = it.node.with("threeD", if (it.node["threeD"] == "true") null else "true")) }
+             } else null,
+             if (still?.canCrop == true) Tile(Crop) { state.openCrop() } else null,
++            if (still != null && still.takesEffects) Tile(NodeGraphTool, active = still.node["nodeGraph"] != null) { state.panel = EditorPanel.NodeGraph } else null,
+             if (app.absentmotion.platform.PlatformFeatures.ai && still?.mediaFill != null) Tile(AiTools) { openEffectBrowser(state, "ai") } else null,
+             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(CaptionTools) { state.playing = false; captions = true } else null,
+             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(ReverseTool, enabled = ai.running == null, active = still.reverseMark != null) { state.playing = false; ai.apply(AiAction.Reverse) } else null,
+@@ -434,6 +436,7 @@ private val ReverseTool = Tool(R.string.speed_reverse, PanelIcons.Reverse, 19.4f
+ private val ScreenshotTool = Tool(R.string.layer_tool_screenshot, PanelIcons.Screenshot, 19.4f)
+ private val TexturesTool = Tool(R.string.model_textures, PanelIcons.Textures, 19.4f)
+ private val PoseTool = Tool(R.string.model_pose, PanelIcons.Bone, 19.4f)
++private val NodeGraphTool = Tool(R.string.layer_tool_node_graph, PanelIcons.Effects, 19.4f)
+ 
+ @Composable
+ private fun SmallTool(icon: ImageVector, description: String, modifier: Modifier, shape: RoundedCornerShape, enabled: Boolean = true, iconSize: Dp = 24.dp, onClick: () -> Unit = {}) {
+@@ -595,6 +598,7 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
+             EditorPanel.Textures -> app.absentmotion.ui.editor.panels.TexturesPanel(state, layer, Modifier.fillMaxSize())
+             EditorPanel.Pose -> app.absentmotion.ui.editor.panels.PosePanel(state, layer, Modifier.fillMaxSize())
+             EditorPanel.SpriteController -> app.absentmotion.ui.editor.panels.SpriteControllerPanel(state, layer, Modifier.fillMaxSize())
++            EditorPanel.NodeGraph -> app.absentmotion.ui.editor.panels.NodeGraphPanel(state, layer, Modifier.fillMaxSize())
+             EditorPanel.Tools, EditorPanel.EditText, EditorPanel.Effects, EditorPanel.Crop -> {}
+         }
+         Box(Modifier.width(2.px).fillMaxHeight().background(PanelDark))
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/NodeGraphPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/NodeGraphPanel.kt
+new file mode 100644
+index 0000000..7b3b19d
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/NodeGraphPanel.kt
+@@ -0,0 +1,432 @@
++package app.absentmotion.ui.editor.panels
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0027, node graph
++// engine): minimal node graph editor panel -- add nodes, wire
++// inputs, edit parameters, evaluate a preview at the playhead, and
++// bake into the layer (frame chain -> effect stack, scalar output
++// -> property keyframes; see editor/NodeGraphBake.kt).  The graph
++// is stored on the layer node; baked effects/keys are what render.
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import app.absentmotion.R
++import app.absentmotion.editor.EditorState
++import app.absentmotion.editor.NodeBakeTarget
++import app.absentmotion.editor.NodeGraphTag
++import app.absentmotion.editor.hasNodeGraphBake
++import app.absentmotion.editor.nodeGraph
++import app.absentmotion.editor.nodeGraphProbe
++import app.absentmotion.editor.withNodeGraph
++import app.absentmotion.editor.withNodeGraphEffects
++import app.absentmotion.editor.withNodeGraphKeys
++import app.absentmotion.editor.withoutNodeGraphBake
++import app.absentmotion.features.groupc.EffectGraph
++import app.absentmotion.features.groupc.GraphError
++import app.absentmotion.features.groupc.NODE_BLEND_MODES
++import app.absentmotion.features.groupc.NodeFrame
++import app.absentmotion.features.groupc.nodeNum
++import app.absentmotion.features.groupc.nodeTypesCompatible
++import app.absentmotion.model.Layer
++import app.absentmotion.ui.theme.Am
++import java.util.Locale
++
++private val NodeChipShape = RoundedCornerShape(10.dp)
++
++@Composable
++private fun NodeChip(
++    label: String,
++    enabled: Boolean = true,
++    selected: Boolean = false,
++    modifier: Modifier = Modifier,
++    onClick: () -> Unit,
++) {
++    Box(
++        modifier.height(40.dp).clip(NodeChipShape)
++            .background(if (selected) Am.Field else Am.Button)
++            .border(if (selected) 1.5.dp else 0.dp, if (selected) Am.Accent else Color.Transparent, NodeChipShape)
++            .clickable(enabled = enabled, onClick = onClick)
++            .padding(horizontal = 10.dp),
++        contentAlignment = Alignment.Center,
++    ) {
++        Text(
++            label,
++            color = if (enabled) Am.OnDark else Am.Caption,
++            fontSize = 14.sp,
++            fontWeight = FontWeight.Medium,
++            maxLines = 1,
++            overflow = TextOverflow.Ellipsis,
++        )
++    }
++}
++
++private fun defaultNodeGraph(): EffectGraph {
++    val graph = EffectGraph()
++    graph.addNode("brightness_contrast", "grade", mapOf("brightness" to 0.05, "contrast" to 1.2))
++    graph.addNode("saturation", "sat", mapOf("amount" to 1.2))
++    graph.addNode("frame_output", "frame_out")
++    graph.connect("grade", "out", "sat", "image")
++    graph.connect("sat", "out", "frame_out", "image")
++    graph.addNode("time", "time")
++    graph.addNode("sin", "wave")
++    graph.addNode("multiply", "scaled", mapOf("b" to 0.25))
++    graph.addNode("add", "lifted", mapOf("b" to 0.5))
++    graph.addNode("output", "value_out")
++    graph.connect("time", "out", "wave", "a")
++    graph.connect("wave", "out", "scaled", "a")
++    graph.connect("scaled", "out", "lifted", "a")
++    graph.connect("lifted", "out", "value_out", "value")
++    return graph
++}
++
++private fun formatValue(value: Any?): String = when (value) {
++    is DoubleArray -> value.joinToString(", ", "[", "]") {
++        String.format(Locale.US, "%.3f", it)
++    }
++    is List<*> -> {
++        @Suppress("UNCHECKED_CAST")
++        val frame = value as NodeFrame
++        val pixels = frame.sumOf { it.size }
++        if (pixels == 0) {
++            "frame 0x0"
++        } else {
++            val mean = DoubleArray(4)
++            for (row in frame) for (px in row) for (c in 0..3) mean[c] += px[c] / pixels
++            "frame ${frame[0].size}x${frame.size} mean " +
++                mean.joinToString(", ", "[", "]") { String.format(Locale.US, "%.3f", it) }
++        }
++    }
++    is Double -> String.format(Locale.US, "%.4f", value)
++    else -> value.toString()
++}
++
++private fun paramStep(key: String): Double = when (key) {
++    "width", "height", "cell", "dx", "dy" -> 1.0
++    "radius" -> 0.5
++    else -> 0.05
++}
++
++@Composable
++internal fun NodeGraphPanel(state: EditorState, layer: Layer, modifier: Modifier = Modifier) {
++    val graph = remember(layer.id) { layer.nodeGraph() ?: defaultNodeGraph() }
++    var revision by remember(layer.id) { mutableIntStateOf(0) }
++    var selectedId by remember(layer.id) { mutableStateOf<String?>(null) }
++    var wirePort by remember(layer.id) { mutableStateOf<String?>(null) }
++    var status by remember(layer.id) { mutableStateOf("") }
++    var bakeTarget by remember(layer.id) { mutableStateOf(NodeBakeTarget.Opacity) }
++    val playheadSeconds = ((state.sampleMs - layer.startTime) / 1000.0).coerceAtLeast(0.0)
++
++    fun mutate(block: () -> Unit) {
++        try {
++            block()
++            status = ""
++        } catch (e: GraphError) {
++            status = e.message ?: "graph error"
++        } catch (e: Exception) {
++            status = e.message ?: "graph error"
++        }
++        revision++
++    }
++
++    // Read revision so edits recompose the lists below.
++    @Suppress("UNUSED_EXPRESSION")
++    revision
++    val selected = selectedId?.let { graph.nodes[it] }
++
++    Column(
++        modifier.verticalScroll(rememberScrollState()).padding(12.dp),
++        verticalArrangement = Arrangement.spacedBy(8.dp),
++    ) {
++        Text(
++            stringResource(R.string.node_graph_title),
++            color = Am.OnDark, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
++        )
++        Text(
++            stringResource(R.string.node_graph_hint),
++            color = Am.Caption, fontSize = 13.sp,
++        )
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            NodeChip(stringResource(R.string.node_graph_bake_effects), modifier = Modifier.weight(1f)) {
++                var message = ""
++                state.editSelected { current ->
++                    try {
++                        val baked = current.withNodeGraphEffects(graph, playheadSeconds)
++                        message = "Baked ${baked.effectsCount()} effects"
++                        baked
++                    } catch (e: Exception) {
++                        message = e.message ?: "bake failed"
++                        current
++                    }
++                }
++                status = message
++                revision++
++            }
++            NodeChip(stringResource(R.string.node_graph_bake_value), modifier = Modifier.weight(1f)) {
++                val outputId = selectedId
++                    ?: graph.nodes.values.firstOrNull { it.type == "output" }?.id
++                if (outputId == null) {
++                    status = "select a node to bake its value"
++                } else {
++                    var message = ""
++                    state.editSelected { current ->
++                        try {
++                            val baked = current.withNodeGraphKeys(
++                                graph, outputId, bakeTarget, state.scene.fps,
++                            )
++                            message = "Baked $outputId -> ${bakeTarget.name}"
++                            baked
++                        } catch (e: Exception) {
++                            message = e.message ?: "bake failed"
++                            current
++                        }
++                    }
++                    status = message
++                }
++                revision++
++            }
++            NodeChip(
++                stringResource(R.string.node_graph_clear),
++                enabled = layer.hasNodeGraphBake,
++                modifier = Modifier.weight(1f),
++            ) {
++                state.editSelected { it.withoutNodeGraphBake() }
++                status = ""
++                revision++
++            }
++        }
++        Row(
++            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++            horizontalArrangement = Arrangement.spacedBy(8.dp),
++        ) {
++            for (target in NodeBakeTarget.entries) {
++                NodeChip(target.name, selected = bakeTarget == target) { bakeTarget = target }
++            }
++            NodeChip(stringResource(R.string.node_graph_save)) {
++                state.editSelected { it.withNodeGraph(graph) }
++                status = "Graph saved on layer"
++            }
++        }
++        if (status.isNotEmpty()) {
++            Text(status, color = Am.Accent, fontSize = 13.sp)
++        }
++
++        // Preview at the playhead, evaluated on a probe copy so a
++        // huge source frame is never allocated for a readout.
++        val preview = remember(revision, playheadSeconds, selectedId) {
++            runCatching {
++                val probe = nodeGraphProbe(graph)
++                val results = probe.evaluate(playheadSeconds)
++                val focus = selectedId?.let { results[it] }
++                    ?: graph.nodes.values.firstOrNull { it.type == "frame_output" }
++                        ?.let { results[it.id] }
++                    ?: graph.nodes.values.firstOrNull { it.type == "output" }
++                        ?.let { results[it.id] }
++                focus?.entries?.joinToString("  ") { (port, value) ->
++                    "$port = ${formatValue(value)}"
++                } ?: "no output node"
++            }.getOrElse { "evaluate: ${it.message}" }
++        }
++        Text(
++            String.format(Locale.US, "t=%.2fs  %s", playheadSeconds, preview),
++            color = Am.Caption, fontSize = 13.sp,
++        )
++
++        Text(
++            stringResource(R.string.node_graph_nodes),
++            color = Am.Caption, fontSize = 13.sp,
++        )
++        for (node in graph.nodes.values) {
++            Row(
++                Modifier.fillMaxWidth().clip(NodeChipShape)
++                    .background(if (node.id == selectedId) Am.Field else Am.Button)
++                    .clickable { selectedId = node.id; wirePort = null }
++                    .padding(horizontal = 10.dp, vertical = 6.dp),
++                verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
++                Text(
++                    "${node.type} · ${node.id}" + if (node.muted) " (muted)" else "",
++                    color = Am.OnDark, fontSize = 14.sp,
++                    modifier = Modifier.weight(1f),
++                    maxLines = 1, overflow = TextOverflow.Ellipsis,
++                )
++                NodeChip(if (node.muted) "Unmute" else "Mute") {
++                    mutate { graph.setMuted(node.id, !node.muted) }
++                }
++                NodeChip(stringResource(R.string.delete)) {
++                    mutate {
++                        graph.removeNode(node.id)
++                        if (selectedId == node.id) selectedId = null
++                    }
++                }
++            }
++        }
++
++        if (selected != null) {
++            val type = graph.types.getValue(selected.type)
++            Text(
++                "${selected.type} · ${selected.id}",
++                color = Am.OnDark, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
++            )
++            for ((port, portType) in type.inputs) {
++                val wire = graph.wires.firstOrNull {
++                    it.dstNode == selected.id && it.dstPort == port
++                }
++                Row(
++                    Modifier.fillMaxWidth(),
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    Text(
++                        "$port ($portType) <- ${wire?.let { "${it.srcNode}.${it.srcPort}" } ?: "param"}",
++                        color = Am.Caption, fontSize = 13.sp,
++                        modifier = Modifier.weight(1f),
++                        maxLines = 1, overflow = TextOverflow.Ellipsis,
++                    )
++                    NodeChip("Wire", selected = wirePort == port) {
++                        wirePort = if (wirePort == port) null else port
++                    }
++                    if (wire != null) {
++                        NodeChip("Unwire") { mutate { graph.disconnect(selected.id, port) } }
++                    }
++                }
++                if (wirePort == port) {
++                    Row(
++                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++                        horizontalArrangement = Arrangement.spacedBy(8.dp),
++                    ) {
++                        for (src in graph.nodes.values) {
++                            if (src.id == selected.id) continue
++                            val srcType = graph.types.getValue(src.type)
++                            for ((srcPort, srcPortType) in srcType.outputs) {
++                                if (!nodeTypesCompatible(srcPortType, portType)) continue
++                                NodeChip("${src.id}.$srcPort") {
++                                    mutate {
++                                        graph.connect(src.id, srcPort, selected.id, port)
++                                        wirePort = null
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++            val paramKeys = (type.defaults.keys + selected.params.keys)
++                .filter { !it.startsWith("_") }.distinct()
++            for (key in paramKeys) {
++                val value = selected.params[key]
++                Row(
++                    Modifier.fillMaxWidth(),
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    Text(
++                        key, color = Am.Caption, fontSize = 13.sp,
++                        modifier = Modifier.width(96.dp),
++                        maxLines = 1, overflow = TextOverflow.Ellipsis,
++                    )
++                    when (value) {
++                        is Boolean -> NodeChip(value.toString(), selected = value) {
++                            mutate { graph.setParam(selected.id, key, !value) }
++                        }
++                        is String -> NodeChip(value) {
++                            mutate {
++                                val modes = NODE_BLEND_MODES
++                                val next = modes[(modes.indexOf(value) + 1).mod(modes.size)]
++                                graph.setParam(selected.id, key, next)
++                            }
++                        }
++                        else -> {
++                            val number = runCatching { nodeNum(value) }.getOrDefault(0.0)
++                            NodeChip("-") {
++                                mutate { graph.setParam(selected.id, key, number - paramStep(key)) }
++                            }
++                            Text(
++                                String.format(Locale.US, "%.3f", number),
++                                color = Am.OnDark, fontSize = 14.sp,
++                                modifier = Modifier.weight(1f),
++                            )
++                            NodeChip("+") {
++                                mutate { graph.setParam(selected.id, key, number + paramStep(key)) }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++
++        Text(
++            stringResource(R.string.node_graph_add),
++            color = Am.Caption, fontSize = 13.sp,
++        )
++        val categories = listOf(
++            "source", "color", "filter", "composite", "transform",
++            "input", "math", "vector", "output",
++        )
++        for (category in categories) {
++            val types = graph.types.values.filter { it.category == category }
++            if (types.isEmpty()) continue
++            Row(
++                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++                horizontalArrangement = Arrangement.spacedBy(8.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                Text(category, color = Am.Caption, fontSize = 12.sp)
++                for (type in types) {
++                    NodeChip(type.name) {
++                        mutate {
++                            val node = graph.addNode(type.name)
++                            selectedId = node.id
++                            // Frame nodes splice into the chain feeding
++                            // frame_output so the bake sees them at once.
++                            val frameOut = graph.nodes.values
++                                .firstOrNull { it.type == "frame_output" }
++                            if (frameOut != null && node.id != frameOut.id) {
++                                val upstream = graph.wires.firstOrNull {
++                                    it.dstNode == frameOut.id && it.dstPort == "image"
++                                }
++                                if ("image" in type.inputs && upstream != null) {
++                                    graph.connect(upstream.srcNode, upstream.srcPort, node.id, "image")
++                                    graph.connect(node.id, "out", frameOut.id, "image")
++                                } else if (type.category == "source" && upstream == null) {
++                                    graph.connect(node.id, "out", frameOut.id, "image")
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++private fun Layer.effectsCount(): Int =
++    node.children.count { it.name == "effect" && it["gen"] == NodeGraphTag }
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 73c6bc1..faa4584 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -3626,6 +3626,15 @@
+     <string name="sprite_maki_gait">Walk Bob</string>
+     <string name="sprite_maki_idle">Idle Breathe</string>
+     <string name="sprite_maki_clear">Clear Cycle</string>
++    <string name="node_graph_title">Node Graph</string>
++    <string name="layer_tool_node_graph">Node Graph</string>
++    <string name="node_graph_hint">Wire nodes, then bake: the frame chain becomes this layer\'s effect stack, a scalar output becomes keyframes.</string>
++    <string name="node_graph_bake_effects">Bake Effects</string>
++    <string name="node_graph_bake_value">Bake Value</string>
++    <string name="node_graph_clear">Clear Bake</string>
++    <string name="node_graph_save">Save Graph</string>
++    <string name="node_graph_nodes">Nodes</string>
++    <string name="node_graph_add">Add Node</string>
+     <string name="sprite_fps">FPS</string>
+     <string name="sprite_loop">Loop</string>
+     <string name="sprite_flip_h">Flip H</string>

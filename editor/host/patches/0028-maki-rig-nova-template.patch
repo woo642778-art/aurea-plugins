@@ -1,0 +1,2737 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/MakiRigBakeTest.kt b/android/src/test/kotlin/app/absentmotion/editor/MakiRigBakeTest.kt
+new file mode 100644
+index 0000000..b9a5158
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/MakiRigBakeTest.kt
+@@ -0,0 +1,120 @@
++package app.absentmotion.editor
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0028): wiring tests
++// for the Maki CharacterRig FK bake into part layers' transform
++// keyframes (Sprite Controller panel entry point).  Expected values
++// follow the Python original editor/apps/maki.py gait_cycle +
++// CharacterRig.evaluate (golden oracle:
++// editor/verify/golden_maki_rig_nova_template.json).
++// AbsentMotion is Apache-2.0; this test file is new work.
++
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.Scene
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.valueAt
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class MakiRigBakeTest {
++    private fun scene() = Scene.parse(
++        """<scene title="rig" width="1080" height="1920" fps="30" totalTime="1600">
++          <shape id="1" label="torso" startTime="0" endTime="1600" s=".rect">
++            <transform><location value="540,960,0"/><scale value="1,1"/>
++            <opacity value="0.8"/></transform>
++            <property name="size" type="vec2" value="100,150"/></shape>
++          <shape id="2" label="arm_l" parent="1" startTime="0" endTime="1600" s=".rect">
++            <transform><location value="-110,-120,0"/><rotation value="10"/>
++            <scale value="1,1"/><opacity value="0.5"/></transform>
++            <property name="size" type="vec2" value="30,90"/></shape>
++          <shape id="3" label="leg_l" parent="1" startTime="0" endTime="1600" s=".rect">
++            <transform><location value="-50,150,0"/><scale value="1,1"/></transform>
++            <property name="size" type="vec2" value="35,110"/></shape>
++          <shape id="4" label="leg_r" parent="1" startTime="0" endTime="1600" s=".rect">
++            <transform><location value="50,150,0"/><scale value="1,1"/></transform>
++            <property name="size" type="vec2" value="35,110"/></shape>
++        </scene>""")
++
++    private fun value(scene: Scene, id: Long, ref: PropRef, t: Float,
++                      index: Int = 0): Float =
++        scene.layer(id)!!.element(ref)!!.valueAt(t)!!
++            .split(',')[index].toFloat()
++
++    @Test fun gaitBakesFkWorldTransformsIntoParts() {
++        val scene = scene()
++        assertTrue(scene.canBakeMakiRig(1))
++        val baked = scene.withMakiRigBake(1, MakiRigCycle.Gait)!!
++        assertTrue(baked.hasMakiRigBake(1))
++        // Parent links are cleared so the renderer does not apply
++        // FK a second time; every baked key is tagged.
++        for (id in 2L..4L) {
++            assertNull(baked.layer(id)!!.node["parent"])
++        }
++        val armKeys = baked.layer(2)!!.element(PropRef.Rotation)!!.keyframes
++        assertTrue(armKeys.isNotEmpty() &&
++            armKeys.all { it.gen == MakiRigKeyTag })
++        // t=0.2s of the 1.6s span (gait phase 0.25): arm_l swings
++        // -35deg on its 10deg rest, leg_l +35deg, torso bobs to
++        // dy=-3 so the arm pivot sits at (540-110, 960-3-120).
++        assertEquals(-25f, value(baked, 2, PropRef.Rotation, 0.125f), 0.01f)
++        assertEquals(35f, value(baked, 3, PropRef.Rotation, 0.125f), 0.01f)
++        assertEquals(-35f, value(baked, 4, PropRef.Rotation, 0.125f), 0.01f)
++        assertEquals(430f, value(baked, 2, PropRef.Location, 0.125f, 0), 0.01f)
++        assertEquals(837f, value(baked, 2, PropRef.Location, 0.125f, 1), 0.01f)
++        // World opacity multiplies down the hierarchy: 0.8 * 0.5.
++        assertEquals(0.4f, value(baked, 2, PropRef.Opacity, 0.125f), 0.001f)
++        // Torso itself bobs: dy=+3 at phase 0, -3 at phase 0.25.
++        assertEquals(963f, value(baked, 1, PropRef.Location, 0f, 1), 0.01f)
++        assertEquals(957f, value(baked, 1, PropRef.Location, 0.125f, 1), 0.01f)
++    }
++
++    @Test fun clearRestoresParentsAndBaseValues() {
++        val baked = scene().withMakiRigBake(1, MakiRigCycle.Gait)!!
++        val cleared = baked.withoutMakiRigBake()
++        assertFalse(cleared.hasMakiRigBake(1))
++        assertEquals("1", cleared.layer(2)!!.node["parent"])
++        assertEquals("-110.000000,-120.000000,0.000000",
++            cleared.layer(2)!!.element(PropRef.Location)!!["value"])
++        assertEquals("10.000000",
++            cleared.layer(2)!!.element(PropRef.Rotation)!!["value"])
++        assertTrue(cleared.canBakeMakiRig(1))
++    }
++
++    @Test fun rebakeReplacesAndIdleBreathes() {
++        val gait = scene().withMakiRigBake(1, MakiRigCycle.Gait)!!
++        // Re-baking from the flattened state restores first, so the
++        // rig is rebuilt from the original hierarchy, not stacked.
++        val idle = gait.withMakiRigBake(1, MakiRigCycle.Idle)!!
++        assertTrue(idle.hasMakiRigBake(1))
++        // Idle period 2.4s: torso scale peaks at 1.02 at 1.2s
++        // (t=0.75 of the span) and is 1.0 at the start.
++        assertEquals(1.02f, value(idle, 1, PropRef.Scale, 0.75f), 0.001f)
++        assertEquals(1f, value(idle, 1, PropRef.Scale, 0f), 0.001f)
++        // Legs inherit the torso swell through FK scale.
++        assertEquals(1.02f, value(idle, 3, PropRef.Scale, 0.75f), 0.001f)
++    }
++
++    @Test fun mirroredBakeAndNonRigRejection() {
++        val mirrored = scene()
++            .withMakiRigBake(1, MakiRigCycle.GaitMirrored)!!
++        assertTrue(mirrored.hasMakiRigBake(1))
++        assertTrue(mirrored.layer(3)!!.element(PropRef.Rotation)!!
++            .keyframes.all { it.gen == MakiRigKeyTag })
++        // A lone layer and duplicate part names are not rigs.
++        val lone = Scene.parse(
++            """<scene title="x" width="100" height="100" fps="30">
++              <shape id="1" label="torso" startTime="0" endTime="1000" s=".rect"/>
++            </scene>""")
++        assertFalse(lone.canBakeMakiRig(1))
++        assertNull(lone.withMakiRigBake(1, MakiRigCycle.Gait))
++        val dup = Scene.parse(
++            """<scene title="x" width="100" height="100" fps="30">
++              <shape id="1" label="torso" startTime="0" endTime="1000" s=".rect"/>
++              <shape id="2" label="torso" parent="1" startTime="0" endTime="1000" s=".rect"/>
++            </scene>""")
++        assertFalse(dup.canBakeMakiRig(1))
++        assertNull(dup.withMakiRigBake(1, MakiRigCycle.Gait))
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/library/NovaTemplateTest.kt b/android/src/test/kotlin/app/absentmotion/library/NovaTemplateTest.kt
+new file mode 100644
+index 0000000..ec10d23
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/library/NovaTemplateTest.kt
+@@ -0,0 +1,848 @@
++package app.absentmotion.library
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0028): Nova template
++// generator + host Scene mapping tests.  Expected values are golden
++// vectors generated from the Python original editor/apps/nova.py by
++// editor/tools/gen_golden_maki_rig_nova_template.py (oracle:
++// editor/verify/golden_maki_rig_nova_template.json, drift-checked by
++// editor/tools/golden_maki_rig_nova_template_check.py).
++// AbsentMotion is Apache-2.0; this test file is new work.
++
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.content
++import app.absentmotion.model.textSize
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertThrows
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class NovaTemplateTest {
++    @Test fun estimateTextWidthMatchesGolden() {
++        assertEquals(260.0, novaEstimateTextWidth("Hello", 100.0), 1e-9)
++        assertEquals(302.5, novaEstimateTextWidth("Hello World", 55.0), 1e-9)
++        assertEquals(400.0, novaEstimateTextWidth("안녕하세요", 80.0), 1e-9)
++        assertEquals(86.4, novaEstimateTextWidth("a b c", 40.0), 1e-9)
++        assertEquals(0.0, novaEstimateTextWidth("", 100.0), 1e-9)
++    }
++
++    @Test fun fitFontSizeMatchesGolden() {
++        assertEquals(105.6, novaFitFontSize("Hello", 900.0, 105.6), 1e-9)
++        assertEquals(30.4, novaFitFontSize("A very long headline indeed", 400.0, 96.0), 1e-9)
++        assertEquals(68.5, novaFitFontSize("안녕하세요 세상", 500.0, 76.8), 1e-9)
++        assertEquals(17.0, novaFitFontSize("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 200.0, 90.0), 1e-9)
++    }
++
++    @Test fun generateProjectAndSceneMappingMatchGolden() {
++        val doc0 = novaGenerateProject("intro_title", mapOf("title" to "Hello World", "subtitle" to "A subtitle here", "background" to "file:///media/bg.png"), "9:16")
++        assertEquals("nova-template-project/1", doc0.format)
++        assertEquals(1080, doc0.width)
++        assertEquals(1920, doc0.height)
++        assertEquals(3.0, doc0.duration, 1e-9)
++        assertEquals(3, doc0.layers.size)
++        assertEquals("background", doc0.layers[0].name)
++        assertEquals("media", doc0.layers[0].kind)
++        assertEquals(0.0, doc0.layers[0].tIn, 1e-9)
++        assertEquals(3.0, doc0.layers[0].tOut, 1e-9)
++        assertEquals("file:///media/bg.png", doc0.layers[0].asset)
++        assertEquals(1, doc0.layers[0].position.size)
++        assertEquals(0.0, doc0.layers[0].position[0].time, 1e-9)
++        assertEquals(540.0, doc0.layers[0].position[0].value[0], 1e-9)
++        assertEquals(960.0, doc0.layers[0].position[0].value[1], 1e-9)
++        assertEquals("linear", doc0.layers[0].position[0].easing)
++        assertEquals(1, doc0.layers[0].opacity.size)
++        assertEquals(0.0, doc0.layers[0].opacity[0].time, 1e-9)
++        assertEquals(1.0, doc0.layers[0].opacity[0].value[0], 1e-9)
++        assertEquals("linear", doc0.layers[0].opacity[0].easing)
++        assertEquals(2, doc0.layers[0].scale.size)
++        assertEquals(0.0, doc0.layers[0].scale[0].time, 1e-9)
++        assertEquals(1.08, doc0.layers[0].scale[0].value[0], 1e-9)
++        assertEquals("linear", doc0.layers[0].scale[0].easing)
++        assertEquals(3.0, doc0.layers[0].scale[1].time, 1e-9)
++        assertEquals(1.0, doc0.layers[0].scale[1].value[0], 1e-9)
++        assertEquals("linear", doc0.layers[0].scale[1].easing)
++        assertEquals("title", doc0.layers[1].name)
++        assertEquals("text", doc0.layers[1].kind)
++        assertEquals(0.2, doc0.layers[1].tIn, 1e-9)
++        assertEquals(3.0, doc0.layers[1].tOut, 1e-9)
++        assertEquals("Hello World", doc0.layers[1].text)
++        assertEquals(105.6, doc0.layers[1].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc0.layers[1].color)
++        assertEquals(2, doc0.layers[1].position.size)
++        assertEquals(0.2, doc0.layers[1].position[0].time, 1e-9)
++        assertEquals(540.0, doc0.layers[1].position[0].value[0], 1e-9)
++        assertEquals(923.2, doc0.layers[1].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[1].position[0].easing)
++        assertEquals(0.7, doc0.layers[1].position[1].time, 1e-9)
++        assertEquals(540.0, doc0.layers[1].position[1].value[0], 1e-9)
++        assertEquals(883.2, doc0.layers[1].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[1].position[1].easing)
++        assertEquals(4, doc0.layers[1].opacity.size)
++        assertEquals(0.2, doc0.layers[1].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc0.layers[1].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[1].opacity[0].easing)
++        assertEquals(0.6, doc0.layers[1].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc0.layers[1].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[1].opacity[1].easing)
++        assertEquals(2.6, doc0.layers[1].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc0.layers[1].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[1].opacity[2].easing)
++        assertEquals(3.0, doc0.layers[1].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc0.layers[1].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[1].opacity[3].easing)
++        assertEquals("subtitle", doc0.layers[2].name)
++        assertEquals("text", doc0.layers[2].kind)
++        assertEquals(0.6, doc0.layers[2].tIn, 1e-9)
++        assertEquals(3.0, doc0.layers[2].tOut, 1e-9)
++        assertEquals("A subtitle here", doc0.layers[2].text)
++        assertEquals(53.8, doc0.layers[2].fontPx!!, 1e-9)
++        assertEquals("#d8d8e0", doc0.layers[2].color)
++        assertEquals(2, doc0.layers[2].position.size)
++        assertEquals(0.6, doc0.layers[2].position[0].time, 1e-9)
++        assertEquals(540.0, doc0.layers[2].position[0].value[0], 1e-9)
++        assertEquals(1115.2, doc0.layers[2].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[2].position[0].easing)
++        assertEquals(1.1, doc0.layers[2].position[1].time, 1e-9)
++        assertEquals(540.0, doc0.layers[2].position[1].value[0], 1e-9)
++        assertEquals(1075.2, doc0.layers[2].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[2].position[1].easing)
++        assertEquals(4, doc0.layers[2].opacity.size)
++        assertEquals(0.6, doc0.layers[2].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc0.layers[2].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[2].opacity[0].easing)
++        assertEquals(1.0, doc0.layers[2].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc0.layers[2].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[2].opacity[1].easing)
++        assertEquals(2.6, doc0.layers[2].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc0.layers[2].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[2].opacity[2].easing)
++        assertEquals(3.0, doc0.layers[2].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc0.layers[2].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc0.layers[2].opacity[3].easing)
++        val scene0 = novaTemplateScene(doc0)
++        assertEquals("Title Intro", scene0.title)
++        assertEquals(1080, scene0.width)
++        assertEquals(1920, scene0.height)
++        assertEquals(3, scene0.layers.size)
++        assertEquals("background", scene0.layers[0].label)
++        assertEquals(0, scene0.layers[0].startTime)
++        assertEquals(3000, scene0.layers[0].endTime)
++        assertEquals("shape", scene0.layers[0].kind)
++        assertEquals("file:///media/bg.png", scene0.layers[0].node["fillImage"])
++        assertEquals("fill", scene0.layers[0].node["mediaFillMode"])
++        assertEquals(1, scene0.layers[0].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene0.layers[0].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[0].keyframes(PropRef.Location)[0].gen)
++        assertEquals(1, scene0.layers[0].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene0.layers[0].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[0].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(2, scene0.layers[0].keyframes(PropRef.Scale).size)
++        assertEquals(0.0, scene0.layers[0].keyframes(PropRef.Scale)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[0].keyframes(PropRef.Scale)[0].gen)
++        assertEquals(1.0, scene0.layers[0].keyframes(PropRef.Scale)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[0].keyframes(PropRef.Scale)[1].gen)
++        assertEquals("title", scene0.layers[1].label)
++        assertEquals(200, scene0.layers[1].startTime)
++        assertEquals(3000, scene0.layers[1].endTime)
++        assertEquals("text", scene0.layers[1].kind)
++        assertEquals("Hello World", scene0.layers[1].content)
++        assertEquals(35.199999999999996, scene0.layers[1].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene0.layers[1].fillColor)
++        assertEquals(2, scene0.layers[1].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene0.layers[1].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[1].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.17857142857142858, scene0.layers[1].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[1].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene0.layers[1].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene0.layers[1].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[1].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.14285714285714285, scene0.layers[1].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[1].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8571428571428571, scene0.layers[1].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[1].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene0.layers[1].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[1].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals("subtitle", scene0.layers[2].label)
++        assertEquals(600, scene0.layers[2].startTime)
++        assertEquals(3000, scene0.layers[2].endTime)
++        assertEquals("text", scene0.layers[2].kind)
++        assertEquals("A subtitle here", scene0.layers[2].content)
++        assertEquals(17.933333333333334, scene0.layers[2].textSize.toDouble(), 1e-4)
++        assertEquals(-2565920, scene0.layers[2].fillColor)
++        assertEquals(2, scene0.layers[2].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene0.layers[2].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[2].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.20833333333333334, scene0.layers[2].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[2].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene0.layers[2].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene0.layers[2].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[2].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.16666666666666666, scene0.layers[2].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[2].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8333333333333334, scene0.layers[2].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[2].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene0.layers[2].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene0.layers[2].keyframes(PropRef.Opacity)[3].gen)
++        val doc1 = novaGenerateProject("intro_title", mapOf("title" to "Solo"), "1:1")
++        assertEquals("nova-template-project/1", doc1.format)
++        assertEquals(1080, doc1.width)
++        assertEquals(1080, doc1.height)
++        assertEquals(3.0, doc1.duration, 1e-9)
++        assertEquals(1, doc1.layers.size)
++        assertEquals("title", doc1.layers[0].name)
++        assertEquals("text", doc1.layers[0].kind)
++        assertEquals(0.2, doc1.layers[0].tIn, 1e-9)
++        assertEquals(3.0, doc1.layers[0].tOut, 1e-9)
++        assertEquals("Solo", doc1.layers[0].text)
++        assertEquals(59.4, doc1.layers[0].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc1.layers[0].color)
++        assertEquals(2, doc1.layers[0].position.size)
++        assertEquals(0.2, doc1.layers[0].position[0].time, 1e-9)
++        assertEquals(540.0, doc1.layers[0].position[0].value[0], 1e-9)
++        assertEquals(536.8, doc1.layers[0].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc1.layers[0].position[0].easing)
++        assertEquals(0.7, doc1.layers[0].position[1].time, 1e-9)
++        assertEquals(540.0, doc1.layers[0].position[1].value[0], 1e-9)
++        assertEquals(496.8, doc1.layers[0].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc1.layers[0].position[1].easing)
++        assertEquals(4, doc1.layers[0].opacity.size)
++        assertEquals(0.2, doc1.layers[0].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc1.layers[0].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc1.layers[0].opacity[0].easing)
++        assertEquals(0.6, doc1.layers[0].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc1.layers[0].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc1.layers[0].opacity[1].easing)
++        assertEquals(2.6, doc1.layers[0].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc1.layers[0].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc1.layers[0].opacity[2].easing)
++        assertEquals(3.0, doc1.layers[0].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc1.layers[0].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc1.layers[0].opacity[3].easing)
++        val scene1 = novaTemplateScene(doc1)
++        assertEquals("Title Intro", scene1.title)
++        assertEquals(1080, scene1.width)
++        assertEquals(1080, scene1.height)
++        assertEquals(1, scene1.layers.size)
++        assertEquals("title", scene1.layers[0].label)
++        assertEquals(200, scene1.layers[0].startTime)
++        assertEquals(3000, scene1.layers[0].endTime)
++        assertEquals("text", scene1.layers[0].kind)
++        assertEquals("Solo", scene1.layers[0].content)
++        assertEquals(19.8, scene1.layers[0].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene1.layers[0].fillColor)
++        assertEquals(2, scene1.layers[0].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene1.layers[0].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene1.layers[0].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.17857142857142858, scene1.layers[0].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene1.layers[0].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene1.layers[0].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene1.layers[0].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene1.layers[0].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.14285714285714285, scene1.layers[0].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene1.layers[0].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8571428571428571, scene1.layers[0].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene1.layers[0].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene1.layers[0].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene1.layers[0].keyframes(PropRef.Opacity)[3].gen)
++        val doc2 = novaGenerateProject("slideshow", mapOf("photos" to listOf("file:///media/a.jpg", "file:///media/b.jpg", "file:///media/c.jpg"), "caption" to "Our trip"), "4:5")
++        assertEquals("nova-template-project/1", doc2.format)
++        assertEquals(1080, doc2.width)
++        assertEquals(1350, doc2.height)
++        assertEquals(7.9, doc2.duration, 1e-9)
++        assertEquals(4, doc2.layers.size)
++        assertEquals("photo_1", doc2.layers[0].name)
++        assertEquals("media", doc2.layers[0].kind)
++        assertEquals(0.0, doc2.layers[0].tIn, 1e-9)
++        assertEquals(2.9, doc2.layers[0].tOut, 1e-9)
++        assertEquals("file:///media/a.jpg", doc2.layers[0].asset)
++        assertEquals(1, doc2.layers[0].position.size)
++        assertEquals(0.0, doc2.layers[0].position[0].time, 1e-9)
++        assertEquals(540.0, doc2.layers[0].position[0].value[0], 1e-9)
++        assertEquals(675.0, doc2.layers[0].position[0].value[1], 1e-9)
++        assertEquals("linear", doc2.layers[0].position[0].easing)
++        assertEquals(4, doc2.layers[0].opacity.size)
++        assertEquals(0.0, doc2.layers[0].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc2.layers[0].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[0].opacity[0].easing)
++        assertEquals(0.4, doc2.layers[0].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[0].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[0].opacity[1].easing)
++        assertEquals(2.5, doc2.layers[0].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc2.layers[0].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[0].opacity[2].easing)
++        assertEquals(2.9, doc2.layers[0].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc2.layers[0].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[0].opacity[3].easing)
++        assertEquals(2, doc2.layers[0].scale.size)
++        assertEquals(0.0, doc2.layers[0].scale[0].time, 1e-9)
++        assertEquals(1.08, doc2.layers[0].scale[0].value[0], 1e-9)
++        assertEquals("linear", doc2.layers[0].scale[0].easing)
++        assertEquals(2.9, doc2.layers[0].scale[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[0].scale[1].value[0], 1e-9)
++        assertEquals("linear", doc2.layers[0].scale[1].easing)
++        assertEquals("photo_2", doc2.layers[1].name)
++        assertEquals("media", doc2.layers[1].kind)
++        assertEquals(2.5, doc2.layers[1].tIn, 1e-9)
++        assertEquals(5.4, doc2.layers[1].tOut, 1e-9)
++        assertEquals("file:///media/b.jpg", doc2.layers[1].asset)
++        assertEquals(1, doc2.layers[1].position.size)
++        assertEquals(2.5, doc2.layers[1].position[0].time, 1e-9)
++        assertEquals(540.0, doc2.layers[1].position[0].value[0], 1e-9)
++        assertEquals(675.0, doc2.layers[1].position[0].value[1], 1e-9)
++        assertEquals("linear", doc2.layers[1].position[0].easing)
++        assertEquals(4, doc2.layers[1].opacity.size)
++        assertEquals(2.5, doc2.layers[1].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc2.layers[1].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[1].opacity[0].easing)
++        assertEquals(2.9, doc2.layers[1].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[1].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[1].opacity[1].easing)
++        assertEquals(5.0, doc2.layers[1].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc2.layers[1].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[1].opacity[2].easing)
++        assertEquals(5.4, doc2.layers[1].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc2.layers[1].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[1].opacity[3].easing)
++        assertEquals(2, doc2.layers[1].scale.size)
++        assertEquals(2.5, doc2.layers[1].scale[0].time, 1e-9)
++        assertEquals(1.08, doc2.layers[1].scale[0].value[0], 1e-9)
++        assertEquals("linear", doc2.layers[1].scale[0].easing)
++        assertEquals(5.4, doc2.layers[1].scale[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[1].scale[1].value[0], 1e-9)
++        assertEquals("linear", doc2.layers[1].scale[1].easing)
++        assertEquals("photo_3", doc2.layers[2].name)
++        assertEquals("media", doc2.layers[2].kind)
++        assertEquals(5.0, doc2.layers[2].tIn, 1e-9)
++        assertEquals(7.9, doc2.layers[2].tOut, 1e-9)
++        assertEquals("file:///media/c.jpg", doc2.layers[2].asset)
++        assertEquals(1, doc2.layers[2].position.size)
++        assertEquals(5.0, doc2.layers[2].position[0].time, 1e-9)
++        assertEquals(540.0, doc2.layers[2].position[0].value[0], 1e-9)
++        assertEquals(675.0, doc2.layers[2].position[0].value[1], 1e-9)
++        assertEquals("linear", doc2.layers[2].position[0].easing)
++        assertEquals(4, doc2.layers[2].opacity.size)
++        assertEquals(5.0, doc2.layers[2].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc2.layers[2].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[2].opacity[0].easing)
++        assertEquals(5.4, doc2.layers[2].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[2].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[2].opacity[1].easing)
++        assertEquals(7.5, doc2.layers[2].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc2.layers[2].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[2].opacity[2].easing)
++        assertEquals(7.9, doc2.layers[2].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc2.layers[2].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[2].opacity[3].easing)
++        assertEquals(2, doc2.layers[2].scale.size)
++        assertEquals(5.0, doc2.layers[2].scale[0].time, 1e-9)
++        assertEquals(1.08, doc2.layers[2].scale[0].value[0], 1e-9)
++        assertEquals("linear", doc2.layers[2].scale[0].easing)
++        assertEquals(7.9, doc2.layers[2].scale[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[2].scale[1].value[0], 1e-9)
++        assertEquals("linear", doc2.layers[2].scale[1].easing)
++        assertEquals("caption", doc2.layers[3].name)
++        assertEquals("text", doc2.layers[3].kind)
++        assertEquals(0.3, doc2.layers[3].tIn, 1e-9)
++        assertEquals(7.5, doc2.layers[3].tOut, 1e-9)
++        assertEquals("Our trip", doc2.layers[3].text)
++        assertEquals(40.5, doc2.layers[3].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc2.layers[3].color)
++        assertEquals(2, doc2.layers[3].position.size)
++        assertEquals(0.3, doc2.layers[3].position[0].time, 1e-9)
++        assertEquals(540.0, doc2.layers[3].position[0].value[0], 1e-9)
++        assertEquals(1228.0, doc2.layers[3].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[3].position[0].easing)
++        assertEquals(0.8, doc2.layers[3].position[1].time, 1e-9)
++        assertEquals(540.0, doc2.layers[3].position[1].value[0], 1e-9)
++        assertEquals(1188.0, doc2.layers[3].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[3].position[1].easing)
++        assertEquals(4, doc2.layers[3].opacity.size)
++        assertEquals(0.3, doc2.layers[3].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc2.layers[3].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[3].opacity[0].easing)
++        assertEquals(0.7, doc2.layers[3].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc2.layers[3].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[3].opacity[1].easing)
++        assertEquals(7.1, doc2.layers[3].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc2.layers[3].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[3].opacity[2].easing)
++        assertEquals(7.5, doc2.layers[3].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc2.layers[3].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc2.layers[3].opacity[3].easing)
++        val scene2 = novaTemplateScene(doc2)
++        assertEquals("Photo Slideshow", scene2.title)
++        assertEquals(1080, scene2.width)
++        assertEquals(1350, scene2.height)
++        assertEquals(4, scene2.layers.size)
++        assertEquals("photo_1", scene2.layers[0].label)
++        assertEquals(0, scene2.layers[0].startTime)
++        assertEquals(2900, scene2.layers[0].endTime)
++        assertEquals("shape", scene2.layers[0].kind)
++        assertEquals("file:///media/a.jpg", scene2.layers[0].node["fillImage"])
++        assertEquals("fill", scene2.layers[0].node["mediaFillMode"])
++        assertEquals(1, scene2.layers[0].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene2.layers[0].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Location)[0].gen)
++        assertEquals(4, scene2.layers[0].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene2.layers[0].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.13793103448275862, scene2.layers[0].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8620689655172413, scene2.layers[0].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene2.layers[0].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals(2, scene2.layers[0].keyframes(PropRef.Scale).size)
++        assertEquals(0.0, scene2.layers[0].keyframes(PropRef.Scale)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Scale)[0].gen)
++        assertEquals(1.0, scene2.layers[0].keyframes(PropRef.Scale)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[0].keyframes(PropRef.Scale)[1].gen)
++        assertEquals("photo_2", scene2.layers[1].label)
++        assertEquals(2500, scene2.layers[1].startTime)
++        assertEquals(5400, scene2.layers[1].endTime)
++        assertEquals("shape", scene2.layers[1].kind)
++        assertEquals("file:///media/b.jpg", scene2.layers[1].node["fillImage"])
++        assertEquals("fill", scene2.layers[1].node["mediaFillMode"])
++        assertEquals(1, scene2.layers[1].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene2.layers[1].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Location)[0].gen)
++        assertEquals(4, scene2.layers[1].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene2.layers[1].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.13793103448275862, scene2.layers[1].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8620689655172413, scene2.layers[1].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene2.layers[1].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals(2, scene2.layers[1].keyframes(PropRef.Scale).size)
++        assertEquals(0.0, scene2.layers[1].keyframes(PropRef.Scale)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Scale)[0].gen)
++        assertEquals(1.0, scene2.layers[1].keyframes(PropRef.Scale)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[1].keyframes(PropRef.Scale)[1].gen)
++        assertEquals("photo_3", scene2.layers[2].label)
++        assertEquals(5000, scene2.layers[2].startTime)
++        assertEquals(7900, scene2.layers[2].endTime)
++        assertEquals("shape", scene2.layers[2].kind)
++        assertEquals("file:///media/c.jpg", scene2.layers[2].node["fillImage"])
++        assertEquals("fill", scene2.layers[2].node["mediaFillMode"])
++        assertEquals(1, scene2.layers[2].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene2.layers[2].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Location)[0].gen)
++        assertEquals(4, scene2.layers[2].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene2.layers[2].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.13793103448275862, scene2.layers[2].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8620689655172413, scene2.layers[2].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene2.layers[2].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals(2, scene2.layers[2].keyframes(PropRef.Scale).size)
++        assertEquals(0.0, scene2.layers[2].keyframes(PropRef.Scale)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Scale)[0].gen)
++        assertEquals(1.0, scene2.layers[2].keyframes(PropRef.Scale)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[2].keyframes(PropRef.Scale)[1].gen)
++        assertEquals("caption", scene2.layers[3].label)
++        assertEquals(300, scene2.layers[3].startTime)
++        assertEquals(7500, scene2.layers[3].endTime)
++        assertEquals("text", scene2.layers[3].kind)
++        assertEquals("Our trip", scene2.layers[3].content)
++        assertEquals(13.5, scene2.layers[3].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene2.layers[3].fillColor)
++        assertEquals(2, scene2.layers[3].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene2.layers[3].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[3].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.06944444444444445, scene2.layers[3].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[3].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene2.layers[3].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene2.layers[3].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[3].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.05555555555555555, scene2.layers[3].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[3].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.9444444444444444, scene2.layers[3].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[3].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene2.layers[3].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene2.layers[3].keyframes(PropRef.Opacity)[3].gen)
++        val doc3 = novaGenerateProject("lyric_video", mapOf("lines" to listOf(Triple(0.0, 1.5, "line one"), Triple(1.5, 3.0, "둘째 줄 가사")), "background" to "file:///media/stage.png"), "16:9")
++        assertEquals("nova-template-project/1", doc3.format)
++        assertEquals(1920, doc3.width)
++        assertEquals(1080, doc3.height)
++        assertEquals(3.0, doc3.duration, 1e-9)
++        assertEquals(3, doc3.layers.size)
++        assertEquals("background", doc3.layers[0].name)
++        assertEquals("media", doc3.layers[0].kind)
++        assertEquals(0.0, doc3.layers[0].tIn, 1e-9)
++        assertEquals(3.0, doc3.layers[0].tOut, 1e-9)
++        assertEquals("file:///media/stage.png", doc3.layers[0].asset)
++        assertEquals(1, doc3.layers[0].position.size)
++        assertEquals(0.0, doc3.layers[0].position[0].time, 1e-9)
++        assertEquals(960.0, doc3.layers[0].position[0].value[0], 1e-9)
++        assertEquals(540.0, doc3.layers[0].position[0].value[1], 1e-9)
++        assertEquals("linear", doc3.layers[0].position[0].easing)
++        assertEquals(1, doc3.layers[0].opacity.size)
++        assertEquals(0.0, doc3.layers[0].opacity[0].time, 1e-9)
++        assertEquals(1.0, doc3.layers[0].opacity[0].value[0], 1e-9)
++        assertEquals("linear", doc3.layers[0].opacity[0].easing)
++        assertEquals(2, doc3.layers[0].scale.size)
++        assertEquals(0.0, doc3.layers[0].scale[0].time, 1e-9)
++        assertEquals(1.04, doc3.layers[0].scale[0].value[0], 1e-9)
++        assertEquals("linear", doc3.layers[0].scale[0].easing)
++        assertEquals(3.0, doc3.layers[0].scale[1].time, 1e-9)
++        assertEquals(1.0, doc3.layers[0].scale[1].value[0], 1e-9)
++        assertEquals("linear", doc3.layers[0].scale[1].easing)
++        assertEquals("line_1", doc3.layers[1].name)
++        assertEquals("text", doc3.layers[1].kind)
++        assertEquals(0.0, doc3.layers[1].tIn, 1e-9)
++        assertEquals(1.5, doc3.layers[1].tOut, 1e-9)
++        assertEquals("line one", doc3.layers[1].text)
++        assertEquals(43.2, doc3.layers[1].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc3.layers[1].color)
++        assertEquals(2, doc3.layers[1].position.size)
++        assertEquals(0.0, doc3.layers[1].position[0].time, 1e-9)
++        assertEquals(960.0, doc3.layers[1].position[0].value[0], 1e-9)
++        assertEquals(817.6, doc3.layers[1].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[1].position[0].easing)
++        assertEquals(0.5, doc3.layers[1].position[1].time, 1e-9)
++        assertEquals(960.0, doc3.layers[1].position[1].value[0], 1e-9)
++        assertEquals(777.6, doc3.layers[1].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[1].position[1].easing)
++        assertEquals(4, doc3.layers[1].opacity.size)
++        assertEquals(0.0, doc3.layers[1].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc3.layers[1].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[1].opacity[0].easing)
++        assertEquals(0.4, doc3.layers[1].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc3.layers[1].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[1].opacity[1].easing)
++        assertEquals(1.1, doc3.layers[1].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc3.layers[1].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[1].opacity[2].easing)
++        assertEquals(1.5, doc3.layers[1].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc3.layers[1].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[1].opacity[3].easing)
++        assertEquals("line_2", doc3.layers[2].name)
++        assertEquals("text", doc3.layers[2].kind)
++        assertEquals(1.5, doc3.layers[2].tIn, 1e-9)
++        assertEquals(3.0, doc3.layers[2].tOut, 1e-9)
++        assertEquals("둘째 줄 가사", doc3.layers[2].text)
++        assertEquals(43.2, doc3.layers[2].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc3.layers[2].color)
++        assertEquals(2, doc3.layers[2].position.size)
++        assertEquals(1.5, doc3.layers[2].position[0].time, 1e-9)
++        assertEquals(960.0, doc3.layers[2].position[0].value[0], 1e-9)
++        assertEquals(817.6, doc3.layers[2].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[2].position[0].easing)
++        assertEquals(2.0, doc3.layers[2].position[1].time, 1e-9)
++        assertEquals(960.0, doc3.layers[2].position[1].value[0], 1e-9)
++        assertEquals(777.6, doc3.layers[2].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[2].position[1].easing)
++        assertEquals(4, doc3.layers[2].opacity.size)
++        assertEquals(1.5, doc3.layers[2].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc3.layers[2].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[2].opacity[0].easing)
++        assertEquals(1.9, doc3.layers[2].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc3.layers[2].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[2].opacity[1].easing)
++        assertEquals(2.6, doc3.layers[2].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc3.layers[2].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[2].opacity[2].easing)
++        assertEquals(3.0, doc3.layers[2].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc3.layers[2].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc3.layers[2].opacity[3].easing)
++        val scene3 = novaTemplateScene(doc3)
++        assertEquals("Lyric Video", scene3.title)
++        assertEquals(1920, scene3.width)
++        assertEquals(1080, scene3.height)
++        assertEquals(3, scene3.layers.size)
++        assertEquals("background", scene3.layers[0].label)
++        assertEquals(0, scene3.layers[0].startTime)
++        assertEquals(3000, scene3.layers[0].endTime)
++        assertEquals("shape", scene3.layers[0].kind)
++        assertEquals("file:///media/stage.png", scene3.layers[0].node["fillImage"])
++        assertEquals("fill", scene3.layers[0].node["mediaFillMode"])
++        assertEquals(1, scene3.layers[0].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene3.layers[0].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[0].keyframes(PropRef.Location)[0].gen)
++        assertEquals(1, scene3.layers[0].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene3.layers[0].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[0].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(2, scene3.layers[0].keyframes(PropRef.Scale).size)
++        assertEquals(0.0, scene3.layers[0].keyframes(PropRef.Scale)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[0].keyframes(PropRef.Scale)[0].gen)
++        assertEquals(1.0, scene3.layers[0].keyframes(PropRef.Scale)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[0].keyframes(PropRef.Scale)[1].gen)
++        assertEquals("line_1", scene3.layers[1].label)
++        assertEquals(0, scene3.layers[1].startTime)
++        assertEquals(1500, scene3.layers[1].endTime)
++        assertEquals("text", scene3.layers[1].kind)
++        assertEquals("line one", scene3.layers[1].content)
++        assertEquals(14.4, scene3.layers[1].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene3.layers[1].fillColor)
++        assertEquals(2, scene3.layers[1].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene3.layers[1].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[1].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.3333333333333333, scene3.layers[1].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[1].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene3.layers[1].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene3.layers[1].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[1].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.26666666666666666, scene3.layers[1].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[1].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.7333333333333333, scene3.layers[1].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[1].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene3.layers[1].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[1].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals("line_2", scene3.layers[2].label)
++        assertEquals(1500, scene3.layers[2].startTime)
++        assertEquals(3000, scene3.layers[2].endTime)
++        assertEquals("text", scene3.layers[2].kind)
++        assertEquals("둘째 줄 가사", scene3.layers[2].content)
++        assertEquals(14.4, scene3.layers[2].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene3.layers[2].fillColor)
++        assertEquals(2, scene3.layers[2].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene3.layers[2].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[2].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.3333333333333333, scene3.layers[2].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[2].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene3.layers[2].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene3.layers[2].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[2].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.26666666666666666, scene3.layers[2].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[2].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.7333333333333333, scene3.layers[2].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[2].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene3.layers[2].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene3.layers[2].keyframes(PropRef.Opacity)[3].gen)
++        val doc4 = novaGenerateProject("product_promo", mapOf("product" to "file:///media/product.png", "headline" to "Big Sale Today", "price" to "$19.99", "cta" to "Shop now"), "9:16")
++        assertEquals("nova-template-project/1", doc4.format)
++        assertEquals(1080, doc4.width)
++        assertEquals(1920, doc4.height)
++        assertEquals(5.0, doc4.duration, 1e-9)
++        assertEquals(4, doc4.layers.size)
++        assertEquals("product", doc4.layers[0].name)
++        assertEquals("media", doc4.layers[0].kind)
++        assertEquals(0.0, doc4.layers[0].tIn, 1e-9)
++        assertEquals(5.0, doc4.layers[0].tOut, 1e-9)
++        assertEquals("file:///media/product.png", doc4.layers[0].asset)
++        assertEquals(1, doc4.layers[0].position.size)
++        assertEquals(0.0, doc4.layers[0].position[0].time, 1e-9)
++        assertEquals(540.0, doc4.layers[0].position[0].value[0], 1e-9)
++        assertEquals(960.0, doc4.layers[0].position[0].value[1], 1e-9)
++        assertEquals("linear", doc4.layers[0].position[0].easing)
++        assertEquals(1, doc4.layers[0].opacity.size)
++        assertEquals(0.0, doc4.layers[0].opacity[0].time, 1e-9)
++        assertEquals(1.0, doc4.layers[0].opacity[0].value[0], 1e-9)
++        assertEquals("linear", doc4.layers[0].opacity[0].easing)
++        assertEquals(2, doc4.layers[0].scale.size)
++        assertEquals(0.0, doc4.layers[0].scale[0].time, 1e-9)
++        assertEquals(1.12, doc4.layers[0].scale[0].value[0], 1e-9)
++        assertEquals("linear", doc4.layers[0].scale[0].easing)
++        assertEquals(5.0, doc4.layers[0].scale[1].time, 1e-9)
++        assertEquals(1.0, doc4.layers[0].scale[1].value[0], 1e-9)
++        assertEquals("linear", doc4.layers[0].scale[1].easing)
++        assertEquals("headline", doc4.layers[1].name)
++        assertEquals("text", doc4.layers[1].kind)
++        assertEquals(0.3, doc4.layers[1].tIn, 1e-9)
++        assertEquals(5.0, doc4.layers[1].tOut, 1e-9)
++        assertEquals("Big Sale Today", doc4.layers[1].text)
++        assertEquals(96.0, doc4.layers[1].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc4.layers[1].color)
++        assertEquals(2, doc4.layers[1].position.size)
++        assertEquals(0.3, doc4.layers[1].position[0].time, 1e-9)
++        assertEquals(540.0, doc4.layers[1].position[0].value[0], 1e-9)
++        assertEquals(347.2, doc4.layers[1].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[1].position[0].easing)
++        assertEquals(0.8, doc4.layers[1].position[1].time, 1e-9)
++        assertEquals(540.0, doc4.layers[1].position[1].value[0], 1e-9)
++        assertEquals(307.2, doc4.layers[1].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[1].position[1].easing)
++        assertEquals(4, doc4.layers[1].opacity.size)
++        assertEquals(0.3, doc4.layers[1].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc4.layers[1].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[1].opacity[0].easing)
++        assertEquals(0.7, doc4.layers[1].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc4.layers[1].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[1].opacity[1].easing)
++        assertEquals(4.6, doc4.layers[1].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc4.layers[1].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[1].opacity[2].easing)
++        assertEquals(5.0, doc4.layers[1].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc4.layers[1].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[1].opacity[3].easing)
++        assertEquals("price", doc4.layers[2].name)
++        assertEquals("text", doc4.layers[2].kind)
++        assertEquals(1.2, doc4.layers[2].tIn, 1e-9)
++        assertEquals(5.0, doc4.layers[2].tOut, 1e-9)
++        assertEquals("$19.99", doc4.layers[2].text)
++        assertEquals(86.4, doc4.layers[2].fontPx!!, 1e-9)
++        assertEquals("#ffd166", doc4.layers[2].color)
++        assertEquals(2, doc4.layers[2].position.size)
++        assertEquals(1.2, doc4.layers[2].position[0].time, 1e-9)
++        assertEquals(540.0, doc4.layers[2].position[0].value[0], 1e-9)
++        assertEquals(1691.2, doc4.layers[2].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[2].position[0].easing)
++        assertEquals(1.7, doc4.layers[2].position[1].time, 1e-9)
++        assertEquals(540.0, doc4.layers[2].position[1].value[0], 1e-9)
++        assertEquals(1651.2, doc4.layers[2].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[2].position[1].easing)
++        assertEquals(4, doc4.layers[2].opacity.size)
++        assertEquals(1.2, doc4.layers[2].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc4.layers[2].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[2].opacity[0].easing)
++        assertEquals(1.6, doc4.layers[2].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc4.layers[2].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[2].opacity[1].easing)
++        assertEquals(4.6, doc4.layers[2].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc4.layers[2].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[2].opacity[2].easing)
++        assertEquals(5.0, doc4.layers[2].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc4.layers[2].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[2].opacity[3].easing)
++        assertEquals("cta", doc4.layers[3].name)
++        assertEquals("text", doc4.layers[3].kind)
++        assertEquals(1.8, doc4.layers[3].tIn, 1e-9)
++        assertEquals(5.0, doc4.layers[3].tOut, 1e-9)
++        assertEquals("Shop now", doc4.layers[3].text)
++        assertEquals(49.9, doc4.layers[3].fontPx!!, 1e-9)
++        assertEquals("#ffffff", doc4.layers[3].color)
++        assertEquals(2, doc4.layers[3].position.size)
++        assertEquals(1.8, doc4.layers[3].position[0].time, 1e-9)
++        assertEquals(540.0, doc4.layers[3].position[0].value[0], 1e-9)
++        assertEquals(1825.6000000000001, doc4.layers[3].position[0].value[1], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[3].position[0].easing)
++        assertEquals(2.3, doc4.layers[3].position[1].time, 1e-9)
++        assertEquals(540.0, doc4.layers[3].position[1].value[0], 1e-9)
++        assertEquals(1785.6000000000001, doc4.layers[3].position[1].value[1], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[3].position[1].easing)
++        assertEquals(4, doc4.layers[3].opacity.size)
++        assertEquals(1.8, doc4.layers[3].opacity[0].time, 1e-9)
++        assertEquals(0.0, doc4.layers[3].opacity[0].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[3].opacity[0].easing)
++        assertEquals(2.2, doc4.layers[3].opacity[1].time, 1e-9)
++        assertEquals(1.0, doc4.layers[3].opacity[1].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[3].opacity[1].easing)
++        assertEquals(4.6, doc4.layers[3].opacity[2].time, 1e-9)
++        assertEquals(1.0, doc4.layers[3].opacity[2].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[3].opacity[2].easing)
++        assertEquals(5.0, doc4.layers[3].opacity[3].time, 1e-9)
++        assertEquals(0.0, doc4.layers[3].opacity[3].value[0], 1e-9)
++        assertEquals("ease_in_out", doc4.layers[3].opacity[3].easing)
++        val scene4 = novaTemplateScene(doc4)
++        assertEquals("Product Promo", scene4.title)
++        assertEquals(1080, scene4.width)
++        assertEquals(1920, scene4.height)
++        assertEquals(4, scene4.layers.size)
++        assertEquals("product", scene4.layers[0].label)
++        assertEquals(0, scene4.layers[0].startTime)
++        assertEquals(5000, scene4.layers[0].endTime)
++        assertEquals("shape", scene4.layers[0].kind)
++        assertEquals("file:///media/product.png", scene4.layers[0].node["fillImage"])
++        assertEquals("fill", scene4.layers[0].node["mediaFillMode"])
++        assertEquals(1, scene4.layers[0].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene4.layers[0].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[0].keyframes(PropRef.Location)[0].gen)
++        assertEquals(1, scene4.layers[0].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene4.layers[0].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[0].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(2, scene4.layers[0].keyframes(PropRef.Scale).size)
++        assertEquals(0.0, scene4.layers[0].keyframes(PropRef.Scale)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[0].keyframes(PropRef.Scale)[0].gen)
++        assertEquals(1.0, scene4.layers[0].keyframes(PropRef.Scale)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[0].keyframes(PropRef.Scale)[1].gen)
++        assertEquals("headline", scene4.layers[1].label)
++        assertEquals(300, scene4.layers[1].startTime)
++        assertEquals(5000, scene4.layers[1].endTime)
++        assertEquals("text", scene4.layers[1].kind)
++        assertEquals("Big Sale Today", scene4.layers[1].content)
++        assertEquals(32.0, scene4.layers[1].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene4.layers[1].fillColor)
++        assertEquals(2, scene4.layers[1].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene4.layers[1].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[1].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.10638297872340426, scene4.layers[1].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[1].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene4.layers[1].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene4.layers[1].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[1].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.0851063829787234, scene4.layers[1].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[1].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.9148936170212766, scene4.layers[1].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[1].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene4.layers[1].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[1].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals("price", scene4.layers[2].label)
++        assertEquals(1200, scene4.layers[2].startTime)
++        assertEquals(5000, scene4.layers[2].endTime)
++        assertEquals("text", scene4.layers[2].kind)
++        assertEquals("$19.99", scene4.layers[2].content)
++        assertEquals(28.8, scene4.layers[2].textSize.toDouble(), 1e-4)
++        assertEquals(-11930, scene4.layers[2].fillColor)
++        assertEquals(2, scene4.layers[2].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene4.layers[2].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[2].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.13157894736842105, scene4.layers[2].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[2].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene4.layers[2].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene4.layers[2].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[2].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.10526315789473684, scene4.layers[2].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[2].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.8947368421052632, scene4.layers[2].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[2].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene4.layers[2].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[2].keyframes(PropRef.Opacity)[3].gen)
++        assertEquals("cta", scene4.layers[3].label)
++        assertEquals(1800, scene4.layers[3].startTime)
++        assertEquals(5000, scene4.layers[3].endTime)
++        assertEquals("text", scene4.layers[3].kind)
++        assertEquals("Shop now", scene4.layers[3].content)
++        assertEquals(16.633333333333333, scene4.layers[3].textSize.toDouble(), 1e-4)
++        assertEquals(-1, scene4.layers[3].fillColor)
++        assertEquals(2, scene4.layers[3].keyframes(PropRef.Location).size)
++        assertEquals(0.0, scene4.layers[3].keyframes(PropRef.Location)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[3].keyframes(PropRef.Location)[0].gen)
++        assertEquals(0.15625, scene4.layers[3].keyframes(PropRef.Location)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[3].keyframes(PropRef.Location)[1].gen)
++        assertEquals(4, scene4.layers[3].keyframes(PropRef.Opacity).size)
++        assertEquals(0.0, scene4.layers[3].keyframes(PropRef.Opacity)[0].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[3].keyframes(PropRef.Opacity)[0].gen)
++        assertEquals(0.125, scene4.layers[3].keyframes(PropRef.Opacity)[1].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[3].keyframes(PropRef.Opacity)[1].gen)
++        assertEquals(0.875, scene4.layers[3].keyframes(PropRef.Opacity)[2].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[3].keyframes(PropRef.Opacity)[2].gen)
++        assertEquals(1.0, scene4.layers[3].keyframes(PropRef.Opacity)[3].t.toDouble(), 1e-6)
++        assertEquals(NovaTemplateKeyTag, scene4.layers[3].keyframes(PropRef.Opacity)[3].gen)
++    }
++
++    @Test fun easingMapsToHostCubicBezier() {
++        val scene = novaTemplateScene("intro_title",
++            mapOf("title" to "Hi"), "9:16")
++        val title = scene.layers.first { it.label == "title" }
++        val opacity = title.keyframes(PropRef.Opacity)
++        // Arrival keys carry the host cubicBezier for ease_in_out.
++        assertEquals("cubicBezier 0.42 0.0 0.58 1.0", opacity[1].e)
++        val media = novaTemplateScene("product_promo", mapOf(
++            "product" to "file:///p.png", "headline" to "Sale"), "9:16")
++        val product = media.layers.first { it.label == "product" }
++        // Linear segments stay linear (no easing string).
++        assertTrue(product.keyframes(PropRef.Scale).all { it.e == null })
++        // Ken-burns zoom 1.12 -> 1.0 baked as scale keys.
++        assertEquals("1.120000,1.120000",
++            product.keyframes(PropRef.Scale)[0].v)
++    }
++
++    @Test fun errorsMatchGolden() {
++        assertEquals("unknown template 'nope' (have ['intro_title', 'lyric_video', 'product_promo', 'slideshow'])",
++            assertThrows(IllegalArgumentException::class.java) {
++                novaGenerateProject("nope", emptyMap(), "9:16")
++            }.message)
++        assertEquals("unknown aspect '3:2' (have ['16:9', '1:1', '4:5', '9:16'])",
++            assertThrows(IllegalArgumentException::class.java) {
++                novaGenerateProject("intro_title",
++                    mapOf("title" to "x"), "3:2")
++            }.message)
++        assertEquals("template product_promo: missing required slots ['product', 'headline']",
++            assertThrows(IllegalArgumentException::class.java) {
++                novaGenerateProject("product_promo", emptyMap(), "9:16")
++            }.message)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/model/MakiRigTest.kt b/android/src/test/kotlin/app/absentmotion/model/MakiRigTest.kt
+new file mode 100644
+index 0000000..afc59f0
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/model/MakiRigTest.kt
+@@ -0,0 +1,440 @@
++package app.absentmotion.model
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0028): Maki
++// CharacterRig FK + Pose.mirrored tests.  Expected values are golden
++// vectors generated from the Python original editor/apps/maki.py by
++// editor/tools/gen_golden_maki_rig_nova_template.py (oracle:
++// editor/verify/golden_maki_rig_nova_template.json, drift-checked by
++// editor/tools/golden_maki_rig_nova_template_check.py).
++// AbsentMotion is Apache-2.0; this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertThrows
++import org.junit.Test
++
++class MakiRigTest {
++    private fun rig() = MakiCharacterRig(listOf(
++            MakiPart("torso", null, 540.0 to 960.0, 0.0 to 0.0, 200.0 to 300.0, 0.0, 1.0 to 1.0, 1.0, "torso.png"),
++            MakiPart("head", "torso", 0.0 to -180.0, 0.0 to -40.0, 120.0 to 120.0, 0.0, 1.0 to 1.0, 3.0, "head.png"),
++            MakiPart("arm_l", "torso", -110.0 to -120.0, -20.0 to 60.0, 60.0 to 180.0, 10.0, 1.0 to 1.0, 2.0, "arm.png"),
++            MakiPart("arm_r", "torso", 110.0 to -120.0, 20.0 to 60.0, 60.0 to 180.0, -10.0, 1.0 to 1.0, 0.0, "arm.png"),
++            MakiPart("leg_l", "torso", -50.0 to 150.0, 0.0 to 90.0, 70.0 to 220.0, 0.0, 1.0 to 1.0, 0.0, "leg.png"),
++            MakiPart("leg_r", "torso", 50.0 to 150.0, 0.0 to 90.0, 70.0 to 220.0, 0.0, 0.9 to 1.1, 0.0, "leg.png"),
++        ))
++
++    private fun pose() = MakiPose("stride", mapOf("arm_l" to MakiPartTransform(0.0, 0.0, -40.0, 1.0, 1.0, 1.0, false), "arm_r" to MakiPartTransform(0.0, 0.0, 30.0, 1.0, 1.0, 1.0, true), "head" to MakiPartTransform(0.0, 0.0, 12.0, 1.0, 1.0, 0.9, false), "leg_l" to MakiPartTransform(0.0, 0.0, 25.0, 1.0, 1.05, 1.0, false), "leg_r" to MakiPartTransform(0.0, 0.0, -25.0, 1.0, 1.0, 1.0, false), "torso" to MakiPartTransform(0.0, -6.0, 5.0, 1.0, 1.0, 0.95, false)))
++
++    @Test fun evaluateMatchesGolden() {
++        val states = rig().evaluate(pose())
++        assertEquals(6, states.size)
++        assertEquals("arm_r", states[0].name)
++        assertEquals(-0.90630778703665, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[0], 1e-9)
++        assertEquals(-0.4226182617406994, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[1], 1e-9)
++        assertEquals(-0.4226182617406994, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[2], 1e-9)
++        assertEquals(0.90630778703665, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[3], 1e-9)
++        assertEquals(660.040105919811, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[4], 1e-9)
++        assertEquals(844.0437679312329, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[5], 1e-9)
++        assertEquals(616.5568544746361, states[0].centre.first, 1e-9)
++        assertEquals(889.9698699186179, states[0].centre.second, 1e-9)
++        assertEquals(25.0, states[0].worldRotation, 1e-9)
++        assertEquals(0.95, states[0].opacity, 1e-9)
++        assertEquals(true, states[0].flipX)
++        assertEquals(681.7817316423985, states[0].corners[0].first, 1e-9)
++        assertEquals(821.0807169375404, states[0].corners[0].second, 1e-9)
++        assertEquals(627.4032644201995, states[0].corners[1].first, 1e-9)
++        assertEquals(795.7236212330984, states[0].corners[1].second, 1e-9)
++        assertEquals(551.3319773068736, states[0].corners[2].first, 1e-9)
++        assertEquals(958.8590228996954, states[0].corners[2].second, 1e-9)
++        assertEquals(605.7104445290727, states[0].corners[3].first, 1e-9)
++        assertEquals(984.2161186041374, states[0].corners[3].second, 1e-9)
++        assertEquals("leg_l", states[1].name)
++        assertEquals(0.8660254037844386, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[0], 1e-9)
++        assertEquals(0.5, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[1], 1e-9)
++        assertEquals(-0.525, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[2], 1e-9)
++        assertEquals(0.9093266739736605, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[3], 1e-9)
++        assertEquals(477.116903683264, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[4], 1e-9)
++        assertEquals(1099.071417576379, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[5], 1e-9)
++        assertEquals(429.866903683264, states[1].centre.first, 1e-9)
++        assertEquals(1180.9108182340085, states[1].centre.second, 1e-9)
++        assertEquals(30.0, states[1].worldRotation, 1e-9)
++        assertEquals(0.95, states[1].opacity, 1e-9)
++        assertEquals(false, states[1].flipX)
++        assertEquals(457.30601455080864, states[1].corners[0].first, 1e-9)
++        assertEquals(1063.3848840969058, states[1].corners[0].second, 1e-9)
++        assertEquals(517.9277928157194, states[1].corners[1].first, 1e-9)
++        assertEquals(1098.3848840969058, states[1].corners[1].second, 1e-9)
++        assertEquals(402.4277928157194, states[1].corners[2].first, 1e-9)
++        assertEquals(1298.436752371111, states[1].corners[2].second, 1e-9)
++        assertEquals(341.80601455080864, states[1].corners[3].first, 1e-9)
++        assertEquals(1263.436752371111, states[1].corners[3].second, 1e-9)
++        assertEquals("leg_r", states[2].name)
++        assertEquals(0.8457233587073176, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[0], 1e-9)
++        assertEquals(-0.30781812899310185, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[1], 1e-9)
++        assertEquals(0.37622215765823563, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[2], 1e-9)
++        assertEquals(1.0336618828644992, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[3], 1e-9)
++        assertEquals(576.7363734924386, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[4], 1e-9)
++        assertEquals(1107.7869918511446, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[5], 1e-9)
++        assertEquals(610.5963676816798, states[2].centre.first, 1e-9)
++        assertEquals(1200.8165613089495, states[2].centre.second, 1e-9)
++        assertEquals(340.0, states[2].worldRotation, 1e-9)
++        assertEquals(0.95, states[2].opacity, 1e-9)
++        assertEquals(false, states[2].flipX)
++        assertEquals(539.6116127845178, states[2].corners[0].first, 1e-9)
++        assertEquals(1097.8873887086131, states[2].corners[0].second, 1e-9)
++        assertEquals(598.81224789403, states[2].corners[1].first, 1e-9)
++        assertEquals(1076.340119679096, states[2].corners[1].second, 1e-9)
++        assertEquals(681.5811225788418, states[2].corners[2].first, 1e-9)
++        assertEquals(1303.745733909286, states[2].corners[2].second, 1e-9)
++        assertEquals(622.3804874693296, states[2].corners[3].first, 1e-9)
++        assertEquals(1325.293002938803, states[2].corners[3].second, 1e-9)
++        assertEquals("torso", states[3].name)
++        assertEquals(0.9961946980917455, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[0], 1e-9)
++        assertEquals(0.08715574274765817, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[1], 1e-9)
++        assertEquals(-0.08715574274765817, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[2], 1e-9)
++        assertEquals(0.9961946980917455, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[3], 1e-9)
++        assertEquals(540.0, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[4], 1e-9)
++        assertEquals(954.0, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[5], 1e-9)
++        assertEquals(540.0, states[3].centre.first, 1e-9)
++        assertEquals(954.0, states[3].centre.second, 1e-9)
++        assertEquals(5.0, states[3].worldRotation, 1e-9)
++        assertEquals(0.95, states[3].opacity, 1e-9)
++        assertEquals(false, states[3].flipX)
++        assertEquals(453.4538916029742, states[3].corners[0].first, 1e-9)
++        assertEquals(795.8552210114724, states[3].corners[0].second, 1e-9)
++        assertEquals(652.6928312213233, states[3].corners[1].first, 1e-9)
++        assertEquals(813.286369561004, states[3].corners[1].second, 1e-9)
++        assertEquals(626.5461083970258, states[3].corners[2].first, 1e-9)
++        assertEquals(1112.1447789885276, states[3].corners[2].second, 1e-9)
++        assertEquals(427.3071687786767, states[3].corners[3].first, 1e-9)
++        assertEquals(1094.713630438996, states[3].corners[3].second, 1e-9)
++        assertEquals("arm_l", states[4].name)
++        assertEquals(0.90630778703665, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[0], 1e-9)
++        assertEquals(-0.4226182617406994, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[1], 1e-9)
++        assertEquals(0.4226182617406994, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[2], 1e-9)
++        assertEquals(0.90630778703665, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[3], 1e-9)
++        assertEquals(440.877272339627, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[4], 1e-9)
++        assertEquals(824.8695045267482, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[5], 1e-9)
++        assertEquals(448.10821230333596, states[4].centre.first, 1e-9)
++        assertEquals(887.7003369837612, states[4].centre.second, 1e-9)
++        assertEquals(335.0, states[4].worldRotation, 1e-9)
++        assertEquals(0.95, states[4].opacity, 1e-9)
++        assertEquals(false, states[4].flipX)
++        assertEquals(382.8833351355735, states[4].corners[0].first, 1e-9)
++        assertEquals(818.8111840026836, states[4].corners[0].second, 1e-9)
++        assertEquals(437.2618023577725, states[4].corners[1].first, 1e-9)
++        assertEquals(793.4540882982417, states[4].corners[1].second, 1e-9)
++        assertEquals(513.3330894710984, states[4].corners[2].first, 1e-9)
++        assertEquals(956.5894899648387, states[4].corners[2].second, 1e-9)
++        assertEquals(458.9546222488994, states[4].corners[3].first, 1e-9)
++        assertEquals(981.9465856692807, states[4].corners[3].second, 1e-9)
++        assertEquals("head", states[5].name)
++        assertEquals(0.9563047559630355, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[0], 1e-9)
++        assertEquals(0.2923717047227367, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[1], 1e-9)
++        assertEquals(-0.2923717047227367, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[2], 1e-9)
++        assertEquals(0.9563047559630355, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[3], 1e-9)
++        assertEquals(555.6880336945785, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[4], 1e-9)
++        assertEquals(774.6849543434857, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[5], 1e-9)
++        assertEquals(567.382901883488, states[5].centre.first, 1e-9)
++        assertEquals(736.4327641049643, states[5].centre.second, 1e-9)
++        assertEquals(17.0, states[5].worldRotation, 1e-9)
++        assertEquals(0.855, states[5].opacity, 1e-9)
++        assertEquals(false, states[5].flipX)
++        assertEquals(527.54691880907, states[5].corners[0].first, 1e-9)
++        assertEquals(661.5121764638179, states[5].corners[0].second, 1e-9)
++        assertEquals(642.3034895246343, states[5].corners[1].first, 1e-9)
++        assertEquals(696.5967810305464, states[5].corners[1].second, 1e-9)
++        assertEquals(607.2188849579059, states[5].corners[2].first, 1e-9)
++        assertEquals(811.3533517461107, states[5].corners[2].second, 1e-9)
++        assertEquals(492.4623142423416, states[5].corners[3].first, 1e-9)
++        assertEquals(776.2687471793822, states[5].corners[3].second, 1e-9)
++    }
++
++    @Test fun evaluateWithRootMatchesGolden() {
++        val states = rig().evaluate(pose(), root = 100.0 to 50.0,
++            rootRotation = 15.0, rootScale = 1.5)
++        assertEquals(6, states.size)
++        assertEquals("arm_r", states[0].name)
++        assertEquals(-1.1490666646784673, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[0], 1e-9)
++        assertEquals(-0.9641814145298091, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[1], 1e-9)
++        assertEquals(-0.9641814145298091, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[2], 1e-9)
++        assertEquals(1.1490666646784673, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[3], 1e-9)
++        assertEquals(728.6427739807334, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[4], 1e-9)
++        assertEquals(1529.1719358599703, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[5], 1e-9)
++        assertEquals(647.8105558153756, states[0].centre.first, 1e-9)
++        assertEquals(1578.8323074500822, states[0].centre.second, 1e-9)
++        assertEquals(40.0, states[0].worldRotation, 1e-9)
++        assertEquals(0.95, states[0].opacity, 1e-9)
++        assertEquals(true, states[0].flipX)
++        assertEquals(769.0588830634124, states[0].corners[0].first, 1e-9)
++        assertEquals(1504.3417500649143, states[0].corners[0].second, 1e-9)
++        assertEquals(700.1148831827043, states[0].corners[1].first, 1e-9)
++        assertEquals(1446.4908651931257, states[0].corners[1].second, 1e-9)
++        assertEquals(526.5622285673387, states[0].corners[2].first, 1e-9)
++        assertEquals(1653.32286483525, states[0].corners[2].second, 1e-9)
++        assertEquals(595.5062284480467, states[0].corners[3].first, 1e-9)
++        assertEquals(1711.1737497070385, states[0].corners[3].second, 1e-9)
++        assertEquals("leg_l", states[1].name)
++        assertEquals(1.0606601717798214, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[0], 1e-9)
++        assertEquals(1.0606601717798214, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[1], 1e-9)
++        assertEquals(-1.1136931803688126, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[2], 1e-9)
++        assertEquals(1.1136931803688126, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[3], 1e-9)
++        assertEquals(364.59838694521954, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[4], 1e-9)
++        assertEquals(1827.6626128801029, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[5], 1e-9)
++        assertEquals(264.3660007120264, states[1].centre.first, 1e-9)
++        assertEquals(1927.894999113296, states[1].centre.second, 1e-9)
++        assertEquals(45.0, states[1].worldRotation, 1e-9)
++        assertEquals(0.95, states[1].opacity, 1e-9)
++        assertEquals(false, states[1].flipX)
++        assertEquals(349.74914454030204, states[1].corners[0].first, 1e-9)
++        assertEquals(1768.2656432604329, states[1].corners[0].second, 1e-9)
++        assertEquals(423.99535656488956, states[1].corners[1].first, 1e-9)
++        assertEquals(1842.5118552850204, states[1].corners[1].second, 1e-9)
++        assertEquals(178.9828568837508, states[1].corners[2].first, 1e-9)
++        assertEquals(2087.524354966159, states[1].corners[2].second, 1e-9)
++        assertEquals(104.73664485916328, states[1].corners[3].first, 1e-9)
++        assertEquals(2013.2781429415716, states[1].corners[3].second, 1e-9)
++        assertEquals("leg_r", states[2].name)
++        assertEquals(1.3448628424238567, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[0], 1e-9)
++        assertEquals(-0.11766025270933866, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[1], 1e-9)
++        assertEquals(0.14380697553363608, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[2], 1e-9)
++        assertEquals(1.6437212518513804, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[3], 1e-9)
++        assertEquals(505.5522800631058, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[4], 1e-9)
++        assertEquals(1878.9656343789532, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[5], 1e-9)
++        assertEquals(518.494907861133, states[2].centre.first, 1e-9)
++        assertEquals(2026.9005470455775, states[2].centre.second, 1e-9)
++        assertEquals(355.0, states[2].worldRotation, 1e-9)
++        assertEquals(0.95, states[2].opacity, 1e-9)
++        assertEquals(false, states[2].flipX)
++        assertEquals(455.6059410675981, states[2].corners[0].first, 1e-9)
++        assertEquals(1850.2093181867524, states[2].corners[0].second, 1e-9)
++        assertEquals(549.746340037268, states[2].corners[1].first, 1e-9)
++        assertEquals(1841.9731004970986, states[2].corners[1].second, 1e-9)
++        assertEquals(581.383874654668, states[2].corners[2].first, 1e-9)
++        assertEquals(2203.5917759044023, states[2].corners[2].second, 1e-9)
++        assertEquals(487.24347568499803, states[2].corners[3].first, 1e-9)
++        assertEquals(2211.827993594056, states[2].corners[3].second, 1e-9)
++        assertEquals("torso", states[3].name)
++        assertEquals(1.4095389311788629, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[0], 1e-9)
++        assertEquals(0.5130302149885031, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[1], 1e-9)
++        assertEquals(-0.5130302149885031, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[2], 1e-9)
++        assertEquals(1.4095389311788629, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[3], 1e-9)
++        assertEquals(512.0298657524381, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[4], 1e-9)
++        assertEquals(1641.8832839526985, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[5], 1e-9)
++        assertEquals(512.0298657524381, states[3].centre.first, 1e-9)
++        assertEquals(1641.8832839526985, states[3].centre.second, 1e-9)
++        assertEquals(20.0, states[3].worldRotation, 1e-9)
++        assertEquals(0.95, states[3].opacity, 1e-9)
++        assertEquals(false, states[3].flipX)
++        assertEquals(448.0305048828273, states[3].corners[0].first, 1e-9)
++        assertEquals(1379.1494227770188, states[3].corners[0].second, 1e-9)
++        assertEquals(729.9382911185999, states[3].corners[1].first, 1e-9)
++        assertEquals(1481.7554657747194, states[3].corners[1].second, 1e-9)
++        assertEquals(576.0292266220489, states[3].corners[2].first, 1e-9)
++        assertEquals(1904.6171451283783, states[3].corners[2].second, 1e-9)
++        assertEquals(294.1214403862764, states[3].corners[3].first, 1e-9)
++        assertEquals(1802.0111021306777, states[3].corners[3].second, 1e-9)
++        assertEquals("arm_l", states[4].name)
++        assertEquals(1.4772116295183124, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[0], 1e-9)
++        assertEquals(-0.2604722665003955, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[1], 1e-9)
++        assertEquals(0.2604722665003955, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[2], 1e-9)
++        assertEquals(1.4772116295183124, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[3], 1e-9)
++        assertEquals(418.5442091213836, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[4], 1e-9)
++        assertEquals(1416.3052885624998, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[5], 1e-9)
++        assertEquals(404.62831252104104, states[4].centre.first, 1e-9)
++        assertEquals(1510.1474316636063, states[4].centre.second, 1e-9)
++        assertEquals(350.0, states[4].worldRotation, 1e-9)
++        assertEquals(0.95, states[4].opacity, 1e-9)
++        assertEquals(false, states[4].flipX)
++        assertEquals(336.86945965045606, states[4].corners[0].first, 1e-9)
++        assertEquals(1385.0125530019702, states[4].corners[0].second, 1e-9)
++        assertEquals(425.50215742155484, states[4].corners[1].first, 1e-9)
++        assertEquals(1369.3842170119465, states[4].corners[1].second, 1e-9)
++        assertEquals(472.387165391626, states[4].corners[2].first, 1e-9)
++        assertEquals(1635.2823103252426, states[4].corners[2].second, 1e-9)
++        assertEquals(383.7544676205273, states[4].corners[3].first, 1e-9)
++        assertEquals(1650.9106463152664, states[4].corners[3].second, 1e-9)
++        assertEquals("head", states[5].name)
++        assertEquals(1.2720721442346392, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[0], 1e-9)
++        assertEquals(0.7948788963498075, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[1], 1e-9)
++        assertEquals(-0.7948788963498075, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[2], 1e-9)
++        assertEquals(1.2720721442346392, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[3], 1e-9)
++        assertEquals(604.3753044503687, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[4], 1e-9)
++        assertEquals(1388.1662763405031, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[5], 1e-9)
++        assertEquals(636.1704603043611, states[5].centre.first, 1e-9)
++        assertEquals(1337.2833905711175, states[5].centre.second, 1e-9)
++        assertEquals(32.0, states[5].worldRotation, 1e-9)
++        assertEquals(0.855, states[5].opacity, 1e-9)
++        assertEquals(false, states[5].flipX)
++        assertEquals(607.5388654312711, states[5].corners[0].first, 1e-9)
++        assertEquals(1213.2663281360508, states[5].corners[0].second, 1e-9)
++        assertEquals(760.1875227394278, states[5].corners[1].first, 1e-9)
++        assertEquals(1308.6517956980276, states[5].corners[1].second, 1e-9)
++        assertEquals(664.8020551774509, states[5].corners[2].first, 1e-9)
++        assertEquals(1461.3004530061844, states[5].corners[2].second, 1e-9)
++        assertEquals(512.1533978692942, states[5].corners[3].first, 1e-9)
++        assertEquals(1365.9149854442076, states[5].corners[3].second, 1e-9)
++    }
++
++    @Test fun boundsMatchGolden() {
++        val bounds = rig().bounds(pose())
++        assertEquals(341.80601455080864, bounds[0], 1e-9)
++        assertEquals(661.5121764638179, bounds[1], 1e-9)
++        assertEquals(681.7817316423985, bounds[2], 1e-9)
++        assertEquals(1325.293002938803, bounds[3], 1e-9)
++    }
++
++    @Test fun mirroredMatchesGolden() {
++        val mirrored = pose().mirrored()
++        assertEquals("stride (mirrored)", mirrored.name)
++        val expected = mapOf("arm_l" to MakiPartTransform(-0.0, 0.0, -30.0, 1.0, 1.0, 1.0, false), "arm_r" to MakiPartTransform(-0.0, 0.0, 40.0, 1.0, 1.0, 1.0, true), "head" to MakiPartTransform(-0.0, 0.0, -12.0, 1.0, 1.0, 0.9, true), "leg_l" to MakiPartTransform(-0.0, 0.0, 25.0, 1.0, 1.0, 1.0, true), "leg_r" to MakiPartTransform(-0.0, 0.0, -25.0, 1.0, 1.05, 1.0, true), "torso" to MakiPartTransform(-0.0, -6.0, -5.0, 1.0, 1.0, 0.95, true))
++        assertEquals(expected.keys, mirrored.parts.keys)
++        for ((name, t) in expected) {
++            val actual = mirrored.get(name)
++            assertEquals(t.dx, actual.dx, 1e-12)
++            assertEquals(t.dy, actual.dy, 1e-12)
++            assertEquals(t.rotation, actual.rotation, 1e-12)
++            assertEquals(t.scaleX, actual.scaleX, 1e-12)
++            assertEquals(t.scaleY, actual.scaleY, 1e-12)
++            assertEquals(t.opacity, actual.opacity, 1e-12)
++            assertEquals(t.flipX, actual.flipX)
++        }
++        val states = rig().evaluate(mirrored)
++        assertEquals(6, states.size)
++        assertEquals("arm_r", states[0].name)
++        assertEquals(0.8191520442889919, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[0], 1e-9)
++        assertEquals(-0.573576436351046, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[1], 1e-9)
++        assertEquals(0.573576436351046, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[2], 1e-9)
++        assertEquals(0.8191520442889919, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[3], 1e-9)
++        assertEquals(419.95989408018903, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[4], 1e-9)
++        assertEquals(844.0437679312329, listOf(states[0].matrix.a, states[0].matrix.b, states[0].matrix.c, states[0].matrix.d, states[0].matrix.e, states[0].matrix.f)[5], 1e-9)
++        assertEquals(470.75752114703164, states[0].centre.first, 1e-9)
++        assertEquals(881.7213618615515, states[0].centre.second, 1e-9)
++        assertEquals(25.0, states[0].worldRotation, 1e-9)
++        assertEquals(0.95, states[0].opacity, 1e-9)
++        assertEquals(true, states[0].flipX)
++        assertEquals(394.56108054676776, states[0].corners[0].first, 1e-9)
++        assertEquals(825.2049709660736, states[0].corners[0].second, 1e-9)
++        assertEquals(443.71020320410724, states[0].corners[1].first, 1e-9)
++        assertEquals(790.7903847850108, states[0].corners[1].second, 1e-9)
++        assertEquals(546.9539617472956, states[0].corners[2].first, 1e-9)
++        assertEquals(938.2377527570294, states[0].corners[2].second, 1e-9)
++        assertEquals(497.80483908995603, states[0].corners[3].first, 1e-9)
++        assertEquals(972.6523389380922, states[0].corners[3].second, 1e-9)
++        assertEquals("leg_l", states[1].name)
++        assertEquals(0.8660254037844386, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[0], 1e-9)
++        assertEquals(-0.5, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[1], 1e-9)
++        assertEquals(0.5, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[2], 1e-9)
++        assertEquals(0.8660254037844386, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[3], 1e-9)
++        assertEquals(602.883096316736, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[4], 1e-9)
++        assertEquals(1099.071417576379, listOf(states[1].matrix.a, states[1].matrix.b, states[1].matrix.c, states[1].matrix.d, states[1].matrix.e, states[1].matrix.f)[5], 1e-9)
++        assertEquals(647.883096316736, states[1].centre.first, 1e-9)
++        assertEquals(1177.0137039169786, states[1].centre.second, 1e-9)
++        assertEquals(20.0, states[1].worldRotation, 1e-9)
++        assertEquals(0.95, states[1].opacity, 1e-9)
++        assertEquals(true, states[1].flipX)
++        assertEquals(562.5722071842806, states[1].corners[0].first, 1e-9)
++        assertEquals(1099.25090950069, states[1].corners[0].second, 1e-9)
++        assertEquals(623.1939854491914, states[1].corners[1].first, 1e-9)
++        assertEquals(1064.25090950069, states[1].corners[1].second, 1e-9)
++        assertEquals(733.1939854491914, states[1].corners[2].first, 1e-9)
++        assertEquals(1254.7764983332668, states[1].corners[2].second, 1e-9)
++        assertEquals(672.5722071842806, states[1].corners[3].first, 1e-9)
++        assertEquals(1289.7764983332668, states[1].corners[3].second, 1e-9)
++        assertEquals("leg_r", states[2].name)
++        assertEquals(0.8457233587073176, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[0], 1e-9)
++        assertEquals(0.30781812899310185, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[1], 1e-9)
++        assertEquals(-0.3950332655411475, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[2], 1e-9)
++        assertEquals(1.0853449770077244, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[3], 1e-9)
++        assertEquals(503.2636265075614, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[4], 1e-9)
++        assertEquals(1107.7869918511446, listOf(states[2].matrix.a, states[2].matrix.b, states[2].matrix.c, states[2].matrix.d, states[2].matrix.e, states[2].matrix.f)[5], 1e-9)
++        assertEquals(467.71063260885813, states[2].centre.first, 1e-9)
++        assertEquals(1205.46803978184, states[2].centre.second, 1e-9)
++        assertEquals(330.0, states[2].worldRotation, 1e-9)
++        assertEquals(0.95, states[2].opacity, 1e-9)
++        assertEquals(true, states[2].flipX)
++        assertEquals(481.56397426362827, states[2].corners[0].first, 1e-9)
++        assertEquals(1075.3064577962316, states[2].corners[0].second, 1e-9)
++        assertEquals(540.7646093731405, states[2].corners[1].first, 1e-9)
++        assertEquals(1096.8537268257487, states[2].corners[1].second, 1e-9)
++        assertEquals(453.85729095408806, states[2].corners[2].first, 1e-9)
++        assertEquals(1335.629621767448, states[2].corners[2].second, 1e-9)
++        assertEquals(394.65665584457577, states[2].corners[3].first, 1e-9)
++        assertEquals(1314.082352737931, states[2].corners[3].second, 1e-9)
++        assertEquals("torso", states[3].name)
++        assertEquals(-0.9961946980917455, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[0], 1e-9)
++        assertEquals(0.08715574274765817, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[1], 1e-9)
++        assertEquals(0.08715574274765817, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[2], 1e-9)
++        assertEquals(0.9961946980917455, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[3], 1e-9)
++        assertEquals(540.0, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[4], 1e-9)
++        assertEquals(954.0, listOf(states[3].matrix.a, states[3].matrix.b, states[3].matrix.c, states[3].matrix.d, states[3].matrix.e, states[3].matrix.f)[5], 1e-9)
++        assertEquals(540.0, states[3].centre.first, 1e-9)
++        assertEquals(954.0, states[3].centre.second, 1e-9)
++        assertEquals(355.0, states[3].worldRotation, 1e-9)
++        assertEquals(0.95, states[3].opacity, 1e-9)
++        assertEquals(true, states[3].flipX)
++        assertEquals(626.5461083970258, states[3].corners[0].first, 1e-9)
++        assertEquals(795.8552210114724, states[3].corners[0].second, 1e-9)
++        assertEquals(427.3071687786767, states[3].corners[1].first, 1e-9)
++        assertEquals(813.286369561004, states[3].corners[1].second, 1e-9)
++        assertEquals(453.4538916029742, states[3].corners[2].first, 1e-9)
++        assertEquals(1112.1447789885276, states[3].corners[2].second, 1e-9)
++        assertEquals(652.6928312213233, states[3].corners[3].first, 1e-9)
++        assertEquals(1094.713630438996, states[3].corners[3].second, 1e-9)
++        assertEquals("arm_l", states[4].name)
++        assertEquals(-0.9659258262890684, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[0], 1e-9)
++        assertEquals(-0.25881904510252074, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[1], 1e-9)
++        assertEquals(-0.25881904510252074, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[2], 1e-9)
++        assertEquals(0.9659258262890684, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[3], 1e-9)
++        assertEquals(639.122727660373, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[4], 1e-9)
++        assertEquals(824.8695045267482, listOf(states[4].matrix.a, states[4].matrix.b, states[4].matrix.c, states[4].matrix.d, states[4].matrix.e, states[4].matrix.f)[5], 1e-9)
++        assertEquals(642.9121014800031, states[4].centre.first, 1e-9)
++        assertEquals(888.0014350061427, states[4].centre.second, 1e-9)
++        assertEquals(335.0, states[4].worldRotation, 1e-9)
++        assertEquals(0.95, states[4].opacity, 1e-9)
++        assertEquals(false, states[4].flipX)
++        assertEquals(695.183590327902, states[4].corners[0].first, 1e-9)
++        assertEquals(808.8326819932022, states[4].corners[0].second, 1e-9)
++        assertEquals(637.228040750558, states[4].corners[1].first, 1e-9)
++        assertEquals(793.303539287051, states[4].corners[1].second, 1e-9)
++        assertEquals(590.6406126321042, states[4].corners[2].first, 1e-9)
++        assertEquals(967.1701880190833, states[4].corners[2].second, 1e-9)
++        assertEquals(648.5961622094483, states[4].corners[3].first, 1e-9)
++        assertEquals(982.6993307252345, states[4].corners[3].second, 1e-9)
++        assertEquals("head", states[5].name)
++        assertEquals(0.9925461516413221, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[0], 1e-9)
++        assertEquals(0.12186934340514748, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[1], 1e-9)
++        assertEquals(-0.12186934340514748, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[2], 1e-9)
++        assertEquals(0.9925461516413221, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[3], 1e-9)
++        assertEquals(524.3119663054215, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[4], 1e-9)
++        assertEquals(774.6849543434857, listOf(states[5].matrix.a, states[5].matrix.b, states[5].matrix.c, states[5].matrix.d, states[5].matrix.e, states[5].matrix.f)[5], 1e-9)
++        assertEquals(529.1867400416274, states[5].centre.first, 1e-9)
++        assertEquals(734.9831082778328, states[5].centre.second, 1e-9)
++        assertEquals(343.0, states[5].worldRotation, 1e-9)
++        assertEquals(0.855, states[5].opacity, 1e-9)
++        assertEquals(true, states[5].flipX)
++        assertEquals(476.9461315474569, states[5].corners[0].first, 1e-9)
++        assertEquals(668.1181785750447, states[5].corners[0].second, 1e-9)
++        assertEquals(596.0516697444156, states[5].corners[1].first, 1e-9)
++        assertEquals(682.7424997836624, states[5].corners[1].second, 1e-9)
++        assertEquals(581.4273485357978, states[5].corners[2].first, 1e-9)
++        assertEquals(801.848037980621, states[5].corners[2].second, 1e-9)
++        assertEquals(462.3218103388392, states[5].corners[3].first, 1e-9)
++        assertEquals(787.2237167720033, states[5].corners[3].second, 1e-9)
++    }
++
++    @Test fun validationErrorsMatchGolden() {
++        assertEquals("duplicate part 'a'",
++            assertThrows(IllegalArgumentException::class.java) {
++                MakiCharacterRig(listOf(MakiPart("a"), MakiPart("a")))
++            }.message)
++        assertEquals("part 'a': missing parent 'ghost'",
++            assertThrows(IllegalArgumentException::class.java) {
++                MakiCharacterRig(listOf(MakiPart("a", "ghost")))
++            }.message)
++        assertEquals("part parent cycle: a -> b -> a",
++            assertThrows(IllegalArgumentException::class.java) {
++                MakiCharacterRig(listOf(
++                    MakiPart("a", "b"), MakiPart("b", "a")))
++            }.message)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ai/NovaCore.kt b/shared/kotlin/app/absentmotion/ai/NovaCore.kt
+index aac7834..3fa225a 100644
+--- a/shared/kotlin/app/absentmotion/ai/NovaCore.kt
++++ b/shared/kotlin/app/absentmotion/ai/NovaCore.kt
+@@ -9,12 +9,13 @@
+ // apply it to the refined matte result, so edge pixels stop carrying
+ // the removed background's colour fringe.
+ //
++// The template project generator is ported in
++// library/NovaTemplate.kt with a host Scene mapping (patch 0028).
+ // Not ported: feather/morph mask refinement (the host already has a
+ // stronger distance-field version -- MatteEdge softness/grow in
+ // MatteRefine.kt), ML request/tile/slow-mo planning (native tiling and
+-// host slow-mo planning already own those), the classical reference
+-// backend and the template project generator (no host Scene mapping
+-// for generated templates yet).  Those stay Python-only.
++// host slow-mo planning already own those) and the classical
++// reference backend.  Those stay Python-only.
+ 
+ package app.absentmotion.ai
+ 
+diff --git a/shared/kotlin/app/absentmotion/editor/MakiRigBake.kt b/shared/kotlin/app/absentmotion/editor/MakiRigBake.kt
+new file mode 100644
+index 0000000..42efcbd
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/MakiRigBake.kt
+@@ -0,0 +1,349 @@
++// Maki CharacterRig FK baked into part layers' transform keyframes.
++//
++// The rig is built from a layer subtree: the selected layer is the
++// root part and every layer parented under it (the host `parent`
++// attribute) is a part, named by its label.  Rest transforms are
++// sampled from the layers' current animation at each bake sample, so
++// user keyframes compose with the pose track instead of being
++// replaced by a static rest pose; the FK evaluation
++// (model/MakiCore.kt MakiCharacterRig, ported from apps/maki.py)
++// then produces world transforms, which are written as
++// location/rotation/scale/opacity keyframes tagged gen="maki-rig".
++//
++// World keys cannot coexist with the parent chain (the renderer
++// would apply FK a second time), so baking clears the part layers'
++// `parent` attributes; the first location key of each part records
++// the parent id and pre-bake base values, and clearing the bake
++// restores both.  Only one rig bake lives in a scene at a time:
++// baking first clears any previous one.  User keys inside the baked
++// span are composed into the samples and dropped, as in
++// MakiCycleBake; clearing restores the pre-bake value at span start.
++//
++// Sign conventions (verified against the renderer): host stored
++// rotation is the SkMatrix rotation in degrees, the same convention
++// as the Maki affine, so world rotation is written as-is (unwrapped
++// across samples so interpolation never spins the long way round).
++// Host pivot is left untouched: Maki offset = -pivot, and the world
++// matrix already places the pivot point at location.
++
++package app.absentmotion.editor
++
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.MakiCharacterRig
++import app.absentmotion.model.MakiPart
++import app.absentmotion.model.MakiPose
++import app.absentmotion.model.MakiPoseTrack
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.floats
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.makiGaitCycle
++import app.absentmotion.model.makiIdleCycle
++import app.absentmotion.model.valueAt
++import app.absentmotion.model.withKeyframes
++import kotlin.math.ceil
++import kotlin.math.hypot
++import kotlin.math.roundToInt
++
++internal const val MakiRigKeyTag = "maki-rig"
++
++internal enum class MakiRigCycle(val periodSeconds: Double) {
++    Gait(0.8),
++    GaitMirrored(0.8),
++    Idle(2.4),
++}
++
++private val RigRefs = listOf(
++    PropRef.Location, PropRef.Rotation, PropRef.Scale, PropRef.Opacity,
++)
++
++/** Root layer plus every layer parented under it, in scene order. */
++internal fun Scene.makiRigLayers(rootId: Long): List<Layer> {
++    val root = layer(rootId) ?: return emptyList()
++    val ids = HashSet<Long>()
++    ids.add(root.id)
++    var grew = true
++    while (grew) {
++        grew = false
++        for (layer in layers) {
++            val parent = layer.node["parent"]?.toLongOrNull()
++            if (parent != null && parent in ids && ids.add(layer.id)) {
++                grew = true
++            }
++        }
++    }
++    return layers.filter { it.id in ids }
++}
++
++private fun Layer.partName(): String = label.ifBlank { "$id" }
++
++internal fun Scene.canBakeMakiRig(rootId: Long): Boolean {
++    val parts = makiRigLayers(rootId)
++    if (parts.size < 2) return false
++    val root = parts.firstOrNull { it.id == rootId } ?: return false
++    if (root.endTime - root.startTime <= 0) return false
++    val names = parts.map { it.partName() }
++    return names.size == names.toSet().size
++}
++
++internal fun Scene.hasMakiRigBake(rootId: Long): Boolean =
++    layer(rootId)?.element(PropRef.Location)?.keyframes
++        ?.any { it.gen == MakiRigKeyTag } == true
++
++private fun Layer.rigKeys(ref: PropRef): List<Keyframe> =
++    element(ref)?.keyframes.orEmpty().filter { it.gen == MakiRigKeyTag }
++
++/**
++ * Remove every rig bake in the scene, restoring each part layer's
++ * parent link and pre-bake base values where no user keys remain.
++ */
++internal fun Scene.withoutMakiRigBake(): Scene {
++    var scene = this
++    for (layer in layers) {
++        if (RigRefs.none { layer.rigKeys(it).isNotEmpty() }) continue
++        var restored = layer
++        val parent = layer.rigKeys(PropRef.Location)
++            .firstOrNull()?.extra?.get("parent")
++        if (parent != null) {
++            restored = restored.copy(node = restored.node.with(
++                "parent", parent.ifEmpty { null }))
++        }
++        for (ref in RigRefs) {
++            val element = restored.element(ref) ?: continue
++            val kept = element.keyframes.filterNot {
++                it.gen == MakiRigKeyTag
++            }
++            if (kept.size == element.keyframes.size) continue
++            restored = if (kept.isEmpty()) {
++                val base = element.keyframes
++                    .firstOrNull { it.gen == MakiRigKeyTag }
++                    ?.extra?.get("base")
++                if (base != null) {
++                    restored.withElement(ref,
++                        XmlNode(element.name, mapOf("value" to base)))
++                } else {
++                    restored.withElement(ref, XmlNode(element.name,
++                        element.attrs - "value"))
++                }
++            } else {
++                restored.withElement(ref, element.withKeyframes(kept))
++            }
++        }
++        scene = scene.update(layer.id) { restored }
++    }
++    return scene
++}
++
++private fun limbPhases(names: List<String>): Map<String, Double> {
++    val limbs = LinkedHashMap<String, Double>()
++    for (name in names) {
++        val lower = name.lowercase()
++        val left = lower.endsWith("_l") || lower.endsWith("left") ||
++            "_l_" in lower
++        val right = lower.endsWith("_r") || lower.endsWith("right") ||
++            "_r_" in lower
++        if (!left && !right) continue
++        when {
++            "leg" in lower || "foot" in lower ->
++                limbs[name] = if (left) 0.0 else 0.5
++            "arm" in lower || "hand" in lower ->
++                limbs[name] = if (left) 0.5 else 0.0
++        }
++    }
++    return limbs
++}
++
++private fun torsoName(names: List<String>, rootName: String): String =
++    names.firstOrNull {
++        val lower = it.lowercase()
++        "torso" in lower || "body" in lower || "chest" in lower
++    } ?: rootName
++
++private class SampledRest(
++    val location: FloatArray,
++    val rotation: Float,
++    val scale: FloatArray,
++    val opacity: Float,
++    val pivot: FloatArray,
++)
++
++private fun Layer.sampleRest(atMs: Double): SampledRest {
++    val span = (endTime - startTime).coerceAtLeast(1).toDouble()
++    val t = ((atMs - startTime) / span).toFloat().coerceIn(0f, 1f)
++    fun values(ref: PropRef, defaults: FloatArray): FloatArray =
++        floats(element(ref)?.valueAt(t), defaults)
++    return SampledRest(
++        location = values(PropRef.Location, floatArrayOf(0f, 0f, 0f)),
++        rotation = values(PropRef.Rotation, floatArrayOf(0f))[0],
++        scale = values(PropRef.Scale, floatArrayOf(1f, 1f)),
++        opacity = values(PropRef.Opacity, floatArrayOf(1f))[0],
++        pivot = values(PropRef.Pivot, floatArrayOf(0f, 0f, 0f)),
++    )
++}
++
++private fun Layer.sizeOrDefault(): Pair<Double, Double> {
++    val size = prop("size")
++    return if (size != null && size.size >= 2 &&
++        size[0] > 0f && size[1] > 0f) {
++        (size[0] * 2).toDouble() to (size[1] * 2).toDouble()
++    } else {
++        64.0 to 64.0
++    }
++}
++
++/**
++ * Bake [cycle] over the root layer's span into every part layer.
++ * Returns null when the subtree is not a bakeable rig (see
++ * [canBakeMakiRig]).  Sample step is period/16, widened so a long
++ * span stays under ~400 baked keys per part.
++ */
++internal fun Scene.withMakiRigBake(
++    rootId: Long,
++    cycle: MakiRigCycle,
++): Scene? {
++    // Clear first: a previous bake flattened the hierarchy, and
++    // clearing restores it so the rig can be rebuilt.
++    val base = withoutMakiRigBake()
++    if (!base.canBakeMakiRig(rootId)) return null
++    val partLayers = base.makiRigLayers(rootId)
++    val root = partLayers.first { it.id == rootId }
++    val names = partLayers.map { it.partName() }
++    val nameById = partLayers.associate { it.id to it.partName() }
++    val torso = torsoName(names, root.partName())
++    val track: MakiPoseTrack = when (cycle) {
++        MakiRigCycle.Gait, MakiRigCycle.GaitMirrored -> makiGaitCycle(
++            limbPhases(names), period = cycle.periodSeconds,
++            torso = torso,
++        )
++        MakiRigCycle.Idle -> makiIdleCycle(
++            names.filter {
++                val lower = it.lowercase()
++                "torso" in lower || "body" in lower ||
++                    "chest" in lower || "head" in lower
++            }.ifEmpty { listOf(root.partName()) },
++            period = cycle.periodSeconds,
++        )
++    }
++    val spanMs = (root.endTime - root.startTime).toDouble()
++    val spanSeconds = spanMs / 1000.0
++    val stepSeconds = maxOf(cycle.periodSeconds / 16, spanSeconds / 400)
++    val steps = ceil(spanSeconds / stepSeconds).toInt().coerceAtLeast(1)
++
++    // Per part, per property: normalised t -> baked value string.
++    val baked = HashMap<Long, Map<PropRef, LinkedHashMap<Float, String>>>()
++    val previousRotation = HashMap<Long, Double>()
++    for (i in 0..steps) {
++        val seconds = minOf(spanSeconds, i * stepSeconds)
++        val atMs = root.startTime + seconds * 1000.0
++        val rests = partLayers.associate { it.id to it.sampleRest(atMs) }
++        val rig = MakiCharacterRig(partLayers.map { layer ->
++            val rest = rests.getValue(layer.id)
++            MakiPart(
++                name = layer.partName(),
++                parent = layer.node["parent"]?.toLongOrNull()
++                    ?.let { nameById[it] },
++                pivot = rest.location[0].toDouble() to
++                    rest.location[1].toDouble(),
++                offset = -rest.pivot[0].toDouble() to
++                    -rest.pivot[1].toDouble(),
++                size = layer.sizeOrDefault(),
++                restRotation = rest.rotation.toDouble(),
++                restScale = rest.scale[0].toDouble() to
++                    rest.scale[1].toDouble(),
++                z = partLayers.indexOf(layer).toDouble(),
++                asset = layer.node["fillImage"]
++                    ?: layer.node["fillVideo"] ?: "",
++            )
++        })
++        var pose = track.poseAt(seconds)
++        if (cycle == MakiRigCycle.GaitMirrored) pose = pose.mirrored()
++        // Base opacity composes multiplicatively down the hierarchy,
++        // exactly like the pose opacity in FK evaluation.
++        val composed = MakiPose(pose.name, partLayers.associate { layer ->
++            val name = layer.partName()
++            val delta = pose.get(name)
++            name to delta.copy(
++                opacity = delta.opacity *
++                    rests.getValue(layer.id).opacity.toDouble())
++        })
++        val states = rig.evaluate(composed).associateBy { it.name }
++        for (layer in partLayers) {
++            val state = states.getValue(layer.partName())
++            val rest = rests.getValue(layer.id)
++            val m = state.matrix
++            var rotation = state.worldRotation
++            val previous = previousRotation[layer.id]
++            if (previous != null) {
++                rotation += 360.0 *
++                    ((previous - rotation) / 360.0).roundToInt()
++            }
++            previousRotation[layer.id] = rotation
++            val det = m.a * m.d - m.b * m.c
++            val scaleX = hypot(m.a, m.b) * if (det < 0) -1.0 else 1.0
++            val scaleY = hypot(m.c, m.d)
++            val partSpan = (layer.endTime - layer.startTime)
++                .coerceAtLeast(1).toDouble()
++            val t = ((atMs - layer.startTime) / partSpan)
++                .toFloat().coerceIn(0f, 1f)
++            val values = mapOf(
++                PropRef.Location to formatFloats(floatArrayOf(
++                    m.e.toFloat(), m.f.toFloat(),
++                    rest.location.getOrElse(2) { 0f })),
++                PropRef.Rotation to formatFloats(
++                    floatArrayOf(rotation.toFloat())),
++                PropRef.Scale to formatFloats(floatArrayOf(
++                    scaleX.toFloat(), scaleY.toFloat())),
++                PropRef.Opacity to formatFloats(
++                    floatArrayOf(state.opacity.toFloat())),
++            )
++            val perRef = baked.getOrPut(layer.id) {
++                RigRefs.associateWith { LinkedHashMap() }
++            }
++            for ((ref, value) in values) perRef.getValue(ref)[t] = value
++        }
++    }
++
++    var scene = base
++    for (layer in partLayers) {
++        var out = layer.copy(node = layer.node.with("parent", null))
++        val perRef = baked.getValue(layer.id)
++        for (ref in RigRefs) {
++            val element = out.element(ref) ?: XmlNode(ref.name)
++            val kept = element.keyframes.filter {
++                it.gen != MakiRigKeyTag && (it.t < 0f || it.t > 1f)
++            }
++            val baseValue = formatFloats(
++                floats(element.valueAt(0f), when (ref) {
++                    PropRef.Location -> floatArrayOf(0f, 0f, 0f)
++                    PropRef.Scale -> floatArrayOf(1f, 1f)
++                    else -> floatArrayOf(
++                        if (ref == PropRef.Opacity) 1f else 0f)
++                }))
++            val keys = perRef.getValue(ref).entries
++                .sortedBy { it.key }
++                .mapIndexed { index, (t, value) ->
++                    val extra = LinkedHashMap<String, String>()
++                    if (index == 0) {
++                        extra["base"] = baseValue
++                        if (ref == PropRef.Location) {
++                            extra["parent"] =
++                                layer.node["parent"] ?: ""
++                            if (layer.id == rootId) {
++                                extra["parts"] = partLayers
++                                    .joinToString(",") { "${it.id}" }
++                            }
++                        }
++                    }
++                    Keyframe(t, value, gen = MakiRigKeyTag,
++                        extra = extra)
++                }
++            out = out.withElement(ref,
++                element.withKeyframes(kept + keys))
++        }
++        scene = scene.update(layer.id) { out }
++    }
++    return scene
++}
+diff --git a/shared/kotlin/app/absentmotion/library/NovaTemplate.kt b/shared/kotlin/app/absentmotion/library/NovaTemplate.kt
+new file mode 100644
+index 0000000..fac5bdf
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/library/NovaTemplate.kt
+@@ -0,0 +1,433 @@
++// Nova Vision template project generator + host Scene mapping.
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/apps/nova.py in the aurea-plugins repository (template
++// generator half: estimate_text_width, fit_font_size, the intro /
++// slideshow / lyric / promo builders and generate_project); the
++// numeric oracle is the golden-vector set generated from that
++// original (see NovaTemplateTest).  novaTemplateScene maps the
++// generated document onto a host Scene -- text/media layers with
++// keyframes normalised to each layer's span -- and TemplatesTab
++// offers the templates as starter cards whose scenes go through the
++// existing onProject -> TemplateStore.createProject path, which
++// localises the picked media into the new project.
++//
++// Mapping notes (verified against host code):
++// * Host text `size` is multiplied by 3 by the renderer
++//   (shared/cpp/text.cpp ParseText), so size = font_px / 3.
++// * Nova colours are #rrggbb; host fill colours are #aarrggbb.
++// * Nova keyframe easing names map to the host cubicBezier strings
++//   of the same-named Keyflow presets (animation/KeyframeCore.kt);
++//   the generated documents only use linear and ease_in_out, and
++//   every segment carries the same easing at both ends, so the
++//   leaving/arrival convention cannot change the result.
++// * Media fit "cover" is the host mediaFillMode "fill".
++//
++// Not ported: ML request/tile/slow-mo planning and the classical
++// reference backend (native tiling and host slow-mo planning already
++// own those; despill was ported in NovaCore.kt).
++
++package app.absentmotion.library
++
++import app.absentmotion.animation.keyflowEasingString
++import app.absentmotion.model.HoldEasing
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.withContent
++import app.absentmotion.model.withKeyframes
++import kotlin.math.roundToInt
++
++internal val NovaAspects: Map<String, Pair<Int, Int>> = linkedMapOf(
++    "9:16" to (1080 to 1920),
++    "16:9" to (1920 to 1080),
++    "1:1" to (1080 to 1080),
++    "4:5" to (1080 to 1350),
++)
++
++// Average glyph advance as a fraction of font size (rough, by script).
++private val GlyphWidth = mapOf(
++    "latin" to 0.52, "cjk" to 1.0, "space" to 0.30,
++)
++
++internal fun novaEstimateTextWidth(text: String, fontPx: Double): Double {
++    var width = 0.0
++    var i = 0
++    while (i < text.length) {
++        val cp = text.codePointAt(i)
++        width += when {
++            cp == ' '.code -> GlyphWidth.getValue("space")
++            cp >= 0x1100 -> GlyphWidth.getValue("cjk")
++            else -> GlyphWidth.getValue("latin")
++        }
++        i += Character.charCount(cp)
++    }
++    return width * fontPx
++}
++
++internal fun novaFitFontSize(
++    text: String,
++    slotW: Double,
++    basePx: Double,
++    minPx: Double = 18.0,
++): Double {
++    // Shrink the font until the (estimated) text fits the slot.
++    // The original can step below minPx on the last decrement;
++    // preserved.
++    var size = basePx
++    while (size > minPx && novaEstimateTextWidth(text, size) > slotW) {
++        size = maxOf(minPx,
++            size * slotW / novaEstimateTextWidth(text, size))
++        if (novaEstimateTextWidth(text, size) <= slotW) break
++        size -= 1.0
++    }
++    // Python round() is banker's rounding, as is Math.rint.
++    return Math.rint(size * 10) / 10
++}
++
++internal data class NovaTemplateSlot(
++    val name: String,
++    /** text|media|logo */
++    val kind: String,
++    val required: Boolean = true,
++    val default: String = "",
++)
++
++internal data class NovaKf(
++    val time: Double,
++    /** Scalar, or [x, y] for position. */
++    val value: List<Double>,
++    val easing: String = "ease_in_out",
++)
++
++internal data class NovaLayerDoc(
++    val name: String,
++    /** text|media */
++    val kind: String,
++    val text: String? = null,
++    val fontPx: Double? = null,
++    val color: String? = null,
++    val asset: String? = null,
++    val fit: String? = null,
++    val tIn: Double,
++    val tOut: Double,
++    val position: List<NovaKf> = emptyList(),
++    val opacity: List<NovaKf> = emptyList(),
++    val scale: List<NovaKf> = emptyList(),
++)
++
++internal data class NovaProjectDoc(
++    val format: String,
++    val template: String,
++    val aspect: String,
++    val width: Int,
++    val height: Int,
++    val fps: Double,
++    val duration: Double,
++    val sceneName: String,
++    val layers: List<NovaLayerDoc>,
++)
++
++internal class NovaTemplate(
++    val id: String,
++    val name: String,
++    val duration: Double,
++    val slots: List<NovaTemplateSlot>,
++    val build: (Map<String, Any?>, Pair<Int, Int>) -> List<NovaLayerDoc>,
++)
++
++private fun kf(
++    time: Double,
++    value: List<Double>,
++    easing: String = "ease_in_out",
++): NovaKf = NovaKf(Math.rint(time * 1000) / 1000, value, easing)
++
++private fun kf(time: Double, value: Double,
++               easing: String = "ease_in_out"): NovaKf =
++    kf(time, listOf(value), easing)
++
++private fun textLayer(
++    name: String, text: String, cx: Double, cy: Double,
++    slotW: Double, basePx: Double, tIn: Double, tOut: Double,
++    color: String = "#ffffff",
++): NovaLayerDoc = NovaLayerDoc(
++    name = name, kind = "text", text = text,
++    fontPx = novaFitFontSize(text, slotW, basePx),
++    color = color, tIn = tIn, tOut = tOut,
++    position = listOf(
++        kf(tIn, listOf(cx, cy + 40)),
++        kf(tIn + 0.5, listOf(cx, cy)),
++    ),
++    opacity = listOf(
++        kf(tIn, 0.0), kf(tIn + 0.4, 1.0),
++        kf(maxOf(tIn + 0.4, tOut - 0.4), 1.0), kf(tOut, 0.0),
++    ),
++)
++
++private fun mediaLayer(
++    name: String, asset: String, w: Int, h: Int,
++    tIn: Double, tOut: Double, zoom: Double = 1.08,
++): NovaLayerDoc = NovaLayerDoc(
++    name = name, kind = "media", asset = asset, fit = "cover",
++    tIn = tIn, tOut = tOut,
++    scale = listOf(kf(tIn, zoom, "linear"), kf(tOut, 1.0, "linear")),
++    position = listOf(kf(tIn, listOf(w / 2.0, h / 2.0), "linear")),
++    opacity = listOf(kf(tIn, 1.0, "linear")),
++)
++
++private fun buildIntro(
++    values: Map<String, Any?>, size: Pair<Int, Int>,
++): List<NovaLayerDoc> {
++    val (w, h) = size
++    val layers = ArrayList<NovaLayerDoc>()
++    (values["background"] as? String)?.takeIf { it.isNotEmpty() }
++        ?.let { layers.add(mediaLayer("background", it, w, h, 0.0, 3.0)) }
++    layers.add(textLayer("title", values["title"] as String,
++        w / 2.0, h * 0.46, w * 0.86, h * 0.055, 0.2, 3.0))
++    (values["subtitle"] as? String)?.takeIf { it.isNotEmpty() }
++        ?.let {
++            layers.add(textLayer("subtitle", it, w / 2.0, h * 0.56,
++                w * 0.8, h * 0.028, 0.6, 3.0, "#d8d8e0"))
++        }
++    return layers
++}
++
++private fun buildSlideshow(
++    values: Map<String, Any?>, size: Pair<Int, Int>,
++): List<NovaLayerDoc> {
++    val (w, h) = size
++    @Suppress("UNCHECKED_CAST")
++    val photos = values["photos"] as List<String>
++    val per = (values["seconds_per_photo"] as? Number)?.toDouble() ?: 2.5
++    val layers = ArrayList<NovaLayerDoc>()
++    for ((i, photo) in photos.withIndex()) {
++        val t0 = i * per
++        val layer = mediaLayer("photo_${i + 1}", photo, w, h,
++            t0, t0 + per + 0.4)   // overlap for xfade
++        layers.add(layer.copy(opacity = listOf(
++            kf(t0, 0.0), kf(t0 + 0.4, 1.0),
++            kf(t0 + per, 1.0), kf(t0 + per + 0.4, 0.0),
++        )))
++    }
++    (values["caption"] as? String)?.takeIf { it.isNotEmpty() }
++        ?.let {
++            layers.add(textLayer("caption", it, w / 2.0, h * 0.88,
++                w * 0.86, h * 0.03, 0.3, per * photos.size))
++        }
++    return layers
++}
++
++private fun buildLyric(
++    values: Map<String, Any?>, size: Pair<Int, Int>,
++): List<NovaLayerDoc> {
++    val (w, h) = size
++    @Suppress("UNCHECKED_CAST")
++    val lines = values["lines"] as List<Triple<Double, Double, String>>
++    val layers = ArrayList<NovaLayerDoc>()
++    (values["background"] as? String)?.takeIf { it.isNotEmpty() }
++        ?.let {
++            val dur = lines.maxOf { it.second }
++            layers.add(mediaLayer("background", it, w, h, 0.0, dur,
++                zoom = 1.04))
++        }
++    for ((i, line) in lines.withIndex()) {
++        layers.add(textLayer("line_${i + 1}", line.third, w / 2.0,
++            h * 0.72, w * 0.88, h * 0.04, line.first, line.second))
++    }
++    return layers
++}
++
++private fun buildPromo(
++    values: Map<String, Any?>, size: Pair<Int, Int>,
++): List<NovaLayerDoc> {
++    val (w, h) = size
++    val layers = arrayListOf(
++        mediaLayer("product", values["product"] as String, w, h,
++            0.0, 5.0, zoom = 1.12),
++        textLayer("headline", values["headline"] as String, w / 2.0,
++            h * 0.16, w * 0.86, h * 0.05, 0.3, 5.0),
++    )
++    (values["price"] as? String)?.takeIf { it.isNotEmpty() }
++        ?.let {
++            layers.add(textLayer("price", it, w / 2.0, h * 0.86,
++                w * 0.7, h * 0.045, 1.2, 5.0, "#ffd166"))
++        }
++    (values["cta"] as? String)?.takeIf { it.isNotEmpty() }
++        ?.let {
++            layers.add(textLayer("cta", it, w / 2.0, h * 0.93,
++                w * 0.7, h * 0.026, 1.8, 5.0))
++        }
++    return layers
++}
++
++internal val NovaTemplates: Map<String, NovaTemplate> = listOf(
++    NovaTemplate("intro_title", "Title Intro", 3.0,
++        listOf(NovaTemplateSlot("title", "text"),
++            NovaTemplateSlot("subtitle", "text", required = false),
++            NovaTemplateSlot("background", "media", required = false)),
++        ::buildIntro),
++    NovaTemplate("slideshow", "Photo Slideshow", 0.0,
++        listOf(NovaTemplateSlot("photos", "media"),
++            NovaTemplateSlot("caption", "text", required = false)),
++        ::buildSlideshow),
++    NovaTemplate("lyric_video", "Lyric Video", 0.0,
++        listOf(NovaTemplateSlot("lines", "text"),
++            NovaTemplateSlot("background", "media", required = false)),
++        ::buildLyric),
++    NovaTemplate("product_promo", "Product Promo", 5.0,
++        listOf(NovaTemplateSlot("product", "media"),
++            NovaTemplateSlot("headline", "text"),
++            NovaTemplateSlot("price", "text", required = false),
++            NovaTemplateSlot("cta", "text", required = false)),
++        ::buildPromo),
++).associateBy { it.id }
++
++/**
++ * Instantiate a template into a concrete project document.  Missing
++ * required slots throw; duration is derived from the layers, so
++ * variable-length templates (slideshow, lyric) report their real
++ * length.  Error messages match the Python original.
++ */
++/** Python list-of-strings repr, for error-message parity. */
++private fun pythonList(items: List<String>): String =
++    items.joinToString(", ", "[", "]") { "'$it'" }
++
++internal fun novaGenerateProject(
++    templateId: String,
++    values: Map<String, Any?>,
++    aspect: String = "9:16",
++    fps: Double = 30.0,
++): NovaProjectDoc {
++    val template = NovaTemplates[templateId]
++        ?: throw IllegalArgumentException(
++            "unknown template '$templateId' " +
++                "(have ${pythonList(NovaTemplates.keys.sorted())})")
++    val size = NovaAspects[aspect]
++        ?: throw IllegalArgumentException(
++            "unknown aspect '$aspect' " +
++                "(have ${pythonList(NovaAspects.keys.sorted())})")
++    fun present(value: Any?): Boolean = when (value) {
++        null -> false
++        is String -> value.isNotEmpty()
++        is List<*> -> value.isNotEmpty()
++        else -> true
++    }
++    val missing = template.slots
++        .filter { it.required && !present(values[it.name]) }
++        .map { it.name }
++    if (missing.isNotEmpty()) {
++        throw IllegalArgumentException(
++            "template $templateId: missing required slots " +
++                pythonList(missing))
++    }
++    val layers = template.build(values, size)
++    val duration = layers.maxOfOrNull { it.tOut } ?: 0.0
++    return NovaProjectDoc(
++        format = "nova-template-project/1",
++        template = templateId, aspect = aspect,
++        width = size.first, height = size.second, fps = fps,
++        duration = Math.rint(duration * 1000) / 1000,
++        sceneName = template.name, layers = layers,
++    )
++}
++
++// ---------------------------------------------------------- Scene mapping
++
++internal const val NovaTemplateKeyTag = "nova-template"
++
++private fun hostEasing(novaEasing: String): String? = when (novaEasing) {
++    "linear" -> null
++    "hold" -> HoldEasing
++    else -> keyflowEasingString(novaEasing)
++}
++
++private fun NovaLayerDoc.hostKeys(
++    keys: List<NovaKf>,
++    value: (List<Double>) -> FloatArray,
++): List<Keyframe> {
++    val startMs = (tIn * 1000 + 0.5).toInt()
++    val span = maxOf(1, (tOut * 1000 + 0.5).toInt() - startMs)
++    return keys.mapIndexed { i, key ->
++        val ms = (key.time * 1000 + 0.5).toInt()
++        Keyframe(
++            t = (ms - startMs).toFloat() / span,
++            v = formatFloats(value(key.value)),
++            // Host easing lives on the arrival key; Nova's on the
++            // leaving key (identical for generated documents).
++            e = if (i == 0) null else hostEasing(keys[i - 1].easing),
++            gen = NovaTemplateKeyTag,
++        )
++    }
++}
++
++private fun Layer.withNovaKeys(
++    ref: PropRef,
++    keys: List<Keyframe>,
++): Layer = if (keys.isEmpty()) this else withElement(
++    ref, (element(ref) ?: XmlNode(ref.name)).withKeyframes(keys))
++
++private fun parseNovaColor(color: String): Int {
++    val rgb = color.removePrefix("#").toLongOrNull(16)?.toInt()
++        ?: 0xFFFFFF
++    return (0xFF shl 24) or (rgb and 0xFFFFFF)
++}
++
++/** Map a generated template document onto a host [Scene]. */
++internal fun novaTemplateScene(doc: NovaProjectDoc): Scene {
++    var scene = Scene.create(
++        doc.sceneName, doc.width, doc.height,
++        doc.fps.roundToInt().coerceAtLeast(1), 0xFF000000.toInt(),
++    )
++    for (layer in doc.layers) {
++        val startMs = (layer.tIn * 1000 + 0.5).toInt()
++        val endMs = (layer.tOut * 1000 + 0.5).toInt()
++        val host = when (layer.kind) {
++            "text" -> Layer(XmlNode("text", linkedMapOf(
++                "id" to "${Layer.newId()}", "label" to layer.name,
++                "startTime" to "$startMs", "endTime" to "$endMs",
++                "fillType" to "color", "mediaFillMode" to "fill",
++                "size" to formatFloats(floatArrayOf(
++                    ((layer.fontPx ?: 54.0) / 3).toFloat())),
++                "font" to "googlefonts?name=Roboto&weight=400",
++                "wrapWidth" to "${doc.width}", "align" to "center",
++                "textMetrics" to "pixel",
++            ))).withFill("color", parseNovaColor(layer.color ?: "#ffffff"))
++                .withContent(layer.text ?: "")
++            else -> Layer(XmlNode("shape", linkedMapOf(
++                "id" to "${Layer.newId()}", "label" to layer.name,
++                "startTime" to "$startMs", "endTime" to "$endMs",
++                "fillType" to "media",
++                "fillImage" to (layer.asset ?: ""),
++                "mediaFillMode" to "fill", "s" to ".rect",
++            ))).withProp("size", "vec2",
++                doc.width / 2f, doc.height / 2f)
++        }
++        val keyed = host
++            .withNovaKeys(PropRef.Location,
++                layer.hostKeys(layer.position) {
++                    floatArrayOf(it[0].toFloat(), it[1].toFloat(), 0f)
++                })
++            .withNovaKeys(PropRef.Opacity,
++                layer.hostKeys(layer.opacity) {
++                    floatArrayOf(it[0].toFloat())
++                })
++            .withNovaKeys(PropRef.Scale,
++                layer.hostKeys(layer.scale) {
++                    floatArrayOf(it[0].toFloat(), it[0].toFloat())
++                })
++        scene = scene.add(keyed)
++    }
++    return scene
++}
++
++/** Generate a template project directly as a host [Scene]. */
++internal fun novaTemplateScene(
++    templateId: String,
++    values: Map<String, Any?>,
++    aspect: String = "9:16",
++    fps: Double = 30.0,
++): Scene = novaTemplateScene(
++    novaGenerateProject(templateId, values, aspect, fps))
+diff --git a/shared/kotlin/app/absentmotion/model/MakiCore.kt b/shared/kotlin/app/absentmotion/model/MakiCore.kt
+index 5bb3a57..a1905a3 100644
+--- a/shared/kotlin/app/absentmotion/model/MakiCore.kt
++++ b/shared/kotlin/app/absentmotion/model/MakiCore.kt
+@@ -1,19 +1,20 @@
+-// Maki Motion character-animation core (pose half): per-part transform
+-// deltas, pose blending, a keyframed pose track with per-segment easing
+-// and looping, and the procedural gait / idle cycle generators.
++// Maki Motion character-animation core: per-part transform deltas,
++// pose blending/mirroring, a keyframed pose track with per-segment
++// easing and looping, the procedural gait / idle cycle generators,
++// and the sprite-part CharacterRig with FK evaluation.
+ //
+ // Ported 1:1 (numerically) from the Python reference implementation
+ // editor/apps/maki.py in the aurea-plugins repository; the numeric
+ // oracle is the golden-vector set generated from that original (see
+-// MakiCoreTest).  Wired into the Sprite Controller panel through
+-// editor/MakiCycleBake.kt, which bakes a gait torso bob / idle
+-// breathing swell into the sprite layer's location/scale keyframes.
++// MakiCoreTest, MakiRigTest).  Wired into the Sprite Controller panel
++// through editor/MakiCycleBake.kt (whole-character bob/breathe on one
++// sprite layer) and editor/MakiRigBake.kt, which builds a rig from a
++// layer subtree (parent attributes), FK-evaluates a pose track and
++// bakes world transforms into each part layer's keyframes.
+ //
+-// Not ported: CharacterRig FK evaluation and Pose.mirrored (the host
+-// has no sprite-part rig model to evaluate against -- puppet pins and
+-// sprite states are different models), AE project import, home layout
+-// and the pack downloader (no host entry points).  Those stay
+-// Python-only until the host grows the matching surfaces.
++// Not ported: AE project import, home layout and the pack downloader
++// (no host entry points).  Those stay Python-only until the host
++// grows the matching surfaces.
+ //
+ // Python semantics preserved: % is floor-modulo (angle lerp, track
+ // looping), round() is banker's rounding (bake sample count).
+@@ -22,6 +23,7 @@ package app.absentmotion.model
+ 
+ import kotlin.math.PI
+ import kotlin.math.abs
++import kotlin.math.cos
+ import kotlin.math.floor
+ import kotlin.math.pow
+ import kotlin.math.sin
+@@ -80,6 +82,34 @@ internal data class MakiPose(
+             keys.associateWith { get(it).lerp(other.get(it), u) },
+         )
+     }
++
++    /**
++     * Mirror across the vertical axis, swapping L/R part names.
++     * Default swap recognises `_l`/`_r`, `L`/`R` suffixes and
++     * `left`/`right` infixes; anything else keeps its name.
++     */
++    fun mirrored(swap: Map<String, String>? = null): MakiPose {
++        fun swapped(name: String): String {
++            if (swap != null && name in swap) return swap.getValue(name)
++            for ((a, b) in listOf("_l" to "_r", "_L" to "_R",
++                "left" to "right", "Left" to "Right")) {
++                if (name.endsWith(a)) return name.dropLast(a.length) + b
++                if (name.endsWith(b)) return name.dropLast(b.length) + a
++                if (a in name) return name.replaceFirst(a, b)
++                if (b in name) return name.replaceFirst(b, a)
++            }
++            return name
++        }
++        val out = LinkedHashMap<String, MakiPartTransform>()
++        for ((name, t) in parts) {
++            out[swapped(name)] = MakiPartTransform(
++                dx = -t.dx, dy = t.dy, rotation = -t.rotation,
++                scaleX = t.scaleX, scaleY = t.scaleY,
++                opacity = t.opacity, flipX = !t.flipX,
++            )
++        }
++        return MakiPose("$name (mirrored)", out)
++    }
+ }
+ 
+ internal data class MakiPoseKey(
+@@ -172,3 +202,165 @@ internal fun makiIdleCycle(
+     }
+     return MakiPoseTrack(keys, loop = true)
+ }
++
++// ------------------------------------------------------- character rig FK
++
++/**
++ * One sprite part of a cut-out character.  [pivot] is the joint in
++ * parent space, [offset] the sprite centre relative to the pivot.
++ */
++internal data class MakiPart(
++    val name: String,
++    val parent: String? = null,
++    val pivot: Pair<Double, Double> = 0.0 to 0.0,
++    val offset: Pair<Double, Double> = 0.0 to 0.0,
++    val size: Pair<Double, Double> = 64.0 to 64.0,
++    val restRotation: Double = 0.0,
++    val restScale: Pair<Double, Double> = 1.0 to 1.0,
++    /** Draw-order slot. */
++    val z: Double = 0.0,
++    /** Sprite image reference. */
++    val asset: String = "",
++)
++
++// 2D affine as (a, b, c, d, e, f): x' = a*x + c*y + e, y' = b*x + d*y + f
++internal data class MakiAffine(
++    val a: Double, val b: Double, val c: Double,
++    val d: Double, val e: Double, val f: Double,
++) {
++    fun apply(x: Double, y: Double): Pair<Double, Double> =
++        (a * x + c * y + e) to (b * x + d * y + f)
++
++    /** this ∘ n (n applied first), as the original _compose. */
++    fun compose(n: MakiAffine): MakiAffine = MakiAffine(
++        a * n.a + c * n.b, b * n.a + d * n.b,
++        a * n.c + c * n.d, b * n.c + d * n.d,
++        a * n.e + c * n.f + e, b * n.e + d * n.f + f,
++    )
++
++    companion object {
++        fun trs(x: Double, y: Double, rotDeg: Double,
++                sx: Double, sy: Double): MakiAffine {
++            val r = Math.toRadians(rotDeg)
++            val cosR = cos(r)
++            val sinR = sin(r)
++            return MakiAffine(cosR * sx, sinR * sx, -sinR * sy,
++                cosR * sy, x, y)
++        }
++    }
++}
++
++/** Evaluated world state of one part at one instant. */
++internal data class MakiPartState(
++    val name: String,
++    /** Pivot-space -> world. */
++    val matrix: MakiAffine,
++    /** Sprite centre in world space. */
++    val centre: Pair<Double, Double>,
++    val worldRotation: Double,
++    val opacity: Double,
++    val z: Double,
++    val flipX: Boolean,
++    /** Sprite quad, world space. */
++    val corners: List<Pair<Double, Double>>,
++)
++
++internal class MakiCharacterRig(parts: Iterable<MakiPart>) {
++    val parts: Map<String, MakiPart>
++    private val order: List<String>
++
++    init {
++        val map = LinkedHashMap<String, MakiPart>()
++        for (p in parts) {
++            require(p.name !in map) { "duplicate part '${p.name}'" }
++            map[p.name] = p
++        }
++        for (p in map.values) {
++            require(p.parent == null || p.parent in map) {
++                "part '${p.name}': missing parent '${p.parent}'"
++            }
++        }
++        this.parts = map
++        order = topo()
++    }
++
++    private fun topo(): List<String> {
++        val order = ArrayList<String>()
++        val seen = HashSet<String>()
++        fun visit(name: String, stack: List<String>) {
++            if (name in seen) return
++            require(name !in stack) {
++                "part parent cycle: " + (stack + name).joinToString(" -> ")
++            }
++            val parent = parts.getValue(name).parent
++            if (parent != null) visit(parent, stack + name)
++            seen.add(name)
++            order.add(name)
++        }
++        for (name in parts.keys) visit(name, emptyList())
++        return order
++    }
++
++    /** FK-evaluate a pose; returns states in draw order (z, depth). */
++    fun evaluate(
++        pose: MakiPose,
++        root: Pair<Double, Double> = 0.0 to 0.0,
++        rootRotation: Double = 0.0,
++        rootScale: Double = 1.0,
++    ): List<MakiPartState> {
++        val world = HashMap<String, MakiAffine>()
++        val opacity = HashMap<String, Double>()
++        val rotation = HashMap<String, Double>()
++        val depth = HashMap<String, Int>()
++        val states = ArrayList<MakiPartState>()
++        val rootM = MakiAffine.trs(root.first, root.second,
++            rootRotation, rootScale, rootScale)
++        for (name in order) {
++            val part = parts.getValue(name)
++            val t = pose.get(name)
++            val parentM = part.parent?.let { world.getValue(it) } ?: rootM
++            depth[name] = part.parent?.let { depth.getValue(it) + 1 } ?: 0
++            val local = MakiAffine.trs(
++                part.pivot.first + t.dx, part.pivot.second + t.dy,
++                part.restRotation + t.rotation,
++                part.restScale.first * t.scaleX *
++                    if (t.flipX) -1.0 else 1.0,
++                part.restScale.second * t.scaleY,
++            )
++            val m = parentM.compose(local)
++            world[name] = m
++            rotation[name] = (part.parent?.let { rotation.getValue(it) }
++                ?: rootRotation) + part.restRotation + t.rotation
++            opacity[name] = (part.parent?.let { opacity.getValue(it) }
++                ?: 1.0) * t.opacity
++            val hw = part.size.first / 2
++            val hh = part.size.second / 2
++            val (ox, oy) = part.offset
++            val corners = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1)
++                .map { (sx, sy) -> m.apply(ox + sx * hw, oy + sy * hh) }
++            states.add(MakiPartState(
++                name = name, matrix = m,
++                centre = m.apply(ox, oy),
++                worldRotation = floorMod(rotation.getValue(name), 360.0),
++                opacity = opacity.getValue(name).coerceIn(0.0, 1.0),
++                z = part.z, flipX = t.flipX, corners = corners,
++            ))
++        }
++        return states.sortedWith(
++            compareBy({ it.z }, { depth.getValue(it.name) }))
++    }
++
++    fun bounds(
++        pose: MakiPose,
++        root: Pair<Double, Double> = 0.0 to 0.0,
++        rootRotation: Double = 0.0,
++        rootScale: Double = 1.0,
++    ): List<Double> {
++        val pts = evaluate(pose, root, rootRotation, rootScale)
++            .flatMap { it.corners }
++        return listOf(
++            pts.minOf { it.first }, pts.minOf { it.second },
++            pts.maxOf { it.first }, pts.maxOf { it.second },
++        )
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt
+index 1265a31..6f5b593 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/SpriteControllerPanel.kt
+@@ -24,6 +24,11 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.unit.Dp
+ import app.absentmotion.editor.MakiCycle
++import app.absentmotion.editor.MakiRigCycle
++import app.absentmotion.editor.canBakeMakiRig
++import app.absentmotion.editor.hasMakiRigBake
++import app.absentmotion.editor.withMakiRigBake
++import app.absentmotion.editor.withoutMakiRigBake
+ import app.absentmotion.editor.SpriteKeyTag
+ import app.absentmotion.editor.hasMakiCycle
+ import app.absentmotion.editor.withMakiCycle
+@@ -634,6 +639,24 @@ private fun SpriteSetup(state: EditorState, layer: Layer, advanced: Boolean, onA
+                 state.editSelected { it.withoutMakiCycle() }
+             }
+         }
++        // Part-rig FK bake: layers parented under this one are the
++        // character parts (named by label, e.g. torso/arm_l/leg_r).
++        Text(stringResource(R.string.sprite_maki_rig), Modifier.padding(top = 10.dp), color = Am.Caption, fontSize = 13.sp)
++        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            val canRig = state.scene.canBakeMakiRig(layer.id) || state.scene.hasMakiRigBake(layer.id)
++            Chip(stringResource(R.string.sprite_maki_rig_gait), canRig, Modifier.weight(1f)) {
++                state.edit { it.withMakiRigBake(layer.id, MakiRigCycle.Gait) ?: it }
++            }
++            Chip(stringResource(R.string.sprite_maki_rig_mirrored), canRig, Modifier.weight(1f)) {
++                state.edit { it.withMakiRigBake(layer.id, MakiRigCycle.GaitMirrored) ?: it }
++            }
++            Chip(stringResource(R.string.sprite_maki_rig_idle), canRig, Modifier.weight(1f)) {
++                state.edit { it.withMakiRigBake(layer.id, MakiRigCycle.Idle) ?: it }
++            }
++            Chip(stringResource(R.string.sprite_maki_rig_clear), state.scene.hasMakiRigBake(layer.id), Modifier.weight(1f)) {
++                state.edit { it.withoutMakiRigBake() }
++            }
++        }
+         val forced = layer.spriteOverrideAt(state.sampleMs.toDouble())
+         Text(stringResource(R.string.sprite_override_label), Modifier.padding(top = 10.dp), color = Am.Caption, fontSize = 13.sp)
+         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+diff --git a/shared/kotlin/app/absentmotion/ui/home/TemplatesTab.kt b/shared/kotlin/app/absentmotion/ui/home/TemplatesTab.kt
+index f3413d3..5a8c91d 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/TemplatesTab.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/TemplatesTab.kt
+@@ -56,6 +56,15 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import app.absentmotion.library.PresetStore
++import app.absentmotion.library.NovaAspects
++import app.absentmotion.library.NovaTemplates
++import app.absentmotion.library.novaTemplateScene
++import app.absentmotion.platform.ActivityResultContracts
++import app.absentmotion.platform.rememberLauncherForActivityResult
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.runtime.mutableStateMapOf
+ import app.absentmotion.model.Scene
+ import app.absentmotion.library.SavedPreset
+ import app.absentmotion.library.SavedTemplate
+@@ -92,6 +101,7 @@ fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene)
+     var menu by remember { mutableStateOf<String?>(null) }
+     var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
+     var confirm by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
++    var novaTemplate by remember { mutableStateOf<String?>(null) }
+     val savedTemplates by produceState(emptyList<SavedTemplate>(), version, rev) { value = withContext(Dispatchers.IO) { templates.list() } }
+     val savedPresets by produceState(emptyList<SavedPreset>(), version, rev, app.absentmotion.ui.export.PresetSharing.revision) { value = withContext(Dispatchers.IO) { presets.list() } }
+     val shownTemplates = remember(savedTemplates, query) { savedTemplates.filter { matchesSearch(query, it.title) } }
+@@ -110,6 +120,21 @@ fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene)
+         }
+         }
+         Spacer(Modifier.height(13.dp))
++        if (sub == 0 && !presetsOnly) {
++            Text(stringResource(R.string.template_starter), Modifier.padding(start = 16.dp), color = Am.Navy, fontSize = 15.sp, fontWeight = FontWeight.Bold)
++            Spacer(Modifier.height(8.dp))
++            Row(Modifier.padding(start = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                for ((id, label) in listOf(
++                    "intro_title" to R.string.template_starter_intro,
++                    "slideshow" to R.string.template_starter_slideshow,
++                    "lyric_video" to R.string.template_starter_lyric,
++                    "product_promo" to R.string.template_starter_promo,
++                )) {
++                    Chip(stringResource(label), false, wide) { novaTemplate = id }
++                }
++            }
++            Spacer(Modifier.height(8.dp))
++        }
+         Box(Modifier.weight(1f).fillMaxWidth()) {
+             if (sub == 0) {
+                 if (savedTemplates.isEmpty()) EmptyText(stringResource(R.string.template_none))
+@@ -179,6 +204,13 @@ fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene)
+             }, onDismiss = { renaming = null },
+         )
+     }
++    novaTemplate?.let { id ->
++        NovaStarterDialog(
++            id,
++            onCreate = { scene -> novaTemplate = null; onProject(scene) },
++            onDismiss = { novaTemplate = null },
++        )
++    }
+     confirm?.let { (title, action) ->
+         AppDialog(
+             onDismissRequest = { confirm = null },
+@@ -329,3 +361,104 @@ private fun RenameDialog(title: String, onDone: (String) -> Unit, onDismiss: ()
+         containerColor = Am.Card,
+     )
+ }
++
++// Nova starter template dialog (patch 0028): fills the template's
++// slots (text fields, media picker, aspect) and hands the generated
++// Scene to the same onProject path saved templates use, so
++// TemplateStore.createProject localises the picked media.  Lyric
++// lines are timed 1.5s each in order; timings stay editable as
++// ordinary layer spans/keys in the created project.
++@Composable
++private fun NovaStarterDialog(templateId: String, onCreate: (Scene) -> Unit, onDismiss: () -> Unit) {
++    val template = NovaTemplates.getValue(templateId)
++    var aspect by remember { mutableStateOf("9:16") }
++    val texts = remember { mutableStateMapOf<String, String>() }
++    val media = remember { mutableStateMapOf<String, List<String>>() }
++    var picking by remember { mutableStateOf<String?>(null) }
++    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
++        val slot = picking
++        picking = null
++        if (slot != null && uris.isNotEmpty()) media[slot] = uris.map { it.toString() }
++    }
++    fun slotLabel(name: String): Int = when (name) {
++        "title" -> R.string.template_slot_title
++        "subtitle" -> R.string.template_slot_subtitle
++        "background" -> R.string.template_slot_background
++        "photos" -> R.string.template_slot_photos
++        "caption" -> R.string.template_slot_caption
++        "lines" -> R.string.template_slot_lines
++        "product" -> R.string.template_slot_product
++        "headline" -> R.string.template_slot_headline
++        "price" -> R.string.template_slot_price
++        else -> R.string.template_slot_cta
++    }
++    val ready = template.slots.all { slot ->
++        !slot.required || when {
++            slot.kind == "media" -> media[slot.name]?.isNotEmpty() == true
++            else -> texts[slot.name]?.isNotBlank() == true
++        }
++    }
++    AppDialog(
++        onDismissRequest = onDismiss,
++        title = { Text(stringResource(when (templateId) {
++            "intro_title" -> R.string.template_starter_intro
++            "slideshow" -> R.string.template_starter_slideshow
++            "lyric_video" -> R.string.template_starter_lyric
++            else -> R.string.template_starter_promo
++        }), color = Am.Navy) },
++        text = {
++            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                    for (name in NovaAspects.keys) {
++                        Chip(name, aspect == name, true) { aspect = name }
++                    }
++                }
++                for (slot in template.slots) {
++                    Text(stringResource(slotLabel(slot.name)), color = Am.Navy, fontSize = 14.sp, fontWeight = FontWeight.Medium)
++                    if (slot.kind == "media") {
++                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                            Chip(stringResource(R.string.template_starter_pick_media), false, true) {
++                                picking = slot.name
++                                picker.launch(arrayOf("image/*"))
++                            }
++                            val count = media[slot.name]?.size ?: 0
++                            if (count > 0) Text(stringResource(R.string.template_starter_media_picked, count), color = Am.Navy, fontSize = 14.sp)
++                        }
++                    } else {
++                        BasicTextField(
++                            texts[slot.name] ?: "", { texts[slot.name] = it },
++                            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Am.HomeBg).padding(12.dp),
++                            textStyle = TextStyle(color = Am.Navy, fontSize = 16.sp).withUiFont(),
++                            singleLine = slot.name != "lines", cursorBrush = SolidColor(Am.Navy),
++                        )
++                    }
++                }
++            }
++        },
++        confirmButton = {
++            DialogPill(stringResource(R.string.template_starter_create), enabled = ready) {
++                val values = HashMap<String, Any?>()
++                for (slot in template.slots) {
++                    when {
++                        slot.kind == "media" -> {
++                            val picked = media[slot.name].orEmpty()
++                            if (slot.name == "photos") values[slot.name] = picked
++                            else values[slot.name] = picked.firstOrNull()
++                        }
++                        slot.name == "lines" -> values[slot.name] =
++                            (texts[slot.name] ?: "").lines().map { it.trim() }
++                                .filter { it.isNotEmpty() }
++                                .mapIndexed { i, line ->
++                                    Triple(i * 1.5, i * 1.5 + 1.5, line)
++                                }
++                        else -> values[slot.name] =
++                            texts[slot.name]?.trim()?.takeIf { it.isNotEmpty() }
++                    }
++                }
++                onCreate(novaTemplateScene(templateId, values, aspect))
++            }
++        },
++        dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, onClick = onDismiss) },
++        containerColor = Am.Card,
++    )
++}
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 3e20751..8852b50 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -852,6 +852,24 @@
+     <string name="template_delete_all_presets">Delete all presets?</string>
+     <string name="template_delete_preset">Delete this preset?</string>
+     <string name="template_open_as_project">Open as project</string>
++    <string name="template_starter">Starter Templates</string>
++    <string name="template_starter_intro">Title Intro</string>
++    <string name="template_starter_slideshow">Photo Slideshow</string>
++    <string name="template_starter_lyric">Lyric Video</string>
++    <string name="template_starter_promo">Product Promo</string>
++    <string name="template_starter_create">Create Project</string>
++    <string name="template_starter_pick_media">Pick Media</string>
++    <string name="template_starter_media_picked">%1$d picked</string>
++    <string name="template_slot_title">Title</string>
++    <string name="template_slot_subtitle">Subtitle</string>
++    <string name="template_slot_background">Background</string>
++    <string name="template_slot_photos">Photos</string>
++    <string name="template_slot_caption">Caption</string>
++    <string name="template_slot_lines">Lyrics (one line each)</string>
++    <string name="template_slot_product">Product</string>
++    <string name="template_slot_headline">Headline</string>
++    <string name="template_slot_price">Price</string>
++    <string name="template_slot_cta">Call to Action</string>
+     <string name="template_rename_failed">Could not rename</string>
+     <string name="template_add_failed">Could not add the template. Free some storage space.</string>
+     <string name="safety_version_today">Today at %1$s</string>
+@@ -3643,6 +3661,11 @@
+     <string name="sprite_maki_gait">Walk Bob</string>
+     <string name="sprite_maki_idle">Idle Breathe</string>
+     <string name="sprite_maki_clear">Clear Cycle</string>
++    <string name="sprite_maki_rig">Part Rig Bake</string>
++    <string name="sprite_maki_rig_gait">Rig Walk</string>
++    <string name="sprite_maki_rig_mirrored">Rig Walk Mirrored</string>
++    <string name="sprite_maki_rig_idle">Rig Idle</string>
++    <string name="sprite_maki_rig_clear">Clear Rig Bake</string>
+     <string name="node_graph_title">Node Graph</string>
+     <string name="layer_tool_node_graph">Node Graph</string>
+     <string name="node_graph_hint">Wire nodes, then bake: the frame chain becomes this layer\'s effect stack, a scalar output becomes keyframes.</string>

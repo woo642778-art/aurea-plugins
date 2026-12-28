@@ -1,0 +1,2188 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/media/BlenderSceneCoreTest.kt b/android/src/test/kotlin/app/absentmotion/media/BlenderSceneCoreTest.kt
+new file mode 100644
+index 0000000..7193113
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/media/BlenderSceneCoreTest.kt
+@@ -0,0 +1,471 @@
++package app.absentmotion.media
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Assert.fail
++import org.junit.Test
++import kotlin.math.abs
++
++/**
++ * Golden vectors from the Python original (editor/foundation/blender.py),
++ * recorded in editor/verify/golden_blender_scene.json by
++ * editor/tools/gen_golden_blender_scene.py.  Tolerance 1e-9: both sides
++ * are double precision, so only summation-order noise is allowed.
++ */
++class BlenderSceneCoreTest {
++    private fun close(expected: Double, actual: Double, what: String) {
++        assertTrue("$what: expected $expected, got $actual",
++            abs(expected - actual) <= 1e-9)
++    }
++
++    private fun closeArray(expected: DoubleArray, actual: DoubleArray, what: String) {
++        assertEquals("$what count", expected.size, actual.size)
++        for (i in expected.indices) close(expected[i], actual[i], "$what[$i]")
++    }
++
++    private fun closeVec(expected: DoubleArray, actual: BVec3, what: String) =
++        closeArray(expected, doubleArrayOf(actual.x, actual.y, actual.z), what)
++
++    private fun closeVec2(expected: DoubleArray, actual: BVec2, what: String) =
++        closeArray(expected, doubleArrayOf(actual.x, actual.y), what)
++
++    private fun goldenScene() = BScene(
++        name = "Golden", frameCurrent = 7, fps = 30.0,
++        resolution = 1280 to 720, camera = "Cam",
++        objects = listOf(
++            BSceneObject("Child", "MESH", location = BVec3(0.5, -1.0, 2.0),
++                rotationEuler = BVec3(0.0, 0.0, 0.7), scale = BVec3(1.0, 2.0, 1.0),
++                parent = "Root", mesh = BMesh.cube(2.0, BVec3(1.5, 0.0, 0.0)),
++                modifiers = listOf(BModifierSpec("mirror", axis = 0))),
++            BSceneObject("Root", "EMPTY", location = BVec3(1.0, 2.0, 3.0),
++                rotationEuler = BVec3(0.1, 0.2, 0.3), scale = BVec3(2.0, 1.0, 1.0)),
++            BSceneObject("GrandChild", "MESH", location = BVec3(1.0, 0.0, 0.0),
++                parent = "Child", mesh = BMesh.cube(1.0),
++                parentInverse = bComposeTrs(BVec3(0.0, 1.0, 0.0),
++                    BVec3(0.0, 0.0, 0.5))),
++            BSceneObject("Hidden", "MESH", parent = "Root",
++                mesh = BMesh.cube(1.0), hideRender = true),
++            BSceneObject("Cam", "CAMERA", location = BVec3(0.0, -6.0, 2.0),
++                parent = "Root"),
++            BSceneObject("NoMesh", "MESH", parent = "Root"),
++        ))
++
++    @Test
++    fun sceneEvaluationMatchesGolden() {
++        val scene = goldenScene()
++        assertEquals(listOf("Root", "Child", "GrandChild", "Hidden", "Cam", "NoMesh"),
++            scene.evaluationOrder().map { it.name })
++        val world = scene.worldMatrices()
++        val expectedWorld = mapOf(
++            "Root" to doubleArrayOf(1.8725867271683985, -0.2750958473182437, 0.21835066314633442, 1.0, 0.5792589552510311, 0.9564250858492325, -0.036957013524625076, 2.0, -0.39733866159012243, 0.09784339500725571, 0.975170327201816, 3.0, 0.0, 0.0, 0.0, 1.0),
++            "Child" to doubleArrayOf(1.2550117177593276, -2.833516800208376, 0.21835066314633442, 2.648090537195112, 1.059187643160229, 0.7166907803422825, -0.036957013524625076, 1.259290364727033, -0.2408689253802223, 0.6616146997367958, 0.975170327201816, 4.653827928601315, 0.0, 0.0, 0.0, 1.0),
++            "GrandChild" to doubleArrayOf(-0.2570839196102903, -3.08832960142763, 0.21835066314633442, -0.44251018262355446, 1.2731244687854448, 0.12115372479098152, -0.036957013524625076, 3.2491056138547605, 0.10581261515481483, 0.6961002374627757, 0.975170327201816, 5.421255243492925, 0.0, 0.0, 0.0, 1.0),
++            "Hidden" to doubleArrayOf(1.8725867271683985, -0.2750958473182437, 0.21835066314633442, 1.0, 0.5792589552510311, 0.9564250858492325, -0.036957013524625076, 2.0, -0.39733866159012243, 0.09784339500725571, 0.975170327201816, 3.0, 0.0, 0.0, 0.0, 1.0),
++            "Cam" to doubleArrayOf(1.8725867271683985, -0.2750958473182437, 0.21835066314633442, 3.087276410202131, 0.5792589552510311, 0.9564250858492325, -0.036957013524625076, -3.812464542144645, -0.39733866159012243, 0.09784339500725571, 0.975170327201816, 4.363280284360098, 0.0, 0.0, 0.0, 1.0),
++            "NoMesh" to doubleArrayOf(1.8725867271683985, -0.2750958473182437, 0.21835066314633442, 1.0, 0.5792589552510311, 0.9564250858492325, -0.036957013524625076, 2.0, -0.39733866159012243, 0.09784339500725571, 0.975170327201816, 3.0, 0.0, 0.0, 0.0, 1.0),
++        )
++        for ((name, expected) in expectedWorld) {
++            closeArray(expected, world.getValue(name).m, "world $name")
++        }
++        for (obj in scene.objects) {
++            val expected = mapOf(
++                "Root" to doubleArrayOf(1.8725867271683985, -0.2750958473182437, 0.21835066314633442, 1.0, 0.5792589552510311, 0.9564250858492325, -0.036957013524625076, 2.0, -0.39733866159012243, 0.09784339500725571, 0.975170327201816, 3.0, 0.0, 0.0, 0.0, 1.0),
++                "Child" to doubleArrayOf(0.7648421872844885, -1.288435374475382, 0.0, 0.5, 0.644217687237691, 1.529684374568977, 0.0, -1.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 1.0),
++                "GrandChild" to doubleArrayOf(1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0),
++                "Hidden" to doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0),
++                "Cam" to doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -6.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 1.0),
++                "NoMesh" to doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0),
++            ).getValue(obj.name)
++            closeArray(expected, obj.localMatrix().m, "local ${obj.name}")
++        }
++        val evaluated = scene.evaluatedMeshes()
++        assertEquals(setOf("Child", "GrandChild"), evaluated.keys)
++        closeArray(doubleArrayOf(5.890762533136817, 1.1091504194894901, 2.8966084389725917, 8.400785968655473, 3.227525705809948, 2.414870588212147, 0.22372893272006555, 2.542531980174055, 4.219837838446184, 2.7337523682387204, 4.6609072664945135, 3.7380999876857386, 6.327463859429486, 1.03523639244024, 4.846949093376224, 8.837487294948142, 3.1536116787606976, 4.365211242615779, 0.6604302590127342, 2.468617953124805, 6.170178492849815, 3.170453694531389, 4.586993239445263, 5.68844064208937, 4.63575081537749, 0.04996277632926116, 3.137477364352814, 2.1257273798588345, -2.0684125099911967, 3.619215215113259, -1.0312827850392625, 1.4833443370138262, 4.460706763826406, -3.5413062205579178, -0.6350309493066315, 4.94244461458685, 5.0724521416701585, -0.023951250719989048, 5.087818018756446, 2.562428706151503, -2.142326537040447, 5.569555869516891, -0.5945814587465938, 1.409430309964576, 6.411047418230037, -3.104604894265249, -0.7089449763558817, 6.892785268990482),
++            evaluated.getValue("Child").vertices
++                .flatMap { listOf(it.x, it.y, it.z) }.toDoubleArray(),
++            "evaluated Child vertices")
++        closeArray(doubleArrayOf(1.1210212463222384, 2.57044502382886, 4.5327136535832215, 0.8639373267119481, 3.8435694926143045, 4.638526268738037, -1.9673083551053914, 2.6915987486198416, 5.228813891045998, -2.2243922747156817, 3.964723217405286, 5.334626506200812, 1.3393719094685728, 2.533488010304235, 5.507883980785038, 1.0822879898582825, 3.8066124790896794, 5.613696595939852, -1.748957691959057, 2.6546417350952165, 6.203984218247813, -2.0060416115693473, 3.927766203880661, 6.309796833402628),
++            evaluated.getValue("GrandChild").vertices
++                .flatMap { listOf(it.x, it.y, it.z) }.toDoubleArray(),
++            "evaluated GrandChild vertices")
++    }
++
++    @Test
++    fun sceneErrorsMatchGolden() {
++        fun message(block: () -> Unit): String {
++            try { block() } catch (e: Exception) { return e.message ?: "" }
++            fail("expected an exception"); return ""
++        }
++        assertEquals("duplicate object names", message {
++            BScene(objects = listOf(BSceneObject("A"), BSceneObject("A")))
++                .evaluationOrder()
++        })
++        assertEquals("A: unknown parent 'B'", message {
++            BScene(objects = listOf(BSceneObject("A", parent = "B")))
++                .evaluationOrder()
++        })
++        assertEquals("parent cycle: A -> B -> A", message {
++            BScene(objects = listOf(
++                BSceneObject("A", parent = "B"),
++                BSceneObject("B", parent = "A"))).evaluationOrder()
++        })
++        assertEquals("no object 'Nope'", message { goldenScene().`object`("Nope") })
++    }
++
++    private fun goldenGraph() = BMaterialNodes(mapOf(
++        "coord" to BShaderNode("texcoord"),
++        "map" to BShaderNode("mapping",
++            mapOf("location" to BVec3(0.1, -0.2, 0.0),
++                "scale" to BVec3(2.0, 3.0, 1.0), "rotation_z" to 0.4),
++            mapOf("vector" to ("coord" to "uv"))),
++        "scaleVal" to BShaderNode("value", mapOf("value" to 3.5)),
++        "check" to BShaderNode("checker",
++            mapOf("color1" to BVec3(0.9, 0.2, 0.1),
++                "color2" to BVec3(0.1, 0.3, 0.8)),
++            mapOf("vector" to ("map" to "vector"),
++                "scale" to ("scaleVal" to "value"))),
++        "ramp" to BShaderNode("color_ramp",
++            mapOf("stops" to listOf(
++                0.0 to BVec3(0.0, 0.0, 0.0),
++                0.5 to BVec3(1.0, 0.5, 0.0),
++                1.0 to BVec3(1.0, 1.0, 1.0))),
++            mapOf("fac" to ("check" to "fac"))),
++        "facVal" to BShaderNode("value", mapOf("value" to 0.25)),
++        "rgbnode" to BShaderNode("rgb", mapOf("color" to BVec3(0.2, 0.4, 0.6))),
++        "mixnode" to BShaderNode("mix", emptyMap(),
++            mapOf("fac" to ("facVal" to "value"),
++                "a" to ("ramp" to "color"), "b" to ("rgbnode" to "color"))),
++        "principled" to BShaderNode("principled",
++            mapOf("roughness" to 0.35, "metallic" to 0.8, "alpha" to 0.9),
++            mapOf("base_color" to ("mixnode" to "result"))),
++        "output" to BShaderNode("output", emptyMap(),
++            mapOf("surface" to ("principled" to "bsdf"))),
++    ))
++
++    @Test
++    fun materialGraphMatchesGolden() {
++        val graph = goldenGraph()
++        closeVec(doubleArrayOf(3.138520099202082, 3.3322912755599337, 3.5260624519177868),
++            graph.evaluate(uv = BVec2(0.3, 0.7))["color"] as BVec3, "sample 0")
++        closeVec(doubleArrayOf(0.013210393352392899, 0.019695777138962676, 0.021617429697008264),
++            graph.evaluate(uv = BVec2(0.9, 0.1), normal = BVec3(0.2, 0.3, 1.0),
++                viewDir = BVec3(0.5, 0.0, 1.0), lightDir = BVec3(-0.4, 0.2, 1.0),
++                lightColor = BVec3(1.0, 0.8, 0.6))["color"] as BVec3, "sample 1")
++        closeVec(doubleArrayOf(0.0, 0.0, 0.0),
++            graph.evaluate(normal = BVec3(0.0, 0.0, 1.0),
++                lightDir = BVec3(0.0, 0.0, -1.0))["color"] as BVec3, "sample 2")
++        closeVec(doubleArrayOf(3.138520099202082, 3.3322912755599337, 3.5260624519177868),
++            graph.evaluate(uv = BVec2(-0.4, 1.3))["color"] as BVec3, "sample 3")
++    }
++
++    private fun single(node: BShaderNode, uv: BVec2 = BVec2(0.0, 0.0),
++                       objectCoord: BVec3 = BVec3.ZERO,
++                       normal: BVec3 = BVec3(0.0, 0.0, 1.0),
++                       viewDir: BVec3 = BVec3(0.0, 0.0, 1.0),
++                       lightDir: BVec3 = BVec3(0.0, 0.0, 1.0),
++                       lightColor: BVec3 = BVec3(1.0, 1.0, 1.0)) =
++        BMaterialNodes(mapOf("n" to node), output = "n")
++            .evaluate(uv, objectCoord, normal, viewDir, lightDir, lightColor)
++
++    @Test
++    fun mathNodeMatchesGolden() {
++        val cases = listOf(
++            Triple("add", 1.5, 2.25) to false,
++            Triple("subtract", 1.5, 2.25) to false,
++            Triple("multiply", -3.0, 0.5) to false,
++            Triple("divide", 7.0, 2.0) to false,
++            Triple("divide", 7.0, 0.0) to false,
++            Triple("power", 2.0, 0.5) to false,
++            Triple("min", 3.0, -1.0) to false,
++            Triple("max", 3.0, -1.0) to false,
++            Triple("sin", 0.7, 0.0) to false,
++            Triple("cos", 0.7, 0.0) to false,
++            Triple("abs", -2.5, 0.0) to false,
++            Triple("sqrt", 2.0, 0.0) to false,
++            Triple("sqrt", -2.0, 0.0) to false,
++            Triple("floor", -1.25, 0.0) to false,
++            Triple("fract", -1.25, 0.0) to false,
++            Triple("modulo", -7.0, 3.0) to false,
++            Triple("modulo", 7.0, -3.0) to false,
++            Triple("modulo", 7.0, 0.0) to false,
++            Triple("smoothstep", 0.25, 0.0) to false,
++            Triple("smoothstep", -0.5, 0.0) to false,
++            Triple("smoothstep", 1.5, 0.0) to false,
++            Triple("add", 1.5, 2.25) to true,
++            Triple("subtract", -1.5, 2.25) to true,
++        )
++        val expected = doubleArrayOf(3.75, -0.75, -1.5, 3.5, 0.0, 1.4142135623730951, -1.0, 3.0, 0.644217687237691, 0.7648421872844885, 2.5, 1.4142135623730951, 0.0, -2.0, 0.75, 2.0, -2.0, 0.0, 0.15625, 0.0, 1.0, 1.0, 0.0)
++        for ((i, case) in cases.withIndex()) {
++            val (op, a, b) = case.first
++            val value = single(BShaderNode("math",
++                mapOf("operation" to op, "a" to a, "b" to b,
++                    "clamp" to case.second)))["value"] as Double
++            close(expected[i], value, "math $op case $i")
++        }
++    }
++
++    @Test
++    fun materialNodesMatchGolden() {
++        val checker = BShaderNode("checker", mapOf("scale" to 5.0,
++            "color1" to BVec3(0.8, 0.8, 0.8), "color2" to BVec3(0.2, 0.2, 0.2)))
++        val checkerUvs = listOf(BVec2(0.1, 0.1), BVec2(0.3, 0.1),
++            BVec2(-0.1, 0.1), BVec2(1.0, 1.0))
++        val checkerColors = listOf(doubleArrayOf(0.8, 0.8, 0.8), doubleArrayOf(0.2, 0.2, 0.2),
++            doubleArrayOf(0.2, 0.2, 0.2), doubleArrayOf(0.8, 0.8, 0.8))
++        val checkerFacs = doubleArrayOf(0.0, 1.0,
++            1.0, 0.0)
++        for (i in checkerUvs.indices) {
++            val out = single(checker, uv = checkerUvs[i])
++            closeVec(checkerColors[i], out["color"] as BVec3, "checker $i")
++            close(checkerFacs[i], out["fac"] as Double, "checker fac $i")
++        }
++        val mapping = BShaderNode("mapping", mapOf(
++            "location" to BVec3(0.1, -0.2, 0.0),
++            "scale" to BVec3(2.0, 3.0, 1.0), "rotation_z" to 0.4))
++        val mappingUvs = listOf(BVec2(0.5, 0.5), BVec2(0.0, 0.0), BVec2(1.0, 0.25))
++        val mappingExpected = listOf(doubleArrayOf(0.6, 0.3), doubleArrayOf(0.26306651946009063, -1.4710098333129782), doubleArrayOf(1.813124750734373, -0.0013774031935133157))
++        for (i in mappingUvs.indices) {
++            closeVec2(mappingExpected[i],
++                single(mapping, uv = mappingUvs[i])["vector"] as BVec2, "mapping $i")
++        }
++        val stops = listOf(1.0 to BVec3(1.0, 1.0, 1.0),
++            0.0 to BVec3(0.0, 0.0, 0.0), 0.5 to BVec3(1.0, 0.5, 0.0))
++        val rampFacs = doubleArrayOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5)
++        val rampExpected = listOf(doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.5, 0.25, 0.0), doubleArrayOf(1.0, 0.5, 0.0), doubleArrayOf(1.0, 0.75, 0.5), doubleArrayOf(1.0, 1.0, 1.0), doubleArrayOf(1.0, 1.0, 1.0))
++        for (i in rampFacs.indices) {
++            val out = single(BShaderNode("color_ramp",
++                mapOf("stops" to stops, "fac" to rampFacs[i])))
++            closeVec(rampExpected[i], out["color"] as BVec3, "ramp $i")
++            close(1.0, out["alpha"] as Double, "ramp alpha $i")
++        }
++        close(2.9,
++            single(BShaderNode("mix", mapOf("fac" to 0.3, "a" to 2.0, "b" to 5.0)))
++                ["result"] as Double, "mix scalar")
++        closeVec(doubleArrayOf(1.0, 0.5, 0.25),
++            single(BShaderNode("mix", mapOf("fac" to 1.5, "a" to BVec3.ZERO,
++                "b" to BVec3(1.0, 0.5, 0.25))))["result"] as BVec3,
++            "mix color clamped")
++        val texcoord = single(BShaderNode("texcoord"), uv = BVec2(0.2, 0.8),
++            objectCoord = BVec3(1.0, 2.0, 3.0), normal = BVec3(0.0, 3.0, 4.0))
++        closeVec2(doubleArrayOf(0.2, 0.8),
++            texcoord["uv"] as BVec2, "texcoord uv")
++        closeVec(doubleArrayOf(1.0, 2.0, 3.0),
++            texcoord["object"] as BVec3, "texcoord object")
++        closeVec(doubleArrayOf(0.0, 0.6, 0.8),
++            texcoord["normal"] as BVec3, "texcoord normal")
++    }
++
++    @Test
++    fun principledMatchesGolden() {
++        val params = listOf(
++            mapOf<String, Any?>("base_color" to BVec3(0.8, 0.2, 0.1),
++                "roughness" to 0.3, "metallic" to 0.9, "alpha" to 0.8),
++            mapOf<String, Any?>("base_color" to BVec3(0.8, 0.2, 0.1),
++                "roughness" to 1.0, "metallic" to 0.0),
++            mapOf<String, Any?>("base_color" to BVec3(1.0, 1.0, 1.0),
++                "roughness" to 0.01, "metallic" to 1.0),
++            mapOf<String, Any?>("base_color" to BVec3(0.5, 0.5, 0.5),
++                "roughness" to 0.5, "metallic" to 0.0),
++        )
++        val expected = listOf(doubleArrayOf(5.710652267211187, 1.451241576890485, 0.741339795170368), doubleArrayOf(13.648736507508133, 1.749419683560152, 0.451797460930583), doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.017280917604183002, 0.004338526712853358, 0.002181461564298417), doubleArrayOf(0.25783100780887047, 0.06684507609859604, 0.03501408748021698), doubleArrayOf(0.3666249611506385, 0.04826503315175333, 0.01287856262391284), doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.18561001864598303, 0.050562571222417155, 0.0280546633184895), doubleArrayOf(7957747.07462324, 7957747.07462324, 7957747.07462324), doubleArrayOf(20306216.468384393, 10153108.234192196, 5076554.117096098), doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(1.0538015119593544e-08, 1.0538015119593544e-08, 1.0538015119593544e-08), doubleArrayOf(0.21008452488130186, 0.21008452488130186, 0.21008452488130186), doubleArrayOf(0.3466149731698828, 0.1733074865849414, 0.0866537432924707), doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.11367625435631314, 0.11367625435631314, 0.11367625435631314))
++        var i = 0
++        for (p in params) {
++            val node = BShaderNode("principled", p)
++            closeVec(expected[i++], single(node)["bsdf"] as BVec3, "principled $i")
++            closeVec(expected[i++], single(node, viewDir = BVec3(1.0, 0.0, 1.0),
++                lightDir = BVec3(-1.0, 0.0, 1.0),
++                lightColor = BVec3(2.0, 1.0, 0.5))["bsdf"] as BVec3,
++                "principled $i")
++            closeVec(expected[i++],
++                single(node, lightDir = BVec3(0.0, 0.0, -1.0))["bsdf"] as BVec3,
++                "principled $i")
++            closeVec(expected[i++], single(node, normal = BVec3(1.0, 0.0, 0.0),
++                lightDir = BVec3(1.0, 1.0, 0.0))["bsdf"] as BVec3,
++                "principled $i")
++        }
++    }
++
++    @Test
++    fun materialErrorsMatchGolden() {
++        fun message(block: () -> Unit): String {
++            try { block() } catch (e: Exception) { return e.message ?: "" }
++            fail("expected an exception"); return ""
++        }
++        assertEquals("material node cycle at 'a'", message {
++            BMaterialNodes(mapOf(
++                "a" to BShaderNode("mix", emptyMap(),
++                    mapOf("a" to ("b" to "result"))),
++                "b" to BShaderNode("mix", emptyMap(),
++                    mapOf("a" to ("a" to "result"))),
++                "output" to BShaderNode("output", emptyMap(),
++                    mapOf("surface" to ("a" to "result"))))).evaluate()
++        })
++        assertEquals("no node 'nope'", message {
++            BMaterialNodes(emptyMap(), output = "nope").evaluate()
++        })
++        assertEquals("unknown node type 'bogus'", message {
++            single(BShaderNode("bogus"))
++        })
++        assertEquals("unknown math operation 'bogus'", message {
++            single(BShaderNode("math", mapOf("operation" to "bogus")))
++        })
++        assertEquals("zero-length vector", message {
++            goldenGraph().evaluate(normal = BVec3.ZERO)
++        })
++    }
++
++    @Test
++    fun fcurveMatchesGolden() {
++        val frames = doubleArrayOf(-5.0, 0.0, 2.5, 5.0, 7.5, 10.0, 15.0, 20.0, 25.0)
++        val curves = mapOf(
++            "bezier_auto" to BFCurve("location", 0, listOf(
++                BFKeyframe(0.0, 0.0), BFKeyframe(10.0, 5.0),
++                BFKeyframe(20.0, 5.0))),
++            "bezier_handles" to BFCurve("location", 1, listOf(
++                BFKeyframe(0.0, 0.0, handleRight = 2.0 to 4.0),
++                BFKeyframe(10.0, 10.0, handleLeft = 8.0 to 6.0))),
++            "linear" to BFCurve("scale", 0, listOf(
++                BFKeyframe(0.0, 1.0, "linear"), BFKeyframe(10.0, 3.0, "linear"),
++                BFKeyframe(20.0, 2.0, "linear"))),
++            "constant" to BFCurve("scale", 1, listOf(
++                BFKeyframe(0.0, 1.0, "constant"),
++                BFKeyframe(10.0, 3.0, "constant"))),
++            "single" to BFCurve("scale", 2, listOf(BFKeyframe(4.0, 9.0))),
++            "unsorted" to BFCurve("location", 2, listOf(
++                BFKeyframe(10.0, 10.0, "linear"),
++                BFKeyframe(0.0, 0.0, "linear"))),
++        )
++        val expected = mapOf(
++            "bezier_auto" to doubleArrayOf(0.0, 0.0, 1.25, 2.5, 3.75, 5.0, 5.0, 5.0, 5.0),
++            "bezier_handles" to doubleArrayOf(0.0, 0.0, 3.025679011386673, 5.0, 6.974320988613325, 10.0, 10.0, 10.0, 10.0),
++            "linear" to doubleArrayOf(1.0, 1.0, 1.5, 2.0, 2.5, 3.0, 2.5, 2.0, 2.0),
++            "constant" to doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0, 3.0, 3.0, 3.0, 3.0),
++            "single" to doubleArrayOf(9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0),
++            "unsorted" to doubleArrayOf(0.0, 0.0, 2.5, 5.0, 7.5, 10.0, 10.0, 10.0, 10.0),
++        )
++        for ((name, curve) in curves) {
++            closeArray(expected.getValue(name),
++                DoubleArray(frames.size) { curve.valueAt(frames[it])!! },
++                "fcurve $name")
++        }
++        assertNull(BFCurve("scale", 2).valueAt(5.0))
++    }
++
++    @Test
++    fun nlaMatchesGolden() {
++        val action = BAction("Wave", listOf(
++            BFCurve("location", 0, listOf(
++                BFKeyframe(0.0, 0.0, "linear"), BFKeyframe(10.0, 10.0, "linear"))),
++            BFCurve("rotation_euler", 2, listOf(
++                BFKeyframe(0.0, 0.0), BFKeyframe(10.0, 1.0))),
++            BFCurve("scale", 0),
++        ))
++        val addAction = BAction("Lift", listOf(
++            BFCurve("location", 0, listOf(
++                BFKeyframe(0.0, 2.0, "linear"), BFKeyframe(5.0, 4.0, "linear"))),
++            BFCurve("location", 1, listOf(
++                BFKeyframe(0.0, -1.0, "constant"),
++                BFKeyframe(5.0, 3.0, "constant"))),
++        ))
++        val strips = listOf(
++            BNLAStrip(action, startFrame = 5.0, scale = 2.0, influence = 0.5,
++                blendIn = 4.0, blendOut = 4.0),
++            BNLAStrip(addAction, startFrame = 0.0, repeat = 3.0,
++                blendType = "add", influence = 0.25),
++            BNLAStrip(action, startFrame = 0.0, muted = true),
++        )
++        closeArray(doubleArrayOf(0.0, 10.0),
++            doubleArrayOf(action.frameRange.first, action.frameRange.second),
++            "action range")
++        closeArray(doubleArrayOf(0.0, 0.0),
++            BAction("Empty").frameRange.let {
++                doubleArrayOf(it.first, it.second) }, "empty action range")
++        val evaluated = action.evaluate(5.0)
++        close(5.0,
++            evaluated.getValue("location" to 0), "action location")
++        close(0.5,
++            evaluated.getValue("rotation_euler" to 2), "action rotation")
++        assertEquals(2, evaluated.size)
++
++        val frames = doubleArrayOf(0.0, 5.0, 7.0, 10.0, 15.0, 21.0, 25.0, 30.0)
++        val lengths = doubleArrayOf(20.0, 15.0, 10.0)
++        val ends = doubleArrayOf(25.0, 15.0, 10.0)
++        val influences = listOf(doubleArrayOf(0.0, 0.0, 0.25, 0.5, 0.5, 0.5, 0.0, 0.0), doubleArrayOf(0.25, 0.25, 0.25, 0.25, 0.25, 0.0, 0.0, 0.0), doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
++        val actionFrames = listOf(doubleArrayOf(-2.5, 0.0, 1.0, 2.5, 5.0, 8.0, 10.0, 10.0), doubleArrayOf(0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0), doubleArrayOf(0.0, 5.0, 7.0, 10.0, 10.0, 10.0, 10.0, 10.0))
++        for ((i, strip) in strips.withIndex()) {
++            close(lengths[i], strip.length, "strip $i length")
++            close(ends[i], strip.endFrame, "strip $i end")
++            closeArray(influences[i],
++                DoubleArray(frames.size) { strip.influenceAt(frames[it]) },
++                "strip $i influence")
++            closeArray(actionFrames[i],
++                DoubleArray(frames.size) { strip.actionFrame(frames[it]) },
++                "strip $i action frame")
++        }
++
++        val base = mapOf(("location" to 0) to 100.0, ("scale" to 1) to 2.0)
++        val expectedPoses = listOf(doubleArrayOf(100.5, -0.25, nan, 2.0), doubleArrayOf(100.5, -0.25, nan, 2.0), doubleArrayOf(75.95, -0.25, 0.09999999999999998, 2.0), doubleArrayOf(51.75, -0.25, 0.25, 2.0), doubleArrayOf(53.0, -0.25, 0.5, 2.0), doubleArrayOf(54.0, nan, 0.7999999999999998, 2.0), doubleArrayOf(100.0, nan, nan, 2.0), doubleArrayOf(100.0, nan, nan, 2.0))
++        val poseKeys = listOf("location" to 0, "location" to 1,
++            "rotation_euler" to 2, "scale" to 1)
++        for ((i, frame) in frames.withIndex()) {
++            val pose = bEvaluateNla(strips, frame, base)
++            for ((k, key) in poseKeys.withIndex()) {
++                val expected = expectedPoses[i][k]
++                if (expected.isNaN()) {
++                    assertTrue("pose $i $key absent", key !in pose)
++                } else {
++                    close(expected, pose.getValue(key), "pose $i $key")
++                }
++            }
++        }
++
++        val obj = BSceneObject("Posed", location = BVec3(1.0, 2.0, 3.0),
++            rotationEuler = BVec3(0.1, 0.2, 0.3))
++        bApplyPoseToObject(obj, mapOf(
++            ("location" to 1) to 9.0, ("rotation_euler" to 0) to -0.5,
++            ("scale" to 2) to 4.0, ("bogus" to 0) to 7.0,
++            ("location" to 5) to 7.0))
++        closeVec(doubleArrayOf(1.0, 9.0, 3.0), obj.location,
++            "applied location")
++        closeVec(doubleArrayOf(-0.5, 0.2, 0.3),
++            obj.rotationEuler, "applied rotation")
++        closeVec(doubleArrayOf(1.0, 1.0, 4.0), obj.scale, "applied scale")
++
++        try {
++            bEvaluateNla(listOf(BNLAStrip(action, 0.0, blendType = "bogus")), 1.0)
++            fail("expected an exception")
++        } catch (e: IllegalArgumentException) {
++            assertEquals("unknown blend type 'bogus'", e.message)
++        }
++    }
++
++    @Test
++    fun glueMathRoundTrips() {
++        // Matrix inverse and Euler extraction are host glue (not in the
++        // Python reference); they must round-trip the ported compose.
++        val matrix = bComposeTrs(BVec3(1.0, 2.0, 3.0),
++            BVec3(0.3, -0.2, 0.5), BVec3(2.0, 0.5, 1.5))
++        val product = matrix * matrix.inverse()!!
++        closeArray(BMat4.identity().m, product.m, "inverse product")
++        val euler = bEulerXyzFromMatrix(
++            bComposeTrs(BVec3.ZERO, BVec3(0.3, -0.2, 0.5)))
++        closeVec(doubleArrayOf(0.3, -0.2, 0.5), euler, "euler round trip")
++        val gimbal = bEulerXyzFromMatrix(
++            bComposeTrs(BVec3.ZERO, BVec3(0.4, Math.PI / 2, 0.9)))
++        closeArray(
++            bComposeTrs(BVec3.ZERO, BVec3(0.4, Math.PI / 2, 0.9)).m,
++            bComposeTrs(BVec3.ZERO, gimbal).m, "gimbal matrix round trip")
++        val gimbalNeg = bEulerXyzFromMatrix(
++            bComposeTrs(BVec3.ZERO, BVec3(0.4, -Math.PI / 2, 0.9)))
++        closeArray(
++            bComposeTrs(BVec3.ZERO, BVec3(0.4, -Math.PI / 2, 0.9)).m,
++            bComposeTrs(BVec3.ZERO, gimbalNeg).m,
++            "negative gimbal matrix round trip")
++        val quat = bComposeTrsQuat(BVec3.ZERO,
++            doubleArrayOf(0.0, 0.0, kotlin.math.sin(Math.PI / 4),
++                kotlin.math.cos(Math.PI / 4)), BVec3(1.0, 1.0, 1.0))
++        closeVec(doubleArrayOf(0.0, 0.0, Math.PI / 2),
++            bEulerXyzFromMatrix(quat), "quat z90 euler")
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/model/BlenderBakeTest.kt b/android/src/test/kotlin/app/absentmotion/model/BlenderBakeTest.kt
+new file mode 100644
+index 0000000..f4603ee
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/model/BlenderBakeTest.kt
+@@ -0,0 +1,265 @@
++package app.absentmotion.model
++
++import app.absentmotion.media.ModelAnimChannel
++import app.absentmotion.media.ModelAnimation
++import app.absentmotion.media.ModelBone
++import app.absentmotion.media.ModelBoneFrame
++import app.absentmotion.media.parseModel
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import java.util.Base64
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.sin
++
++/**
++ * Wiring tests for patch 0026: glTF animation/material data recovery
++ * in the reader, the NLA bake onto bone.<node>.xyz keyframes and the
++ * Principled tint bake.  Expected values are known by construction
++ * (identity bind, Z rotations), not copied from the implementation.
++ */
++class BlenderBakeTest {
++    private fun layer(endMs: Int = 2000) = Layer(XmlNode("model",
++        linkedMapOf("id" to "1", "startTime" to "0", "endTime" to "$endMs")))
++
++    private fun frame(
++        translation: FloatArray = floatArrayOf(0f, 0f, 0f),
++        rotation: FloatArray = floatArrayOf(0f, 0f, 0f, 1f),
++        prefix: FloatArray = FloatArray(16) { if (it % 5 == 0) 1f else 0f },
++    ) = ModelBoneFrame(prefix, translation, rotation, floatArrayOf(1f, 1f, 1f))
++
++    private fun zQuat(degrees: Double): FloatArray {
++        val half = Math.toRadians(degrees) / 2
++        return floatArrayOf(0f, 0f, sin(half).toFloat(), cos(half).toFloat())
++    }
++
++    private fun rotationChannel(node: Int, times: FloatArray,
++                                quats: List<FloatArray>,
++                                interpolation: String = "LINEAR") =
++        ModelAnimChannel(node, "rotation", times,
++            quats.flatMap { it.toList() }.toFloatArray(), 4, interpolation)
++
++    private fun keysOf(layer: Layer, id: String): List<Keyframe> =
++        layer.element(PropRef.shape(id))?.keyframes ?: emptyList()
++
++    private fun valueAt(keys: List<Keyframe>, t: Float): Double {
++        val key = keys.minByOrNull { abs(it.t - t) } ?: return Double.NaN
++        assertTrue("key near $t (nearest ${key.t})", abs(key.t - t) < 0.01f)
++        return key.v.toDouble()
++    }
++
++    private fun close(expected: Double, actual: Double, what: String) {
++        assertTrue("$what: expected $expected, got $actual",
++            abs(expected - actual) <= 0.01)
++    }
++
++    @Test
++    fun bakeWritesBoneTurnKeyframes() {
++        val bones = listOf(ModelBone(10, "root", -1), ModelBone(11, "tip", 0))
++        val frames = listOf(frame(), frame(floatArrayOf(1f, 0f, 0f)))
++        val animation = ModelAnimation("Wave", listOf(
++            rotationChannel(11, floatArrayOf(0f, 1f),
++                listOf(zQuat(0.0), zQuat(90.0))),
++            ModelAnimChannel(11, "translation", floatArrayOf(0f, 1f),
++                floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f), 3, "LINEAR"),
++        ))
++        val bake = layer().withBakedAnimation(bones, frames, animation, 10, false)
++        assertNotNull(bake)
++        bake!!
++        assertEquals(1, bake.bakedBones)
++        assertEquals(1, bake.skippedChannels)
++        val keys = keysOf(bake.layer, "bone.11.z")
++        close(0.0, valueAt(keys, 0f), "turn at 0s")
++        close(45.0, valueAt(keys, 0.25f), "turn at 0.5s of 2s layer")
++        close(90.0, valueAt(keys, 0.5f), "turn at 1s")
++        // Non-looping strip: pose returns to bind after the strip.
++        close(0.0, keys.last().v.toDouble(), "return to bind")
++        assertTrue("x/y axes stay unwritten",
++            keysOf(bake.layer, "bone.11.x").isEmpty() &&
++                keysOf(bake.layer, "bone.11.y").isEmpty())
++        assertTrue("root bone stays unwritten",
++            keysOf(bake.layer, "bone.10.z").isEmpty())
++    }
++
++    @Test
++    fun bakeLoopedRepeatsOverLayer() {
++        val bones = listOf(ModelBone(10, "root", -1))
++        val animation = ModelAnimation("Spin", listOf(
++            rotationChannel(10, floatArrayOf(0f, 1f),
++                listOf(zQuat(0.0), zQuat(90.0)))))
++        val bake = layer().withBakedAnimation(
++            bones, listOf(frame()), animation, 10, true)!!
++        val keys = keysOf(bake.layer, "bone.10.z")
++        close(45.0, valueAt(keys, 0.75f), "second cycle midpoint")
++        close(90.0, valueAt(keys, 1f), "layer end")
++    }
++
++    @Test
++    fun bakeDeltaIsRelativeToBindRotation() {
++        // Bind rotation Z90, animated identity -> Z90: the turn the
++        // C++ evaluator needs is Z-90 -> 0, not 0 -> Z90.
++        val bones = listOf(ModelBone(10, "root", -1))
++        val animation = ModelAnimation("Settle", listOf(
++            rotationChannel(10, floatArrayOf(0f, 1f),
++                listOf(zQuat(0.0), zQuat(90.0)))))
++        val bake = layer(1000).withBakedAnimation(
++            bones, listOf(frame(rotation = zQuat(90.0))), animation, 10, false)!!
++        val keys = keysOf(bake.layer, "bone.10.z")
++        close(-90.0, valueAt(keys, 0f), "turn at start")
++        close(0.0, valueAt(keys, 1f), "turn at end")
++    }
++
++    @Test
++    fun bakeAccountsForArmaturePrefix() {
++        // Root bone under an X-90 armature node (Blender glTF export):
++        // prefix * animated Z90 needs turn Z90 exactly.
++        val s = sin(Math.PI / 4).toFloat()
++        val c = cos(Math.PI / 4).toFloat()
++        // Column-major Rx(-90): rows [1,0,0; 0,0,1; 0,-1,0] with
++        // cos=0, sin=-1 substituted exactly.
++        val prefix = floatArrayOf(
++            1f, 0f, 0f, 0f,
++            0f, 0f, -1f, 0f,
++            0f, 1f, 0f, 0f,
++            0f, 0f, 0f, 1f)
++        assertTrue(abs(s - c) < 1e-6f)
++        val bones = listOf(ModelBone(10, "root", -1))
++        val animation = ModelAnimation("Wave", listOf(
++            rotationChannel(10, floatArrayOf(0f, 1f),
++                listOf(zQuat(0.0), zQuat(90.0)))))
++        val bake = layer(1000).withBakedAnimation(
++            bones, listOf(frame(prefix = prefix)), animation, 10, false)!!
++        val keys = keysOf(bake.layer, "bone.10.z")
++        close(0.0, valueAt(keys, 0f), "turn at start")
++        close(90.0, valueAt(keys, 1f), "turn at end")
++    }
++
++    @Test
++    fun bakeStepChannelHolds() {
++        val bones = listOf(ModelBone(10, "root", -1))
++        val animation = ModelAnimation("Snap", listOf(
++            rotationChannel(10, floatArrayOf(0f, 0.5f, 1f),
++                listOf(zQuat(0.0), zQuat(90.0), zQuat(0.0)), "STEP")))
++        val bake = layer(1000).withBakedAnimation(
++            bones, listOf(frame()), animation, 10, false)!!
++        val keys = keysOf(bake.layer, "bone.10.z")
++        close(0.0, valueAt(keys, 0.4f), "before step")
++        close(90.0, valueAt(keys, 0.5f), "at step")
++        assertTrue("step keys hold",
++            keys.drop(1).any { it.e == HoldEasing })
++    }
++
++    @Test
++    fun bakeCubicSplineChannel() {
++        val bones = listOf(ModelBone(10, "root", -1))
++        val zero = floatArrayOf(0f, 0f, 0f, 0f)
++        val animation = ModelAnimation("Ease", listOf(
++            rotationChannel(10, floatArrayOf(0f, 1f),
++                listOf(zero, zQuat(0.0), zero, zero, zQuat(90.0), zero),
++                "CUBICSPLINE")))
++        val bake = layer(1000).withBakedAnimation(
++            bones, listOf(frame()), animation, 10, false)!!
++        val keys = keysOf(bake.layer, "bone.10.z")
++        close(45.0, valueAt(keys, 0.5f), "hermite midpoint")
++        close(90.0, valueAt(keys, 1f), "end")
++    }
++
++    @Test
++    fun bakeRejectsUnusableInput() {
++        val bones = listOf(ModelBone(10, "root", -1))
++        val translationOnly = ModelAnimation("Move", listOf(
++            ModelAnimChannel(10, "translation", floatArrayOf(0f, 1f),
++                floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f), 3, "LINEAR")))
++        assertNull(layer().withBakedAnimation(
++            bones, listOf(frame()), translationOnly, 10, false))
++        assertNull(layer().withBakedAnimation(
++            emptyList(), emptyList(), translationOnly, 10, false))
++    }
++
++    @Test
++    fun principledTintMatchesHandComputation() {
++        // Diffuse white (1/pi) + dielectric specular, times pi, clamps
++        // to white; fully metallic rough: spec (1/pi)/4, times pi = 1/4.
++        assertEquals(0xffffffff.toInt(), principledTintArgb(0f, 1f))
++        assertEquals(0xff404040.toInt(), principledTintArgb(1f, 1f))
++    }
++
++    @Test
++    fun gltfReaderRecoversAnimationAndPbr() {
++        fun floats(vararg v: Float) = ByteBuffer.allocate(v.size * 4)
++            .order(ByteOrder.LITTLE_ENDIAN).apply { v.forEach { putFloat(it) } }
++            .array()
++        fun shorts(vararg v: Int) = ByteBuffer.allocate(v.size * 2)
++            .order(ByteOrder.LITTLE_ENDIAN).apply { v.forEach { putShort(it.toShort()) } }
++            .array()
++        val positions = floats(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
++        val joints = byteArrayOf(0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
++        val weights = floats(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f)
++        val indices = shorts(0, 1, 2)
++        val times = floats(0f, 1f)
++        val rotations = floats(0f, 0f, 0f, 1f,
++            0f, 0f, sin(Math.PI / 4).toFloat(), cos(Math.PI / 4).toFloat())
++        val parts = listOf(positions, joints, weights, indices, times, rotations)
++        val offsets = parts.runningFold(0) { acc, part -> acc + part.size }
++        val data = parts.fold(ByteArray(0)) { acc, part -> acc + part }
++        val uri = "data:application/octet-stream;base64," +
++            Base64.getEncoder().encodeToString(data)
++        fun view(i: Int) =
++            """{"buffer":0,"byteOffset":${offsets[i]},"byteLength":${parts[i].size}}"""
++        val json = """
++            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
++             "nodes":[{"mesh":0,"skin":0},
++                      {"name":"root","translation":[0,1,0],"children":[2]},
++                      {"name":"tip","translation":[1,0,0]}],
++             "meshes":[{"primitives":[{"attributes":
++               {"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},
++               "indices":3,"material":0}]}],
++             "materials":[{"name":"paint","pbrMetallicRoughness":
++               {"baseColorFactor":[0.5,0.25,1,1],
++                "metallicFactor":0.8,"roughnessFactor":0.35}}],
++             "skins":[{"joints":[1,2]}],
++             "animations":[{"name":"Wave",
++               "channels":[{"sampler":0,"target":{"node":2,"path":"rotation"}}],
++               "samplers":[{"input":4,"output":5,"interpolation":"LINEAR"}]}],
++             "buffers":[{"byteLength":${data.size},"uri":"$uri"}],
++             "bufferViews":[${(0..5).joinToString(",") { view(it) }}],
++             "accessors":[
++               {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
++               {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},
++               {"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},
++               {"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"},
++               {"bufferView":4,"componentType":5126,"count":2,"type":"SCALAR"},
++               {"bufferView":5,"componentType":5126,"count":2,"type":"VEC4"}]}
++        """.trimIndent()
++        val mesh = parseModel("wave.gltf", json.toByteArray(), { null }, skin = true)
++        assertEquals(1, mesh.triangleCount)
++        assertEquals(listOf("root", "tip"), mesh.skin!!.bones.map { it.name })
++        assertEquals(2, mesh.boneFrames.size)
++        assertEquals(1f, mesh.boneFrames[1].translation[0], 1e-6f)
++        assertEquals(1, mesh.animations.size)
++        val animation = mesh.animations[0]
++        assertEquals("Wave", animation.name)
++        assertEquals(1f, animation.duration, 1e-6f)
++        val channel = animation.channels.single()
++        assertEquals(2, channel.node)
++        assertEquals("rotation", channel.path)
++        assertEquals(4, channel.components)
++        val material = mesh.materials.single()
++        assertTrue(material.pbr)
++        assertEquals(0.8f, material.metallic, 1e-6f)
++        assertEquals(0.35f, material.roughness, 1e-6f)
++        assertEquals(0.5f, material.baseColor[0], 1e-6f)
++
++        // And the recovered animation bakes onto the tip bone.
++        val bake = layer(1000).withBakedAnimation(
++            mesh.skin!!.bones, mesh.boneFrames, animation, 10, false)
++        assertNotNull(bake)
++        close(90.0, valueAt(keysOf(bake!!.layer, "bone.2.z"), 1f),
++            "baked tip turn")
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/media/BlenderCore.kt b/shared/kotlin/app/absentmotion/media/BlenderCore.kt
+index 5d62f9e..5c72e02 100644
+--- a/shared/kotlin/app/absentmotion/media/BlenderCore.kt
++++ b/shared/kotlin/app/absentmotion/media/BlenderCore.kt
+@@ -17,10 +17,10 @@ import kotlin.math.sqrt
+  * whose layer carries a modifier stack; the stack itself is authored in
+  * the model panel and stored in the layer's `modifiers` attribute.
+  *
+- * Not ported yet (no host entry point reaches them): Scene/SceneObject
+- * evaluation, MaterialNodes, FCurve/Action/NLA and render tiling. Pose
+- * evaluation and shading run in C++ (shared/cpp/model.cpp), and the host
+- * has no NLA strip authoring or material-node graph yet.
++ * Scene/SceneObject, MaterialNodes and FCurve/Action/NLA are ported
++ * in BlenderSceneCore.kt (patch 0026) and reached through the glTF
++ * animation bake and the Principled tint bake.  Render tiling stays
++ * Python-only (no host entry point reaches it).
+  *
+  * Conventions follow the Python original: Z up, right-handed, Euler XYZ
+  * order, matrices are 4x4 row-major applied as M @ [x, y, z, 1].
+@@ -976,5 +976,7 @@ fun Mesh.withBlenderModifiers(stack: List<BModifierSpec>): Mesh {
+         outParts.toIntArray(),
+         materials,
+         outSkin,
++        animations,
++        boneFrames,
+     )
+ }
+diff --git a/shared/kotlin/app/absentmotion/media/BlenderSceneCore.kt b/shared/kotlin/app/absentmotion/media/BlenderSceneCore.kt
+new file mode 100644
+index 0000000..dfeaf38
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/media/BlenderSceneCore.kt
+@@ -0,0 +1,607 @@
++package app.absentmotion.media
++
++import kotlin.math.abs
++import kotlin.math.asin
++import kotlin.math.atan2
++import kotlin.math.cos
++import kotlin.math.floor
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++/**
++ * Blender scene/material/animation core, ported 1:1 (double precision)
++ * from the Python reference in editor/foundation/blender.py:
++ * Scene/SceneObject evaluation, MaterialNodes shader-graph evaluation
++ * and FCurve/Action/NLAStrip blending.  The mesh/modifier half of the
++ * same reference lives in BlenderCore.kt (patch 0022).
++ *
++ * Wired into the host through the glTF animation bake
++ * (model/BlenderBake.kt): imported glTF rotation channels become
++ * FCurves in an Action, an NLAStrip evaluates them over the layer, the
++ * pose is written onto BSceneObjects mirroring the bone hierarchy and
++ * worldMatrices() yields the animated world transforms from which the
++ * bone.<node>.xyz keyframes are derived.  MaterialNodes is reached
++ * from the textures panel's Principled tint bake, which evaluates the
++ * imported material's glTF metallic/roughness through the principled
++ * node.  Render tiling stays Python-only (no host entry point).
++ *
++ * Conventions follow the Python original: Z up, right-handed, Euler
++ * XYZ order (Rz @ Ry @ Rx), frames (not seconds) for animation,
++ * matrices 4x4 row-major applied as M @ [x, y, z, 1].  Python errors
++ * map to IllegalArgumentException (ValueError) and
++ * NoSuchElementException (KeyError) with the same message text.
++ */
++
++data class BVec2(val x: Double, val y: Double)
++
++// ---------------------------------------------------------------------------
++// Scene graph
++// ---------------------------------------------------------------------------
++
++class BSceneObject(
++    val name: String,
++    val type: String = "MESH", // MESH | CAMERA | LIGHT | EMPTY | CURVE
++    var location: BVec3 = BVec3.ZERO,
++    var rotationEuler: BVec3 = BVec3.ZERO,
++    var scale: BVec3 = BVec3(1.0, 1.0, 1.0),
++    val parent: String? = null,
++    val mesh: BMesh? = null,
++    val modifiers: List<BModifierSpec> = emptyList(),
++    val material: BMaterialNodes? = null,
++    val hideRender: Boolean = false,
++    val parentInverse: BMat4? = null,
++) {
++    fun localMatrix(): BMat4 = bComposeTrs(location, rotationEuler, scale)
++}
++
++class BScene(
++    val name: String = "Scene",
++    val objects: List<BSceneObject> = emptyList(),
++    val frameCurrent: Int = 1,
++    val fps: Double = 24.0,
++    val resolution: Pair<Int, Int> = 1920 to 1080,
++    val camera: String? = null,
++) {
++    fun `object`(name: String): BSceneObject =
++        objects.firstOrNull { it.name == name }
++            ?: throw NoSuchElementException("no object '$name'")
++
++    /** Parents before children (depsgraph topological order). */
++    fun evaluationOrder(): List<BSceneObject> {
++        val byName = objects.associateBy { it.name }
++        if (byName.size != objects.size) {
++            throw IllegalArgumentException("duplicate object names")
++        }
++        val order = ArrayList<BSceneObject>()
++        val state = HashMap<String, Int>()
++
++        fun visit(o: BSceneObject, stack: List<String>) {
++            if (state[o.name] == 2) return
++            if (state[o.name] == 1) {
++                throw IllegalArgumentException(
++                    "parent cycle: " + (stack + o.name).joinToString(" -> "))
++            }
++            state[o.name] = 1
++            if (o.parent != null) {
++                val parent = byName[o.parent]
++                    ?: throw IllegalArgumentException(
++                        "${o.name}: unknown parent '${o.parent}'")
++                visit(parent, stack + o.name)
++            }
++            state[o.name] = 2
++            order += o
++        }
++
++        for (o in objects) visit(o, emptyList())
++        return order
++    }
++
++    fun worldMatrices(): Map<String, BMat4> {
++        val world = LinkedHashMap<String, BMat4>()
++        for (o in evaluationOrder()) {
++            var m = o.localMatrix()
++            if (o.parent != null) {
++                var pm = world.getValue(o.parent)
++                if (o.parentInverse != null) pm = pm * o.parentInverse
++                m = pm * m
++            }
++            world[o.name] = m
++        }
++        return world
++    }
++
++    /** World-space meshes after each object's modifier stack, for
++     *  renderable mesh objects. */
++    fun evaluatedMeshes(): Map<String, BMesh> {
++        val world = worldMatrices()
++        val out = LinkedHashMap<String, BMesh>()
++        for (o in objects) {
++            if (o.type != "MESH" || o.mesh == null || o.hideRender) continue
++            val m = applyBModifierStack(o.mesh, o.modifiers)
++            out[o.name] = m.transformed(world.getValue(o.name))
++        }
++        return out
++    }
++}
++
++// ---------------------------------------------------------------------------
++// Material node evaluation
++// ---------------------------------------------------------------------------
++
++class BShaderNode(
++    val type: String,
++    val params: Map<String, Any?> = emptyMap(),
++    /** socket -> (node name, socket) */
++    val inputs: Map<String, Pair<String, String>> = emptyMap(),
++)
++
++private fun bNorm(a: BVec3): BVec3 {
++    val n = sqrt(a.dot(a))
++    if (n == 0.0) throw IllegalArgumentException("zero-length vector")
++    return BVec3(a.x / n, a.y / n, a.z / n)
++}
++
++private fun asDouble(value: Any?, default: Double): Double = when (value) {
++    is Number -> value.toDouble()
++    else -> default
++}
++
++private fun asVec3(value: Any?, default: BVec3): BVec3 = when (value) {
++    is BVec3 -> value
++    is BVec2 -> BVec3(value.x, value.y, 0.0)
++    else -> default
++}
++
++private fun asVec2(value: Any?, default: BVec2): BVec2 = when (value) {
++    is BVec2 -> value
++    is BVec3 -> BVec2(value.x, value.y)
++    else -> default
++}
++
++/** Python float % : sign follows the divisor (fmod, then adjust). */
++private fun pyMod(a: Double, b: Double): Double {
++    var mod = a % b
++    if (mod != 0.0 && (b < 0) != (mod < 0)) mod += b
++    return mod
++}
++
++class BMaterialNodes(
++    val nodes: Map<String, BShaderNode>,
++    val output: String = "output",
++) {
++    private class Ctx(
++        val uv: BVec2,
++        val obj: BVec3,
++        val normal: BVec3,
++        val view: BVec3,
++        val light: BVec3,
++        val lightColor: BVec3,
++    )
++
++    fun evaluate(
++        uv: BVec2 = BVec2(0.0, 0.0),
++        objectCoord: BVec3 = BVec3.ZERO,
++        normal: BVec3 = BVec3(0.0, 0.0, 1.0),
++        viewDir: BVec3 = BVec3(0.0, 0.0, 1.0),
++        lightDir: BVec3 = BVec3(0.0, 0.0, 1.0),
++        lightColor: BVec3 = BVec3(1.0, 1.0, 1.0),
++    ): Map<String, Any?> {
++        val ctx = Ctx(uv, objectCoord, bNorm(normal), bNorm(viewDir),
++            bNorm(lightDir), lightColor)
++        return eval(output, ctx, HashMap(), emptyList())
++    }
++
++    private fun input(
++        node: BShaderNode, socket: String, default: Any?, ctx: Ctx,
++        cache: MutableMap<String, Map<String, Any?>>, stack: List<String>,
++    ): Any? {
++        val src = node.inputs[socket]
++        if (src != null) return eval(src.first, ctx, cache, stack)[src.second]
++        return node.params[socket] ?: default
++    }
++
++    private fun eval(
++        name: String, ctx: Ctx,
++        cache: MutableMap<String, Map<String, Any?>>, stack: List<String>,
++    ): Map<String, Any?> {
++        cache[name]?.let { return it }
++        if (name in stack) {
++            throw IllegalArgumentException("material node cycle at '$name'")
++        }
++        val node = nodes[name]
++            ?: throw NoSuchElementException("no node '$name'")
++        val nextStack = stack + name
++        fun inp(socket: String, default: Any?) =
++            input(node, socket, default, ctx, cache, nextStack)
++        val out: Map<String, Any?> = when (node.type) {
++            "value" -> mapOf("value" to asDouble(node.params["value"], 0.0))
++            "rgb" -> mapOf("color" to asVec3(node.params["color"],
++                BVec3(1.0, 1.0, 1.0)))
++            "texcoord" -> mapOf("uv" to ctx.uv, "object" to ctx.obj,
++                "normal" to ctx.normal)
++            "mapping" -> {
++                val v = asVec2(inp("vector", ctx.uv), ctx.uv)
++                val loc = asVec3(node.params["location"], BVec3.ZERO)
++                val scl = asVec3(node.params["scale"], BVec3(1.0, 1.0, 1.0))
++                val rot = asDouble(node.params["rotation_z"], 0.0)
++                val x = (v.x - 0.5) * scl.x
++                val y = (v.y - 0.5) * scl.y
++                val c = cos(rot)
++                val s = sin(rot)
++                mapOf("vector" to BVec2(x * c - y * s + 0.5 + loc.x,
++                    x * s + y * c + 0.5 + loc.y))
++            }
++            "checker" -> {
++                val v = asVec2(inp("vector", ctx.uv), ctx.uv)
++                val scale = asDouble(inp("scale", 5.0), 5.0)
++                val cellSum = floor(v.x * scale) + floor(v.y * scale)
++                val cell = ((cellSum % 2.0) + 2.0) % 2.0
++                val c1 = asVec3(inp("color1", BVec3(0.8, 0.8, 0.8)),
++                    BVec3(0.8, 0.8, 0.8))
++                val c2 = asVec3(inp("color2", BVec3(0.2, 0.2, 0.2)),
++                    BVec3(0.2, 0.2, 0.2))
++                mapOf("color" to if (cell == 0.0) c1 else c2, "fac" to cell)
++            }
++            "math" -> {
++                val a = asDouble(inp("a", 0.0), 0.0)
++                val b = asDouble(inp("b", 0.0), 0.0)
++                val op = node.params["operation"] as? String ?: "add"
++                var v = when (op) {
++                    "add" -> a + b
++                    "subtract" -> a - b
++                    "multiply" -> a * b
++                    "divide" -> if (b != 0.0) a / b else 0.0
++                    "power" -> a.pow(b)
++                    "min" -> min(a, b)
++                    "max" -> max(a, b)
++                    "sin" -> sin(a)
++                    "cos" -> cos(a)
++                    "abs" -> abs(a)
++                    "sqrt" -> sqrt(max(a, 0.0))
++                    "floor" -> floor(a)
++                    "fract" -> a - floor(a)
++                    "modulo" -> if (b != 0.0) pyMod(a, b) else 0.0
++                    "smoothstep" -> {
++                        val x = max(0.0, min(1.0, a))
++                        x * x * (3 - 2 * x)
++                    }
++                    else -> throw IllegalArgumentException(
++                        "unknown math operation '$op'")
++                }
++                if (node.params["clamp"] == true) v = max(0.0, min(1.0, v))
++                mapOf("value" to v)
++            }
++            "mix" -> {
++                val fac = max(0.0, min(1.0, asDouble(inp("fac", 0.5), 0.5)))
++                val a = inp("a", BVec3.ZERO)
++                val b = inp("b", BVec3(1.0, 1.0, 1.0))
++                if (a is Number) {
++                    val av = a.toDouble()
++                    val bv = asDouble(b, 0.0)
++                    mapOf("result" to av + (bv - av) * fac)
++                } else {
++                    val av = asVec3(a, BVec3.ZERO)
++                    val bv = asVec3(b, BVec3(1.0, 1.0, 1.0))
++                    mapOf("result" to BVec3(
++                        av.x + (bv.x - av.x) * fac,
++                        av.y + (bv.y - av.y) * fac,
++                        av.z + (bv.z - av.z) * fac))
++                }
++            }
++            "color_ramp" -> {
++                val fac = max(0.0, min(1.0, asDouble(inp("fac", 0.5), 0.5)))
++                @Suppress("UNCHECKED_CAST")
++                val rawStops = node.params["stops"]
++                    as? List<Pair<Double, BVec3>>
++                val stops = (rawStops ?: listOf(
++                    0.0 to BVec3.ZERO, 1.0 to BVec3(1.0, 1.0, 1.0)))
++                    .sortedWith(compareBy({ it.first }, { it.second.x },
++                        { it.second.y }, { it.second.z }))
++                var color = stops.last().second
++                for (i in 0 until stops.size - 1) {
++                    val (p0, c0) = stops[i]
++                    val (p1, c1) = stops[i + 1]
++                    if (fac in p0..p1) {
++                        val u = if (p1 == p0) 0.0 else (fac - p0) / (p1 - p0)
++                        color = BVec3(
++                            c0.x + (c1.x - c0.x) * u,
++                            c0.y + (c1.y - c0.y) * u,
++                            c0.z + (c1.z - c0.z) * u)
++                        break
++                    }
++                }
++                mapOf("color" to color, "alpha" to 1.0)
++            }
++            "principled" -> mapOf("bsdf" to principled(node, ctx) { s, d ->
++                inp(s, d)
++            })
++            "output" -> mapOf("color" to inp("surface", BVec3.ZERO))
++            else -> throw IllegalArgumentException(
++                "unknown node type '${node.type}'")
++        }
++        cache[name] = out
++        return out
++    }
++
++    /** Lambert diffuse + GGX specular for one directional light. */
++    private fun principled(
++        node: BShaderNode, ctx: Ctx, inp: (String, Any?) -> Any?,
++    ): BVec3 {
++        val base = asVec3(inp("base_color", BVec3(0.8, 0.8, 0.8)),
++            BVec3(0.8, 0.8, 0.8))
++        val roughness = max(0.01, min(1.0, asDouble(inp("roughness", 0.5), 0.5)))
++        val metallic = max(0.0, min(1.0, asDouble(inp("metallic", 0.0), 0.0)))
++        val alpha = asDouble(inp("alpha", 1.0), 1.0)
++        val n = ctx.normal
++        val v = ctx.view
++        val l = ctx.light
++        val ndl = max(0.0, n.dot(l))
++        if (ndl <= 0.0) return BVec3.ZERO
++        val ndv = max(1e-6, n.dot(v))
++        val h = bNorm(v + l)
++        val ndh = max(0.0, n.dot(h))
++        val vdh = max(0.0, v.dot(h))
++        val a2 = (roughness * roughness).pow(2)
++        val denom = ndh * ndh * (a2 - 1) + 1
++        val dGgx = if (denom != 0.0) a2 / (Math.PI * denom * denom) else 0.0
++        val k = (roughness + 1).pow(2) / 8
++        val g = (ndl / (ndl * (1 - k) + k)) * (ndv / (ndv * (1 - k) + k))
++        fun channel(baseC: Double, lightC: Double): Double {
++            val f0 = 0.04 * (1 - metallic) + baseC * metallic
++            val fresnel = f0 + (1 - f0) * (1 - vdh).pow(5)
++            val spec = dGgx * g * fresnel / max(4 * ndv * ndl, 1e-9)
++            val diffuse = baseC * (1 - metallic) / Math.PI
++            return (diffuse + spec) * ndl * lightC * alpha
++        }
++        return BVec3(channel(base.x, ctx.lightColor.x),
++            channel(base.y, ctx.lightColor.y),
++            channel(base.z, ctx.lightColor.z))
++    }
++}
++
++// ---------------------------------------------------------------------------
++// Actions & NLA
++// ---------------------------------------------------------------------------
++
++class BFKeyframe(
++    val frame: Double,
++    val value: Double,
++    val interp: String = "bezier", // constant | linear | bezier
++    val handleLeft: Pair<Double, Double>? = null, // absolute (frame, value)
++    val handleRight: Pair<Double, Double>? = null,
++)
++
++class BFCurve(
++    val dataPath: String,
++    val index: Int = 0,
++    keyframes: List<BFKeyframe> = emptyList(),
++) {
++    val keyframes: List<BFKeyframe> = keyframes.sortedBy { it.frame }
++
++    fun valueAt(frame: Double): Double? {
++        val kfs = keyframes
++        if (kfs.isEmpty()) return null
++        if (frame <= kfs.first().frame) return kfs.first().value
++        if (frame >= kfs.last().frame) return kfs.last().value
++        for (i in 0 until kfs.size - 1) {
++            val a = kfs[i]
++            val b = kfs[i + 1]
++            if (frame >= a.frame && frame < b.frame) {
++                if (a.interp == "constant") return a.value
++                if (a.interp == "linear") {
++                    val u = (frame - a.frame) / (b.frame - a.frame)
++                    return a.value + (b.value - a.value) * u
++                }
++                // bezier with absolute handles (auto handles = thirds)
++                val span = b.frame - a.frame
++                val p1 = a.handleRight ?: (a.frame + span / 3 to
++                    a.value + (b.value - a.value) / 3)
++                val p2 = b.handleLeft ?: (b.frame - span / 3 to
++                    b.value - (b.value - a.value) / 3)
++                // solve x(u)=frame by bisection (monotonic for sane handles)
++                var lo = 0.0
++                var hi = 1.0
++                repeat(60) {
++                    val u = (lo + hi) / 2
++                    val w = 1 - u
++                    val x = w.pow(3) * a.frame + 3 * w * w * u * p1.first +
++                        3 * w * u * u * p2.first + u.pow(3) * b.frame
++                    if (x < frame) lo = u else hi = u
++                }
++                val u = (lo + hi) / 2
++                val w = 1 - u
++                return w.pow(3) * a.value + 3 * w * w * u * p1.second +
++                    3 * w * u * u * p2.second + u.pow(3) * b.value
++            }
++        }
++        return kfs.last().value
++    }
++}
++
++class BAction(
++    val name: String,
++    val fcurves: List<BFCurve> = emptyList(),
++) {
++    val frameRange: Pair<Double, Double>
++        get() {
++            val frames = fcurves.flatMap { fc -> fc.keyframes.map { it.frame } }
++            return if (frames.isEmpty()) 0.0 to 0.0
++            else frames.min() to frames.max()
++        }
++
++    /** {(dataPath, index): value} at a frame. */
++    fun evaluate(frame: Double): Map<Pair<String, Int>, Double> =
++        fcurves.filter { it.keyframes.isNotEmpty() }
++            .associate { (it.dataPath to it.index) to it.valueAt(frame)!! }
++}
++
++class BNLAStrip(
++    val action: BAction,
++    val startFrame: Double,
++    val scale: Double = 1.0, // strip length = action length * scale
++    val repeat: Double = 1.0,
++    val blendType: String = "replace", // replace | add
++    val influence: Double = 1.0,
++    val blendIn: Double = 0.0, // frames
++    val blendOut: Double = 0.0,
++    val muted: Boolean = false,
++) {
++    val length: Double
++        get() {
++            val (a0, a1) = action.frameRange
++            return (a1 - a0) * scale * repeat
++        }
++
++    val endFrame: Double get() = startFrame + length
++
++    fun influenceAt(frame: Double): Double {
++        if (muted || frame < startFrame || frame > endFrame) return 0.0
++        var w = influence
++        if (blendIn > 0) {
++            w *= max(0.0, min(1.0, (frame - startFrame) / blendIn))
++        }
++        if (blendOut > 0) {
++            w *= max(0.0, min(1.0, (endFrame - frame) / blendOut))
++        }
++        return w
++    }
++
++    fun actionFrame(frame: Double): Double {
++        val (a0, a1) = action.frameRange
++        val span = a1 - a0
++        if (span == 0.0) return a0
++        val local = (frame - startFrame) / scale
++        return a0 + if (repeat > 1) pyMod(local, span) else min(local, span)
++    }
++}
++
++/** Blend strips bottom-to-top over a base pose dict. */
++fun bEvaluateNla(
++    strips: List<BNLAStrip>, frame: Double,
++    basePose: Map<Pair<String, Int>, Double>? = null,
++): Map<Pair<String, Int>, Double> {
++    val pose = LinkedHashMap(basePose ?: emptyMap())
++    for (strip in strips) {
++        val w = strip.influenceAt(frame)
++        if (w <= 0) continue
++        val values = strip.action.evaluate(strip.actionFrame(frame))
++        for ((key, v) in values) {
++            when (strip.blendType) {
++                "add" -> pose[key] = (pose[key] ?: 0.0) + v * w
++                "replace" -> pose[key] = (pose[key] ?: v) * (1 - w) + v * w
++                else -> throw IllegalArgumentException(
++                    "unknown blend type '${strip.blendType}'")
++            }
++        }
++    }
++    return pose
++}
++
++/** Write location/rotation_euler/scale channels of a pose onto an
++ *  object (returns the object). */
++fun bApplyPoseToObject(
++    obj: BSceneObject, pose: Map<Pair<String, Int>, Double>,
++): BSceneObject {
++    for ((key, v) in pose) {
++        val (path, index) = key
++        if (index !in 0..2) continue
++        when (path) {
++            "location" -> obj.location = obj.location.withAxis(index, v)
++            "rotation_euler" ->
++                obj.rotationEuler = obj.rotationEuler.withAxis(index, v)
++            "scale" -> obj.scale = obj.scale.withAxis(index, v)
++        }
++    }
++    return obj
++}
++
++// ---------------------------------------------------------------------------
++// Host glue (not in the Python reference): matrix inverse, quaternion
++// composition and Euler extraction for the glTF animation bake.  The
++// bake must express an animated glTF node rotation as the bone turn
++// the C++ pose evaluator applies (local * Rz @ Ry @ Rx, degrees), so
++// it needs delta = bindLocal^-1 @ animatedLocal and its XYZ Euler.
++// ---------------------------------------------------------------------------
++
++/** General 4x4 inverse (Gauss-Jordan with partial pivoting), or null
++ *  when singular. */
++fun BMat4.inverse(): BMat4? {
++    val a = Array(4) { r ->
++        DoubleArray(8) { c -> if (c < 4) this[r, c] else if (c - 4 == r) 1.0 else 0.0 }
++    }
++    for (col in 0..3) {
++        var pivot = col
++        for (r in col + 1..3) if (abs(a[r][col]) > abs(a[pivot][col])) pivot = r
++        if (abs(a[pivot][col]) < 1e-15) return null
++        if (pivot != col) {
++            val tmp = a[col]; a[col] = a[pivot]; a[pivot] = tmp
++        }
++        val d = a[col][col]
++        for (c in 0..7) a[col][c] /= d
++        for (r in 0..3) {
++            if (r == col) continue
++            val f = a[r][col]
++            if (f == 0.0) continue
++            for (c in 0..7) a[r][c] -= f * a[col][c]
++        }
++    }
++    return BMat4(DoubleArray(16) { a[it / 4][4 + it % 4] })
++}
++
++/** T @ R(quat xyzw) @ S as a row-major BMat4 (glTF node local). */
++fun bComposeTrsQuat(location: BVec3, quat: DoubleArray, scale: BVec3): BMat4 {
++    require(quat.size == 4) { "quaternion needs 4 components" }
++    val len = sqrt(quat.sumOf { it * it })
++    val (x, y, z, w) = if (len > 0) {
++        listOf(quat[0] / len, quat[1] / len, quat[2] / len, quat[3] / len)
++    } else listOf(0.0, 0.0, 0.0, 1.0)
++    val rot = BMat4(doubleArrayOf(
++        1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 0.0,
++        2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 0.0,
++        2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), 0.0,
++        0.0, 0.0, 0.0, 1.0))
++    val scl = BMat4(doubleArrayOf(
++        scale.x, 0.0, 0.0, 0.0, 0.0, scale.y, 0.0, 0.0,
++        0.0, 0.0, scale.z, 0.0, 0.0, 0.0, 0.0, 1.0))
++    val trn = BMat4(doubleArrayOf(
++        1.0, 0.0, 0.0, location.x, 0.0, 1.0, 0.0, location.y,
++        0.0, 0.0, 1.0, location.z, 0.0, 0.0, 0.0, 1.0))
++    return trn * (rot * scl)
++}
++
++/** XYZ Euler (radians, Rz @ Ry @ Rx) of the rotation part of [matrix],
++ *  with columns normalised first so a uniform/axis scale does not leak
++ *  into the angles.  Near gimbal lock (|Ry| = 90 degrees) the Z angle
++ *  is folded into X, matching the matrix either way. */
++fun bEulerXyzFromMatrix(matrix: BMat4): BVec3 {
++    fun col(c: Int): BVec3 {
++        val v = BVec3(matrix[0, c], matrix[1, c], matrix[2, c])
++        val l = v.length()
++        return if (l > 0) v * (1.0 / l) else v
++    }
++    val c0 = col(0)
++    val c1 = col(1)
++    val c2 = col(2)
++    // R = Rz Ry Rx: R[2][0] = -sin(ry), R[2][1] = cos(ry) sin(rx),
++    // R[2][2] = cos(ry) cos(rx), R[1][0] = cos(ry) sin(rz),
++    // R[0][0] = cos(ry) cos(rz).
++    val ry = asin((-c0.z).coerceIn(-1.0, 1.0))
++    return if (abs(cos(ry)) > 1e-9) {
++        BVec3(atan2(c1.z, c2.z), ry, atan2(c0.y, c0.x))
++    } else {
++        // Gimbal lock: R[0][1]/R[1][1] carry rx - rz (ry = +90) or
++        // rx + rz (ry = -90); fold it into rx with rz = 0.
++        val sign = if (ry >= 0) 1.0 else -1.0
++        BVec3(atan2(sign * c1.x, c1.y), ry, 0.0)
++    }
++}
++
++/** Row-major BMat4 from a column-major 16-float matrix (glTF/host
++ *  skin locals are stored column-major). */
++fun bMat4FromColumnMajor(values: FloatArray, offset: Int = 0): BMat4 =
++    BMat4(DoubleArray(16) { i ->
++        values[offset + (i % 4) * 4 + i / 4].toDouble()
++    })
+diff --git a/shared/kotlin/app/absentmotion/media/MediaLibrary.kt b/shared/kotlin/app/absentmotion/media/MediaLibrary.kt
+index 8a27215..e62dd27 100644
+--- a/shared/kotlin/app/absentmotion/media/MediaLibrary.kt
++++ b/shared/kotlin/app/absentmotion/media/MediaLibrary.kt
+@@ -177,7 +177,9 @@ internal fun modelFiles(resolver: ContentResolver, uri: String): Pair<ByteArray,
+     }
+ }
+ 
+-class ModelFacts(val materials: List<ModelMaterial>, val bones: List<ModelBone>, val pictures: List<Bitmap?>)
++class ModelFacts(val materials: List<ModelMaterial>, val bones: List<ModelBone>, val pictures: List<Bitmap?>,
++                 val animations: List<ModelAnimation> = emptyList(),
++                 val boneFrames: List<ModelBoneFrame> = emptyList())
+ 
+ object ModelFactsCache {
+     val known = kotlinx.coroutines.flow.MutableStateFlow<Map<String, ModelFacts>>(emptyMap())
+@@ -196,7 +198,7 @@ internal fun loadModel(resolver: ContentResolver, uri: String, limit: Int, budge
+     val pictures = mesh.textures.map { decodeBytes(it, limit) }
+     ModelFactsCache.put(uri, ModelFacts(mesh.materials, mesh.skin?.bones.orEmpty(), pictures.map { picture ->
+         picture?.let { val k = minOf(1f, MODEL_THUMB.toFloat() / maxOf(it.width, it.height)); Bitmap.createScaledBitmap(it, (it.width * k).toInt().coerceAtLeast(1), (it.height * k).toInt().coerceAtLeast(1), true).let { thumb -> if (thumb === it) it.copy(Bitmap.Config.ARGB_8888, false) else thumb } }
+-    }))
++    }, mesh.animations, mesh.boneFrames))
+     mesh to pictures
+ } catch (e: Exception) {
+     Log.w("AMMedia", "cannot read model $uri", e)
+diff --git a/shared/kotlin/app/absentmotion/media/Models.kt b/shared/kotlin/app/absentmotion/media/Models.kt
+index 9932428..15a219f 100644
+--- a/shared/kotlin/app/absentmotion/media/Models.kt
++++ b/shared/kotlin/app/absentmotion/media/Models.kt
+@@ -26,15 +26,65 @@ class Mesh(
+     val parts: IntArray = IntArray(triangles.size / 3) { -1 },
+     val materials: List<ModelMaterial> = emptyList(),
+     val skin: MeshSkin? = null,
++    val animations: List<ModelAnimation> = emptyList(),
++    val boneFrames: List<ModelBoneFrame> = emptyList(),
+ ) {
+     val vertexCount: Int get() = positions.size / 3
+     val triangleCount: Int get() = triangles.size / 3
+ }
+ 
+-class ModelMaterial(val index: Int, val name: String, val picture: String?, val embedded: Boolean, val found: Boolean, val texture: Int)
++/**
++ * One imported material.  [baseColor]/[metallic]/[roughness] carry the
++ * file's PBR factors (glTF pbrMetallicRoughness, OBJ Kd) that the
++ * vertex colours already include for base colour; [pbr] records
++ * whether the file actually declared metallic/roughness, so the
++ * Principled tint bake is only offered for authored values instead of
++ * the glTF defaults (metallic 1, roughness 1).
++ */
++class ModelMaterial(
++    val index: Int, val name: String, val picture: String?,
++    val embedded: Boolean, val found: Boolean, val texture: Int,
++    val baseColor: FloatArray = floatArrayOf(1f, 1f, 1f, 1f),
++    val metallic: Float = 0f,
++    val roughness: Float = 0.5f,
++    val pbr: Boolean = false,
++)
+ 
+ class ModelBone(val node: Int, val name: String, val parent: Int)
+ 
++/** One glTF animation channel: sampler keyframes targeting a node. */
++class ModelAnimChannel(
++    val node: Int,
++    val path: String, // rotation | translation | scale
++    val times: FloatArray, // seconds, ascending
++    /** Key values, [components] per key; CUBICSPLINE stores
++     *  (in-tangent, value, out-tangent) triples per key. */
++    val values: FloatArray,
++    val components: Int,
++    val interpolation: String, // LINEAR | STEP | CUBICSPLINE
++)
++
++/** One glTF animation (channels sharing a timeline). */
++class ModelAnimation(val name: String, val channels: List<ModelAnimChannel>) {
++    val duration: Float get() = channels.maxOfOrNull { it.times.lastOrNull() ?: 0f } ?: 0f
++}
++
++/**
++ * Bind frame of one bone, parallel to MeshSkin.bones: [prefix] is the
++ * column-major product of the non-bone ancestor locals between the
++ * parent bone and this bone's node (the armature transform for a root
++ * bone), and translation/rotation/scale are the node's own bind TRS.
++ * The C++ pose evaluator applies a bone turn as
++ * prefix * T * Rbind * S * Rturn, so an animated rotation Ranim is
++ * baked as Rturn = (prefix * T * Rbind * S)^-1 * (prefix * T * Ranim * S).
++ */
++class ModelBoneFrame(
++    val prefix: FloatArray,
++    val translation: FloatArray,
++    val rotation: FloatArray, // quaternion xyzw
++    val scale: FloatArray,
++)
++
+ class MeshSkin(
+     val bones: List<ModelBone>,
+     val locals: FloatArray,
+@@ -52,7 +102,8 @@ class MeshSkin(
+     fun floats(): FloatArray = normalise + locals + inverseBinds + bind + bindNormals + weights
+ }
+ 
+-private class Skeleton(val bones: List<ModelBone>, val locals: FloatArray, val jointBones: IntArray, val inverseBinds: FloatArray)
++private class Skeleton(val bones: List<ModelBone>, val locals: FloatArray, val jointBones: IntArray, val inverseBinds: FloatArray,
++                       val frames: List<ModelBoneFrame> = emptyList())
+ 
+ fun boneProperty(node: Int, axis: Int): String = "bone.$node." + "xyz"[axis]
+ 
+@@ -196,7 +247,8 @@ private class MeshBuilder(val skinned: Boolean = false) {
+         parts.add(part)
+     }
+ 
+-    fun build(textures: List<ByteArray>, twoSided: Boolean, materials: List<ModelMaterial> = emptyList(), skeleton: Skeleton? = null): Mesh {
++    fun build(textures: List<ByteArray>, twoSided: Boolean, materials: List<ModelMaterial> = emptyList(), skeleton: Skeleton? = null,
++              animations: List<ModelAnimation> = emptyList(), boneFrames: List<ModelBoneFrame> = emptyList()): Mesh {
+         if (missing.size > 0) flatten()
+         val remap = IntArray(count) { -1 }
+         var used = 0
+@@ -227,7 +279,7 @@ private class MeshBuilder(val skinned: Boolean = false) {
+                 pick(bind, 3), pick(bindNormals, 3), pickedJoints, pick(weights, 4))
+         }
+         return Mesh(p, pick(normals, 3), pick(uvs, 2), IntArray(used) { colors.data[keep[it]] }, triangles.array(), slots.array(), textures, twoSided,
+-            parts.array(), materials, skin)
++            parts.array(), materials, skin, animations, boneFrames)
+     }
+ 
+     private fun faceNormal(p: FloatArray, corner: IntArray): FloatArray? {
+@@ -406,7 +458,8 @@ object ObjReader {
+                         else -> load("\u0000$look", look)
+                     }
+                     if (info.size == part) info += ModelMaterial(part, name, own?.let(::modelFileName), false,
+-                        own != null && (if (look == null) slot >= 0 else textureSlots[own]?.let { it >= 0 } ?: (open(own) != null)), slot)
++                        own != null && (if (look == null) slot >= 0 else textureSlots[own]?.let { it >= 0 } ?: (open(own) != null)), slot,
++                        baseColor = material.color.copyOf())
+                 }
+                 "f" -> {
+                     val corners = IntArray(t.size - 1)
+@@ -632,7 +685,10 @@ object GltfReader {
+                     val embedded = source != null && (uri.isEmpty() || uri.startsWith("data:"))
+                     val found = source != null && (look == null && slot >= 0 || look != null && (if (uri.isEmpty()) images[source].has("bufferView") else load(uri, open) != null))
+                     info[part] = ModelMaterial(part, material?.optString("name").orEmpty(), source?.let { if (embedded) images[it].optString("name") else modelFileName(decoded(uri)) },
+-                        embedded, found, slot)
++                        embedded, found, slot, baseColor = factor.copyOf(),
++                        metallic = pbr?.optDouble("metallicFactor", 1.0)?.toFloat() ?: 0f,
++                        roughness = pbr?.optDouble("roughnessFactor", 1.0)?.toFloat() ?: 0.5f,
++                        pbr = pbr != null)
+                 }
+                 val list = indices(primitive, count)
+                 val joints = if (pose == null) null else read(attributes.optInt("JOINTS_0", -1), normalizeInts = false, expect = count)
+@@ -725,20 +781,80 @@ object GltfReader {
+             if (bones.isEmpty()) return null
+             bones.forEachIndexed { i, n -> boneOf[n] = i }
+             val locals = FloatArray(bones.size * 16)
++            val frames = ArrayList<ModelBoneFrame>(bones.size)
+             val list = bones.mapIndexed { i, n ->
+                 var above = parentOf[n]
+                 while (above >= 0 && above !in boneOf) above = parentOf[above]
+                 var local = if (above < 0) worlds[n]!! else localMatrix(nodes[n])
+-                if (above >= 0) {
++                // Prefix: non-bone ancestor locals between the parent
++                // bone and this node (all ancestors for a root bone),
++                // so local == prefix * localMatrix(node) either way.
++                var prefix = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
++                if (above < 0) {
++                    val parent = parentOf[n]
++                    if (parent >= 0) prefix = worlds[parent]!!.copyOf()
++                } else {
++                    val chain = ArrayList<Int>()
+                     var up = parentOf[n]
+-                    while (up >= 0 && up != above) { local = multiply(localMatrix(nodes[up]), local); up = parentOf[up] }
++                    while (up >= 0 && up != above) { chain += up; up = parentOf[up] }
++                    for (nodeIndex in chain.asReversed()) {
++                        prefix = multiply(prefix, localMatrix(nodes[nodeIndex]))
++                    }
++                    for (nodeIndex in chain) {
++                        local = multiply(localMatrix(nodes[nodeIndex]), local)
++                    }
+                 }
+                 local.copyInto(locals, i * 16)
++                val (translation, rotation, scale) = nodeTrs(nodes[n])
++                frames += ModelBoneFrame(prefix, translation, rotation, scale)
+                 ModelBone(n, nodes[n].optString("name").trim(), boneOf[above] ?: -1)
+             }
+-            return Skeleton(list, locals, IntArray(0), FloatArray(0))
++            return Skeleton(list, locals, IntArray(0), FloatArray(0), frames)
++        }
++
++        // glTF animations were previously dropped entirely.  Rotation
++        // channels bake onto bone.<node>.xyz keyframes (BlenderBake);
++        // translation/scale channels are kept so the bake can report
++        // them as skipped instead of silently losing them.  Morph
++        // weight channels have no host counterpart and are not read.
++        fun animations(): List<ModelAnimation> = try {
++            readAnimations()
++        } catch (e: Exception) {
++            // A malformed or oversized animation must not break the
++            // model import itself; it simply offers no bake.
++            emptyList()
+         }
+ 
++        fun readAnimations(): List<ModelAnimation> =
++            json.optJSONArray("animations").objects().mapNotNull { anim ->
++                val samplers = anim.optJSONArray("samplers").objects()
++                val channels = anim.optJSONArray("channels").objects().mapNotNull { channel ->
++                    val target = channel.optJSONObject("target") ?: return@mapNotNull null
++                    val node = target.optInt("node", -1)
++                    val path = target.optString("path")
++                    if (node !in nodes.indices || path !in setOf("rotation", "translation", "scale")) {
++                        return@mapNotNull null
++                    }
++                    val sampler = samplers.getOrNull(channel.optInt("sampler", -1))
++                        ?: return@mapNotNull null
++                    val input = sampler.optInt("input", -1)
++                    val output = sampler.optInt("output", -1)
++                    charge(input); charge(output)
++                    val times = read(input)?.takeIf { it.second == 1 }?.first
++                        ?: return@mapNotNull null
++                    val (values, components) = read(output) ?: return@mapNotNull null
++                    val interpolation = sampler.optString("interpolation", "LINEAR")
++                        .takeIf { it in setOf("LINEAR", "STEP", "CUBICSPLINE") } ?: "LINEAR"
++                    val perKey = components * if (interpolation == "CUBICSPLINE") 3 else 1
++                    if (times.isEmpty() || values.size != times.size * perKey) {
++                        return@mapNotNull null
++                    }
++                    ModelAnimChannel(node, path, times, values, components, interpolation)
++                }
++                if (channels.isEmpty()) null
++                else ModelAnimation(anim.optString("name").trim(), channels)
++            }
++
+         val identity = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
+         if (nodes.isEmpty()) meshes.indices.forEach { addMesh(it, identity) }
+         else {
+@@ -752,9 +868,11 @@ object GltfReader {
+                 val node = nodes[holders.data[k]]
+                 addMesh(node.getInt("mesh"), worlds[holders.data[k]]!!, if (skin) node.optInt("skin", -1) else -1)
+             }
+-            if (frame != null) return builder.build(textures, twoSided, info.values.toList(), Skeleton(frame.bones, frame.locals, tableBones.array(), tableInverse.array()))
++            if (frame != null) return builder.build(textures, twoSided, info.values.toList(),
++                Skeleton(frame.bones, frame.locals, tableBones.array(), tableInverse.array()),
++                animations(), frame.frames)
+         }
+-        return builder.build(textures, twoSided, info.values.toList())
++        return builder.build(textures, twoSided, info.values.toList(), null, animations())
+     }
+ 
+     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { optJSONObject(it) ?: JSONObject() }
+@@ -768,6 +886,22 @@ object GltfReader {
+ 
+     private fun decoded(uri: String) = runCatching { java.net.URLDecoder.decode(uri.replace("+", "%2B"), "UTF-8") }.getOrDefault(uri)
+ 
++    /** Node bind TRS; a matrix node has no authored rotation, marked
++     *  with NaN so the animation bake skips that bone. */
++    private fun nodeTrs(node: JSONObject): Triple<FloatArray, FloatArray, FloatArray> {
++        if (node.optJSONArray("matrix")?.length() == 16) {
++            return Triple(floatArrayOf(0f, 0f, 0f),
++                floatArrayOf(Float.NaN, 0f, 0f, 1f), floatArrayOf(1f, 1f, 1f))
++        }
++        fun vec(key: String, defaults: FloatArray) =
++            node.optJSONArray(key)?.let { a ->
++                FloatArray(defaults.size) { a.optDouble(it, defaults[it].toDouble()).toFloat() }
++            } ?: defaults
++        return Triple(vec("translation", floatArrayOf(0f, 0f, 0f)),
++            vec("rotation", floatArrayOf(0f, 0f, 0f, 1f)),
++            vec("scale", floatArrayOf(1f, 1f, 1f)))
++    }
++
+     private fun localMatrix(node: JSONObject): FloatArray {
+         node.optJSONArray("matrix")?.takeIf { it.length() == 16 }?.let { m -> return FloatArray(16) { m.optDouble(it, 0.0).toFloat() } }
+         val t = node.optJSONArray("translation")
+@@ -901,5 +1035,6 @@ private fun clustered(mesh: Mesh, cells: Int): Mesh {
+             FloatArray(n * 3) { s.bindNormals[firsts.data[it / 3] * 3 + it % 3] },
+             IntArray(n * 4) { s.joints[firsts.data[it / 4] * 4 + it % 4] }, FloatArray(n * 4) { s.weights[firsts.data[it / 4] * 4 + it % 4] })
+     }
+-    return Mesh(positions, normals, uvs, colors, triangles, slots.array(), mesh.textures, mesh.twoSided, parts.array(), mesh.materials, skin)
++    return Mesh(positions, normals, uvs, colors, triangles, slots.array(), mesh.textures, mesh.twoSided, parts.array(), mesh.materials, skin,
++        mesh.animations, mesh.boneFrames)
+ }
+diff --git a/shared/kotlin/app/absentmotion/model/BlenderBake.kt b/shared/kotlin/app/absentmotion/model/BlenderBake.kt
+new file mode 100644
+index 0000000..f718e31
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/model/BlenderBake.kt
+@@ -0,0 +1,369 @@
++package app.absentmotion.model
++
++import app.absentmotion.media.BAction
++import app.absentmotion.media.BFCurve
++import app.absentmotion.media.BFKeyframe
++import app.absentmotion.media.BMaterialNodes
++import app.absentmotion.media.BNLAStrip
++import app.absentmotion.media.BScene
++import app.absentmotion.media.BSceneObject
++import app.absentmotion.media.BShaderNode
++import app.absentmotion.media.BVec3
++import app.absentmotion.media.ModelAnimChannel
++import app.absentmotion.media.ModelAnimation
++import app.absentmotion.media.ModelBone
++import app.absentmotion.media.ModelBoneFrame
++import app.absentmotion.media.ModelMaterial
++import app.absentmotion.media.bApplyPoseToObject
++import app.absentmotion.media.bComposeTrsQuat
++import app.absentmotion.media.bEulerXyzFromMatrix
++import app.absentmotion.media.bEvaluateNla
++import app.absentmotion.media.bMat4FromColumnMajor
++import app.absentmotion.media.boneProperty
++import app.absentmotion.media.inverse
++import kotlin.math.abs
++import kotlin.math.acos
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.round
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++/**
++ * Host entry points for the Blender scene/material/NLA core
++ * (media/BlenderSceneCore.kt, patch 0026).
++ *
++ * Animation bake: an imported glTF animation's rotation channels
++ * become FCurves in a BAction (data path "bone.<node>.rotation_euler",
++ * frames at the scene fps), a BNLAStrip evaluates the action over the
++ * layer (repeat fills the layer when looping), the pose is applied to
++ * BSceneObjects mirroring the bone hierarchy, and BScene world
++ * matrices give the animated world transform of every bone.  The C++
++ * pose evaluator (shared/cpp/model.cpp BoneLocal) applies a bone turn
++ * as bindLocal * Rz @ Ry @ Rx in degrees, so each sample's turn is
++ * delta = bindLocal^-1 @ animatedLocal, written as keyframes on the
++ * existing bone.<node>.xyz properties.  Translation/scale channels
++ * have no bone property to land on and are reported as skipped.
++ *
++ * Principled tint bake: the host material model is a picture plus a
++ * multiply tint (ModelLooks), with Lambert shading in C++; there is
++ * no per-material roughness/metallic uniform.  The bake evaluates the
++ * imported glTF metallic/roughness through the Blender principled
++ * node at a canonical facing orientation (base colour white, because
++ * the vertex colours already carry baseColorFactor) and stores the
++ * response, scaled by pi to undo the diffuse 1/pi, as the tint.  It
++ * is an approximation the user applies explicitly and can undo, not
++ * a live PBR material.
++ */
++
++class AnimationBake(
++    val layer: Layer,
++    val bakedBones: Int,
++    val skippedChannels: Int,
++    val samples: Int,
++)
++
++private const val MAX_BAKE_SAMPLES = 1800
++
++private fun quatAt(channel: ModelAnimChannel, time: Double): DoubleArray {
++    val times = channel.times
++    val comps = channel.components
++    fun key(i: Int, part: Int = 0): DoubleArray {
++        val perKey = comps * if (channel.interpolation == "CUBICSPLINE") 3 else 1
++        val at = i * perKey + part * comps
++        return DoubleArray(4) { c ->
++            if (c < comps) channel.values[at + c].toDouble()
++            else if (c == 3) 1.0 else 0.0
++        }
++    }
++    if (times.size == 1 || time <= times.first()) {
++        return key(0, if (channel.interpolation == "CUBICSPLINE") 1 else 0)
++    }
++    if (time >= times.last()) {
++        return key(times.size - 1,
++            if (channel.interpolation == "CUBICSPLINE") 1 else 0)
++    }
++    var seg = 0
++    while (seg < times.size - 2 && time >= times[seg + 1]) seg++
++    val t0 = times[seg].toDouble()
++    val t1 = times[seg + 1].toDouble()
++    val dt = t1 - t0
++    val u = if (dt > 0) (time - t0) / dt else 0.0
++    return when (channel.interpolation) {
++        "STEP" -> key(seg)
++        "CUBICSPLINE" -> {
++            // glTF cubic Hermite: tangents are derivatives w.r.t. time.
++            val p0 = key(seg, 1)
++            val m0 = key(seg, 2)
++            val p1 = key(seg + 1, 1)
++            val m1 = key(seg + 1, 0)
++            val u2 = u * u
++            val u3 = u2 * u
++            val out = DoubleArray(4) { c ->
++                (2 * u3 - 3 * u2 + 1) * p0[c] + dt * (u3 - 2 * u2 + u) * m0[c] +
++                    (-2 * u3 + 3 * u2) * p1[c] + dt * (u3 - u2) * m1[c]
++            }
++            val len = sqrt(out.sumOf { it * it })
++            if (len > 0) for (c in 0..3) out[c] /= len
++            out
++        }
++        else -> slerp(key(seg), key(seg + 1), u)
++    }
++}
++
++private fun slerp(a: DoubleArray, b: DoubleArray, u: Double): DoubleArray {
++    var dot = a.indices.sumOf { a[it] * b[it] }
++    val sign = if (dot < 0) -1.0 else 1.0
++    dot = abs(dot).coerceIn(-1.0, 1.0)
++    if (dot > 0.9995) {
++        val out = DoubleArray(4) { a[it] + (sign * b[it] - a[it]) * u }
++        val len = sqrt(out.sumOf { it * it })
++        if (len > 0) for (c in 0..3) out[c] /= len
++        return out
++    }
++    val theta = acos(dot)
++    val sinTheta = sin(theta)
++    val wa = sin((1 - u) * theta) / sinTheta
++    val wb = sign * sin(u * theta) / sinTheta
++    return DoubleArray(4) { wa * a[it] + wb * b[it] }
++}
++
++private fun eulerOfQuat(quat: DoubleArray): BVec3 =
++    bEulerXyzFromMatrix(bComposeTrsQuat(BVec3.ZERO, quat, BVec3(1.0, 1.0, 1.0)))
++
++private fun unwrap(angle: Double, previous: Double): Double =
++    angle + 2 * Math.PI * round((previous - angle) / (2 * Math.PI))
++
++fun Layer.withBakedAnimation(
++    bones: List<ModelBone>,
++    frames: List<ModelBoneFrame>,
++    animation: ModelAnimation,
++    fps: Int,
++    loop: Boolean,
++): AnimationBake? {
++    val durationSec = animation.duration.toDouble()
++    val layerMs = endTime - startTime
++    if (bones.isEmpty() || frames.size != bones.size || durationSec <= 0 ||
++        layerMs <= 0 || fps <= 0) return null
++    val layerSec = layerMs / 1000.0
++    val boneIndexByNode = bones.withIndex().associate { (i, b) -> b.node to i }
++
++    var skipped = 0
++    val rotationByBone = HashMap<Int, ModelAnimChannel>()
++    for (channel in animation.channels) {
++        val bone = boneIndexByNode[channel.node]
++        if (channel.path != "rotation" || bone == null ||
++            frames[bone].rotation.any { it.isNaN() }) {
++            skipped++
++        } else {
++            rotationByBone[bone] = channel
++        }
++    }
++    if (rotationByBone.isEmpty()) return null
++
++    // Scene mirroring the bone hierarchy; parentInverse carries the
++    // non-bone ancestor locals so world matrices match the C++ pose
++    // evaluator's bind space.
++    val bindEuler = bones.indices.map { i ->
++        eulerOfQuat(DoubleArray(4) { frames[i].rotation[it].toDouble() })
++    }
++    val objects = bones.mapIndexed { i, bone ->
++        BSceneObject(
++            name = bone.node.toString(),
++            type = "EMPTY",
++            location = BVec3(frames[i].translation[0].toDouble(),
++                frames[i].translation[1].toDouble(),
++                frames[i].translation[2].toDouble()),
++            rotationEuler = bindEuler[i],
++            scale = BVec3(frames[i].scale[0].toDouble(),
++                frames[i].scale[1].toDouble(), frames[i].scale[2].toDouble()),
++            parent = if (bone.parent >= 0) bones[bone.parent].node.toString() else null,
++            parentInverse = bMat4FromColumnMajor(frames[i].prefix),
++        )
++    }
++    val scene = BScene(objects = objects, fps = fps.toDouble())
++    val bindWorlds = scene.worldMatrices()
++    val bindLocals = bones.mapIndexed { i, bone ->
++        val world = bindWorlds.getValue(bone.node.toString())
++        if (bone.parent < 0) world
++        else bindWorlds.getValue(bones[bone.parent].node.toString())
++            .inverse()?.times(world) ?: return null
++    }
++    val bindLocalInverses = bindLocals.map { it.inverse() ?: return null }
++
++    // FCurves of animated Euler angles (radians), sampled on the fps
++    // grid so LINEAR quaternion slerp is followed at frame rate; STEP
++    // channels keep their key times and constant interpolation.
++    val gridStep = max(1.0 / fps, durationSec / MAX_BAKE_SAMPLES)
++    val fcurves = ArrayList<BFCurve>()
++    val basePose = HashMap<Pair<String, Int>, Double>()
++    for ((i, bone) in bones.withIndex()) {
++        for (axis in 0..2) {
++            basePose["bone.${bone.node}.rotation_euler" to axis] = bindEuler[i][axis]
++        }
++        val channel = rotationByBone[i] ?: continue
++        val times = if (channel.interpolation == "STEP") {
++            (channel.times.map { it.toDouble() } + durationSec).distinct().sorted()
++        } else {
++            val grid = ArrayList<Double>()
++            var t = 0.0
++            while (t < durationSec) { grid += t; t += gridStep }
++            grid += durationSec
++            grid
++        }
++        val eulers = ArrayList<BVec3>(times.size)
++        var previous: BVec3? = null
++        for (t in times) {
++            var euler = eulerOfQuat(quatAt(channel, t))
++            val prev = previous
++            if (prev != null) {
++                euler = BVec3(unwrap(euler.x, prev.x), unwrap(euler.y, prev.y),
++                    unwrap(euler.z, prev.z))
++            }
++            eulers += euler
++            previous = euler
++        }
++        val interp = if (channel.interpolation == "STEP") "constant" else "linear"
++        for (axis in 0..2) {
++            fcurves += BFCurve("bone.${bone.node}.rotation_euler", axis,
++                times.mapIndexed { k, t ->
++                    BFKeyframe(t * fps, eulers[k][axis], interp)
++                })
++        }
++    }
++    val action = BAction(animation.name.ifEmpty { "Animation" }, fcurves)
++    val repeat = if (loop) layerSec / durationSec else 1.0
++    val strip = BNLAStrip(action, startFrame = 0.0, repeat = repeat)
++    val stripSec = min(layerSec, strip.length / fps)
++
++    // Host keyframe sample times across the strip.
++    val sampleStep = max(1.0 / fps, stripSec / MAX_BAKE_SAMPLES)
++    val sampleTimes = sortedSetOf(0.0, stripSec)
++    var st = 0.0
++    while (st < stripSec) { sampleTimes += st; st += sampleStep }
++    if (rotationByBone.values.any { it.interpolation == "STEP" }) {
++        // Exact step instants (and the frame before, so the hold does
++        // not ramp) for every cycle that fits.
++        for (channel in rotationByBone.values) {
++            if (channel.interpolation != "STEP") continue
++            var cycle = 0.0
++            while (cycle < stripSec && sampleTimes.size < MAX_BAKE_SAMPLES * 2) {
++                for (keyTime in channel.times) {
++                    val at = cycle + keyTime.toDouble()
++                    if (at in 0.0..stripSec) {
++                        sampleTimes += at
++                        if (at > sampleStep) sampleTimes += at - sampleStep
++                    }
++                }
++                cycle += durationSec
++                if (!loop) break
++            }
++        }
++    }
++    val times = sampleTimes.toList()
++
++    // Evaluate NLA pose -> scene world matrices -> bone turn delta.
++    val turns = HashMap<Int, Array<DoubleArray>>() // bone -> axis -> degrees
++    for (i in rotationByBone.keys) turns[i] = Array(3) { DoubleArray(times.size) }
++    val previousTurn = HashMap<Int, BVec3>()
++    for ((sample, t) in times.withIndex()) {
++        val pose = bEvaluateNla(listOf(strip),
++            min(t * fps, strip.endFrame), basePose)
++        for ((i, bone) in bones.withIndex()) {
++            val subPose = (0..2).associate { axis ->
++                ("rotation_euler" to axis) to
++                    (pose["bone.${bone.node}.rotation_euler" to axis]
++                        ?: bindEuler[i][axis])
++            }
++            bApplyPoseToObject(objects[i], subPose)
++        }
++        val worlds = scene.worldMatrices()
++        for (i in rotationByBone.keys) {
++            val bone = bones[i]
++            val world = worlds.getValue(bone.node.toString())
++            val local = if (bone.parent < 0) world
++            else worlds.getValue(bones[bone.parent].node.toString())
++                .inverse()?.times(world) ?: return null
++            val delta = bindLocalInverses[i] * local
++            var euler = bEulerXyzFromMatrix(delta)
++            val prev = previousTurn[i]
++            if (prev != null) {
++                euler = BVec3(unwrap(euler.x, prev.x), unwrap(euler.y, prev.y),
++                    unwrap(euler.z, prev.z))
++            }
++            previousTurn[i] = euler
++            for (axis in 0..2) {
++                turns.getValue(i)[axis][sample] = Math.toDegrees(euler[axis])
++            }
++        }
++    }
++
++    var result = this
++    var bakedBones = 0
++    for ((i, values) in turns) {
++        val bone = bones[i]
++        val step = rotationByBone.getValue(i).interpolation == "STEP"
++        var wrote = false
++        for (axis in 0..2) {
++            val id = boneProperty(bone.node, axis)
++            val existing = result.element(PropRef.shape(id))
++            if (existing?.children?.any {
++                    it.name == "valueLink" || it.name == "audioReact"
++                } == true) {
++                skipped++
++                continue
++            }
++            if (existing == null && values[axis].all { abs(it) < 1e-4 }) continue
++            val keys = ArrayList<Keyframe>()
++            var lastT = -1.0
++            for ((sample, t) in times.withIndex()) {
++                val norm = (t * 1000.0 / layerMs).coerceIn(0.0, 1.0).toFloat()
++                if (norm - lastT < 1e-6) continue
++                lastT = norm.toDouble()
++                keys += Keyframe(norm,
++                    formatFloats(floatArrayOf(values[axis][sample].toFloat())),
++                    if (step && keys.isNotEmpty()) HoldEasing else null)
++            }
++            // NLA semantics: after a non-looping strip the pose returns
++            // to the base (bind) pose for the rest of the layer.
++            if (!loop && stripSec < layerSec - 1.0 / fps) {
++                val norm = ((stripSec + 1.0 / fps) * 1000.0 / layerMs)
++                    .coerceIn(0.0, 1.0).toFloat()
++                if (norm - lastT >= 1e-6) {
++                    keys += Keyframe(norm, formatFloats(floatArrayOf(0f)),
++                        if (step) HoldEasing else null)
++                }
++            }
++            val element = (existing ?: XmlNode("property",
++                linkedMapOf("name" to id, "type" to "float"))).withKeyframes(keys)
++            result = result.withElement(PropRef.shape(id), element)
++            wrote = true
++        }
++        if (wrote) bakedBones++
++    }
++    if (bakedBones == 0) return null
++    return AnimationBake(result, bakedBones, skipped, times.size)
++}
++
++/** Principled response at a facing orientation, as a multiply tint. */
++fun principledTintArgb(metallic: Float, roughness: Float): Int {
++    val graph = BMaterialNodes(mapOf(
++        "principled" to BShaderNode("principled", mapOf(
++            "base_color" to BVec3(1.0, 1.0, 1.0),
++            "metallic" to metallic.toDouble(),
++            "roughness" to roughness.toDouble(),
++            "alpha" to 1.0,
++        )),
++        "output" to BShaderNode("output", emptyMap(),
++            mapOf("surface" to ("principled" to "bsdf"))),
++    ))
++    val color = graph.evaluate()["color"] as BVec3
++    fun channel(v: Double) =
++        (v * Math.PI).coerceIn(0.0, 1.0).let { (it * 255 + 0.5).toInt() }
++    return (0xff shl 24) or (channel(color.x) shl 16) or
++        (channel(color.y) shl 8) or channel(color.z)
++}
++
++fun Layer.withPrincipledTint(material: ModelMaterial): Layer =
++    withMaterialTint(material.index,
++        principledTintArgb(material.metallic, material.roughness))
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPosePanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPosePanel.kt
+index 3a097e4..01a108c 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPosePanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPosePanel.kt
+@@ -1,5 +1,6 @@
+ package app.absentmotion.ui.editor.panels
+ 
++import android.widget.Toast
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.style.TextOverflow
+@@ -45,6 +47,7 @@ import app.absentmotion.model.Layer
+ import app.absentmotion.model.PropRef
+ import app.absentmotion.model.Pt
+ import app.absentmotion.model.posed
++import app.absentmotion.model.withBakedAnimation
+ import app.absentmotion.model.withoutPose
+ import app.absentmotion.ui.adaptive.deskLayout
+ import app.absentmotion.ui.editor.PanelIcons
+@@ -65,7 +68,9 @@ internal fun jointPoints(xy: FloatArray?, bones: List<ModelBone>, chosen: Int, p
+ 
+ @Composable
+ internal fun PosePanel(state: EditorState, layer: Layer, modifier: Modifier = Modifier) {
+-    val bones = rememberModelFacts(layer)?.bones.orEmpty()
++    val facts = rememberModelFacts(layer)
++    val bones = facts?.bones.orEmpty()
++    val context = LocalContext.current
+     var chosen by remember(layer.id) { mutableIntStateOf(chosenBone[layer.id] ?: 0) }
+     var axis by remember(layer.id) { mutableIntStateOf(chosenAxis[layer.id] ?: 2) }
+     SideEffect {
+@@ -121,6 +126,39 @@ internal fun PosePanel(state: EditorState, layer: Layer, modifier: Modifier = Mo
+         AccentPill(stringResource(R.string.model_reset_pose), Modifier.fillMaxWidth().height(40.dp).padding(top = 4.dp), enabled = layer.posed, primary = false) {
+             state.editSelected { it.withoutPose() }
+         }
++        // glTF animations carried by the model file: bake one onto the
++        // bone.<node>.xyz keyframes through the Blender NLA core
++        // (model/BlenderBake.kt), once or looped over the layer.
++        val animations = facts?.animations.orEmpty()
++        if (animations.isNotEmpty() && bones.isNotEmpty()) {
++            Text(stringResource(R.string.model_animations), color = Am.Caption, fontSize = 12.sp,
++                modifier = Modifier.padding(top = 8.dp))
++            for ((index, animation) in animations.withIndex()) {
++                val label = animation.name.ifEmpty { "${index + 1}" }
++                fun bake(loop: Boolean) {
++                    val result = layer.withBakedAnimation(bones,
++                        facts?.boneFrames.orEmpty(), animation, state.scene.fps, loop)
++                    if (result == null) {
++                        Toast.makeText(context, R.string.model_animation_failed,
++                            Toast.LENGTH_SHORT).show()
++                        return
++                    }
++                    state.editSelected { result.layer }
++                    val message = context.getString(R.string.model_animation_baked,
++                        "${result.bakedBones}", label) +
++                        if (result.skippedChannels > 0) "\n" + context.getString(
++                            R.string.model_animation_skipped,
++                            "${result.skippedChannels}") else ""
++                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
++                }
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
++                    AccentPill(stringResource(R.string.model_bake_animation, label),
++                        Modifier.weight(1f).height(40.dp)) { bake(false) }
++                    AccentPill(stringResource(R.string.model_bake_animation_loop),
++                        Modifier.weight(1f).height(40.dp), primary = false) { bake(true) }
++                }
++            }
++        }
+     }
+     if (dynamics && keyRef != null) {
+         val label = bone.name.ifEmpty { stringResource(R.string.model_bone_number, "${chosen + 1}") }
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt
+index 2c47eed..961e805 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelTexturesPanel.kt
+@@ -59,6 +59,7 @@ import app.absentmotion.model.materialTint
+ import app.absentmotion.model.modelKey
+ import app.absentmotion.model.withMaterialPicture
+ import app.absentmotion.model.withMaterialTint
++import app.absentmotion.model.withPrincipledTint
+ import app.absentmotion.platform.asImageBitmap
+ import app.absentmotion.ui.HoldName
+ import app.absentmotion.ui.adaptive.deskLayout
+@@ -146,6 +147,7 @@ internal fun TexturesPanel(state: EditorState, layer: Layer, modifier: Modifier
+                 state.fullColor = FullColor(layer.materialTint(m.index)) { value, drag -> state.editSelected(if (drag) "model-tint-${m.index}" else null) { it.withMaterialTint(m.index, value) } }
+             },
+             onRemove = { state.editSelected { it.withMaterialPicture(m.index, "") } },
++            onPrincipled = { state.editSelected { it.withPrincipledTint(m) } },
+         )
+         AccentPill(
+             if (missing.isEmpty()) stringResource(R.string.model_add_missing) else stringResource(R.string.model_add_missing_count, "${missing.size}"),
+@@ -156,7 +158,7 @@ internal fun TexturesPanel(state: EditorState, layer: Layer, modifier: Modifier
+ }
+ 
+ @Composable
+-private fun MaterialRow(layer: Layer, m: ModelMaterial, picture: android.graphics.Bitmap?, editable: Boolean, onPicture: () -> Unit, onTint: () -> Unit, onRemove: () -> Unit) {
++private fun MaterialRow(layer: Layer, m: ModelMaterial, picture: android.graphics.Bitmap?, editable: Boolean, onPicture: () -> Unit, onTint: () -> Unit, onRemove: () -> Unit, onPrincipled: () -> Unit) {
+     val look = layer.material(m.index)?.get("picture")
+     val missing = m.missing(layer)
+     val pictured = m.pictured(layer)
+@@ -186,6 +188,23 @@ private fun MaterialRow(layer: Layer, m: ModelMaterial, picture: android.graphic
+         Spacer(Modifier.width(4.dp))
+         RowPill(ChromeIcons.Trash, stringResource(R.string.model_picture_remove), Am.OnDark, editable && pictured, onRemove)
+     }
++    // Authored glTF metallic/roughness: bake the Blender principled
++    // response into the material tint (model/BlenderBake.kt).
++    if (m.pbr) {
++        Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++            Text(stringResource(R.string.model_principled_values,
++                "%.2f".format(m.metallic), "%.2f".format(m.roughness)),
++                Modifier.weight(1f), color = Am.Caption, fontSize = 11.sp, maxLines = 1)
++            Box(Modifier.height(28.dp).clip(CircleShape).background(Am.Button)
++                .clickable(onClick = onPrincipled).padding(horizontal = 10.dp),
++                Alignment.Center) {
++                Text(stringResource(R.string.model_principled_tint),
++                    color = Am.Accent, fontSize = 12.sp, maxLines = 1)
++            }
++        }
++    }
+ }
+ 
+ @Composable
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 73c6bc1..08d6557 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -2515,6 +2515,14 @@
+     <string name="model_turn_y">Turn Y</string>
+     <string name="model_turn_z">Turn Z</string>
+     <string name="model_reset_pose">Reset pose</string>
++    <string name="model_animations">Animations in this model</string>
++    <string name="model_bake_animation">Bake %1$s</string>
++    <string name="model_bake_animation_loop">Bake looped</string>
++    <string name="model_animation_baked">Baked %1$s bones from %2$s</string>
++    <string name="model_animation_skipped">%1$s channels could not be baked (only bone rotation is supported)</string>
++    <string name="model_animation_failed">This animation could not be baked</string>
++    <string name="model_principled_tint">Principled tint</string>
++    <string name="model_principled_values">Metallic %1$s · Roughness %2$s</string>
+     <plurals name="model_materials">
+         <item quantity="one">%1$s material</item>
+         <item quantity="other">%1$s materials</item>

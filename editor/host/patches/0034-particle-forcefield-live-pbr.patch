@@ -1,0 +1,831 @@
+diff --git a/shared/assets/effects/particles.json b/shared/assets/effects/particles.json
+index 45df38f..e24647f 100644
+--- a/shared/assets/effects/particles.json
++++ b/shared/assets/effects/particles.json
+@@ -610,6 +610,120 @@
+      1
+     ]
+    }
++  },
++  {
++   "id": "fieldKind",
++   "label": "Force Field",
++   "type": "choice",
++   "default": 0,
++   "options": [
++    "None",
++    "Attractor",
++    "Repeller",
++    "Vortex",
++    "Turbulence",
++    "Drag Zone",
++    "Floor",
++    "Walls"
++   ]
++  },
++  {
++   "id": "fieldCenter",
++   "label": "Field Center",
++   "type": "point",
++   "default": [
++    0,
++    0
++   ],
++   "when": {
++    "fieldKind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "fieldStrength",
++   "label": "Field Strength",
++   "type": "float",
++   "default": 300,
++   "min": -5000,
++   "max": 5000,
++   "step": 1,
++   "when": {
++    "fieldKind": [
++     1,
++     2,
++     3,
++     4,
++     5
++    ]
++   }
++  },
++  {
++   "id": "fieldRadius",
++   "label": "Field Radius",
++   "type": "float",
++   "default": 300,
++   "min": 0,
++   "max": 4000,
++   "step": 1,
++   "when": {
++    "fieldKind": [
++     1,
++     2,
++     3,
++     5
++    ]
++   }
++  },
++  {
++   "id": "fieldFalloff",
++   "label": "Field Falloff",
++   "type": "float",
++   "default": 1,
++   "min": 0,
++   "max": 4,
++   "step": 0.01,
++   "when": {
++    "fieldKind": [
++     1,
++     2,
++     3
++    ]
++   }
++  },
++  {
++   "id": "fieldRestitution",
++   "label": "Field Bounce",
++   "type": "float",
++   "default": 0.45,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "fieldKind": [
++     6,
++     7
++    ]
++   }
++  },
++  {
++   "id": "fieldFriction",
++   "label": "Field Friction",
++   "type": "float",
++   "default": 0.25,
++   "min": 0,
++   "max": 1,
++   "step": 0.01,
++   "when": {
++    "fieldKind": [
++     6
++    ]
++   }
+   }
+  ],
+  "presets": [
+diff --git a/shared/cpp/camera.cpp b/shared/cpp/camera.cpp
+index 62d7bbc..2f5537e 100644
+--- a/shared/cpp/camera.cpp
++++ b/shared/cpp/camera.cpp
+@@ -3,6 +3,7 @@
+ #include <numeric>
+ 
+ #include "include/core/SkMatrix.h"
++#include "pbr.h"
+ #include "scene.h"
+ 
+ namespace am {
+@@ -216,10 +217,14 @@ LightSet SceneLights(const std::vector<Layer>& layers, double timeMs) {
+     return result;
+ }
+ 
+-SkV3 Illuminate(const LightSet& lights, SkV3 normal, SkV3 position) {
+-    SkV3 sum{0, 0, 0};
++void IlluminatePbr(const LightSet& lights, SkV3 normal, SkV3 position, SkV3 viewDir, float roughness,
++                   float metallic, SkV3 baseColor, SkV3* diffuse, SkV3* specular) {
++    SkV3 sum{0, 0, 0}, spec{0, 0, 0};
+     const float length = normal.length();
+     if (length > 0) normal = normal * (1 / length);
++    const float viewLength = viewDir.length();
++    if (viewLength > 0) viewDir = viewDir * (1 / viewLength);
++    const float diffuseScale = (float)pbr::DiffuseScale(metallic);
+     for (int i = 0; i < lights.count; i++) {
+         const Light& l = lights.lights[i];
+         float amount = l.intensity;
+@@ -232,13 +237,26 @@ SkV3 Illuminate(const LightSet& lights, SkV3 normal, SkV3 position) {
+                 const float scaled = distance / 1000;
+                 amount /= 1 + l.falloff * scaled * scaled;
+             }
+-            amount *= std::max(0.0f, normal.dot(direction));
++            const std::array<double, 3> lobe = pbr::Specular(
++                {normal.x, normal.y, normal.z}, {direction.x, direction.y, direction.z},
++                {viewDir.x, viewDir.y, viewDir.z}, roughness, metallic, {baseColor.x, baseColor.y, baseColor.z});
++            spec.x += (float)(lobe[0] * amount) * l.color.x;
++            spec.y += (float)(lobe[1] * amount) * l.color.y;
++            spec.z += (float)(lobe[2] * amount) * l.color.z;
++            amount *= std::max(0.0f, normal.dot(direction)) * diffuseScale;
+         }
+         sum.x += amount * l.color.x;
+         sum.y += amount * l.color.y;
+         sum.z += amount * l.color.z;
+     }
+-    return sum;
++    *diffuse = sum;
++    *specular = spec;
++}
++
++SkV3 Illuminate(const LightSet& lights, SkV3 normal, SkV3 position) {
++    SkV3 diffuse, specular;
++    IlluminatePbr(lights, normal, position, {0, 0, -1}, 1.0f, 0.0f, {1, 1, 1}, &diffuse, &specular);
++    return diffuse;
+ }
+ 
+ bool CameraFrame(const std::vector<Layer>& layers, const Layer& camera, int width, int height, double timeMs, SkPoint corners[4], bool depthOrder) {
+diff --git a/shared/cpp/model.cpp b/shared/cpp/model.cpp
+index 5a16666..41d67a6 100644
+--- a/shared/cpp/model.cpp
++++ b/shared/cpp/model.cpp
+@@ -13,6 +13,7 @@
+ #include "include/core/SkShader.h"
+ #include "include/core/SkVertices.h"
+ #include "depth.h"
++#include "pbr.h"
+ #include "scene.h"
+ 
+ namespace am {
+@@ -815,6 +816,15 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+     const float angle = l.value("lightAngle", 0, t, 135) * kRadians;
+     const SkV3 light = SkV3{std::cos(angle), -std::sin(angle), -1.2f}.normalize();
+     const float ambient = l.value("ambient", 0, t, 0.35f), intensity = l.value("intensity", 0, t, 1);
++    // Live PBR (slice 0034): layer-level roughness/metallic, evaluated
++    // per vertex in shade() below.  Defaults (roughness 1, metallic 0)
++    // keep pre-0034 projects on the old Lambert look plus a faint
++    // broad sheen; per-part material values still arrive via the
++    // tint bake (BlenderBake.kt).  Vertex colours are treated as
++    // albedo in [0,1] as-is, matching the existing illumination
++    // scale; no colour-space conversion is introduced here.
++    const float roughness = std::clamp(l.value("roughness", 0, t, 1.0f), 0.01f, 1.0f);
++    const float metallic = std::clamp(l.value("metallic", 0, t, 0.0f), 0.0f, 1.0f);
+ 
+     const Shape shape = Posed(source, l, t, timeMs);
+     const std::shared_ptr<const Tree> tree = TreeOf(found->second, l, shape);
+@@ -905,18 +915,40 @@ void DrawModel(SkCanvas* canvas, const Layer& l, double timeMs, float alpha, con
+     auto shade = [&](const SkV3& norm, const SkV3& pos, uint32_t baseColor, uint32_t tint, bool back) -> SkColor {
+         const SkV4 n = turn.map(norm.x, norm.y, norm.z, 0);
+         const float length = SkV3{n.x, n.y, n.z}.length();
+-        const float facing = length > 0 ? SkV3{n.x, n.y, n.z}.dot(light) / length * (back ? -1.0f : 1.0f) : 0.0f;
+-        const float k = std::clamp(ambient + intensity * std::max(facing, 0.0f), 0.0f, 4.0f);
++        const float side = back ? -1.0f : 1.0f;
++        const SkV3 unit = length > 0 ? SkV3{n.x * side / length, n.y * side / length, n.z * side / length} : SkV3{0, 0, 0};
++        const float facing = unit.dot(light);
+         const uint32_t c = tint == 0xffffffff ? baseColor : Tinted(baseColor, tint);
++        const SkV3 albedo{((c >> 16) & 0xff) / 255.0f, ((c >> 8) & 0xff) / 255.0f, (c & 0xff) / 255.0f};
++        // Viewer direction: the key light's -z convention puts the
++        // viewer toward -z; orthographic approximation, as the
++        // existing shading has no per-vertex eye position.
++        const SkV3 view{0, 0, -1};
++        const float diffuseScale = (float)pbr::DiffuseScale(metallic);
++        const float k = std::clamp(ambient + intensity * std::max(facing, 0.0f) * diffuseScale, 0.0f, 4.0f);
+         SkV3 illumination{k, k, k};
++        const std::array<double, 3> keySpec = pbr::Specular({unit.x, unit.y, unit.z}, {light.x, light.y, light.z},
++                                                            {view.x, view.y, view.z}, roughness, metallic,
++                                                            {albedo.x, albedo.y, albedo.z});
++        // Scene lights replace the key light's diffuse (existing
++        // behaviour), so its specular is only added without them.
++        SkV3 specular = lights.count ? SkV3{0, 0, 0}
++                                     : SkV3{(float)(keySpec[0] * intensity), (float)(keySpec[1] * intensity),
++                                            (float)(keySpec[2] * intensity)};
+         if (lights.count) {
+             const SkV4 wn = worldTurn.map(norm.x, norm.y, norm.z, 0);
+             const SkV4 wp = worldPlace.map(pos.x, pos.y, pos.z, 1);
+-            const float side = back ? -1.0f : 1.0f;
+-            illumination = Illuminate(lights, {wn.x * side, wn.y * side, wn.z * side}, {wp.x + p.location.x(), wp.y + p.location.y(), wp.z + p.z});
++            SkV3 sceneSpecular;
++            IlluminatePbr(lights, {wn.x * side, wn.y * side, wn.z * side}, {wp.x + p.location.x(), wp.y + p.location.y(), wp.z + p.z},
++                          view, roughness, metallic, albedo, &illumination, &sceneSpecular);
++            specular = {specular.x + sceneSpecular.x, specular.y + sceneSpecular.y, specular.z + sceneSpecular.z};
+         }
+-        auto lit = [&](int shift, float value) { return (U8CPU)std::min(255.0f, ((c >> shift) & 0xff) * std::clamp(value, 0.0f, 4.0f) + 0.5f); };
+-        return SkColorSetARGB(c >> 24, lit(16, illumination.x), lit(8, illumination.y), lit(0, illumination.z));
++        auto lit = [&](int shift, float diffuse, float spec) {
++            const float value = ((c >> shift) & 0xff) * std::clamp(diffuse, 0.0f, 4.0f) + 255.0f * std::clamp(spec, 0.0f, 4.0f);
++            return (U8CPU)std::min(255.0f, value + 0.5f);
++        };
++        return SkColorSetARGB(c >> 24, lit(16, illumination.x, specular.x), lit(8, illumination.y, specular.y),
++                              lit(0, illumination.z, specular.z));
+     };
+ 
+     depth::Pass* const pass = depth::Active() && depth::Active()->target == &l ? depth::Active() : nullptr;
+diff --git a/shared/cpp/particles.cpp b/shared/cpp/particles.cpp
+index cf5e4a8..52e3af9 100644
+--- a/shared/cpp/particles.cpp
++++ b/shared/cpp/particles.cpp
+@@ -48,6 +48,59 @@ float Envelope(double since, double decay) {
+     return (float)((1 - x) * (1 - x));
+ }
+ 
++void ForceAccel(const ForceField& field, double x, double y, double vx, double vy, double t, int seed,
++                double* ax, double* ay) {
++    *ax = 0;
++    *ay = 0;
++    const double dx = field.centerX - x;
++    const double dy = field.centerY - y;
++    const double d = std::hypot(dx, dy);
++    switch (field.kind) {
++        case kAttractor:
++        case kRepeller:
++        case kVortex: {
++            if (d < 1e-6 || d > field.radius) return;
++            const double w = field.strength * std::pow(1.0 - d / field.radius, (double)field.falloff);
++            const double ux = dx / d, uy = dy / d;
++            if (field.kind == kAttractor) { *ax = ux * w; *ay = uy * w; }
++            else if (field.kind == kRepeller) { *ax = -ux * w; *ay = -uy * w; }
++            else { *ax = -uy * w; *ay = ux * w; }
++            return;
++        }
++        case kTurbulence: {
++            const double s = seed * 0.6180339887;
++            const double fx = std::sin(0.011 * y + 0.9 * t + s) + 0.5 * std::sin(0.023 * (x + y) - 1.7 * t);
++            const double fy = std::cos(0.013 * x - 0.8 * t + s) + 0.5 * std::cos(0.019 * (x - y) + 1.3 * t);
++            *ax = fx * field.strength;
++            *ay = fy * field.strength;
++            return;
++        }
++        case kDragZone: {
++            if (d > field.radius) return;
++            const double k = std::min(1.0, std::fabs((double)field.strength)) * (1.0 - d / field.radius);
++            *ax = -vx * k * 4.0;
++            *ay = -vy * k * 4.0;
++            return;
++        }
++        default:  // kFloor, kWalls: colliders, see Collide
++            return;
++    }
++}
++
++void Collide(const ForceField& field, const float bounds[4], double state[4]) {
++    if (field.kind == kFloor && state[1] > bounds[3]) {
++        state[1] = bounds[3];
++        if (state[3] > 0) state[3] = -state[3] * field.restitution;
++        state[2] *= 1.0 - field.friction;
++        if (std::fabs(state[3]) < 4.0) state[3] = 0.0;
++    } else if (field.kind == kWalls) {
++        if (state[0] < bounds[0]) { state[0] = bounds[0]; state[2] = std::fabs(state[2]) * field.restitution; }
++        if (state[0] > bounds[2]) { state[0] = bounds[2]; state[2] = -std::fabs(state[2]) * field.restitution; }
++        if (state[1] < bounds[1]) { state[1] = bounds[1]; state[3] = std::fabs(state[3]) * field.restitution; }
++        if (state[1] > bounds[3]) { state[1] = bounds[3]; state[3] = -std::fabs(state[3]) * field.restitution; }
++    }
++}
++
+ Beat LastBeat(const std::vector<double>& beats, double seconds, int every, double offset, double bpm) {
+     Beat out;
+     every = std::max(every, 1);
+@@ -178,6 +231,53 @@ void Simulate(const Field& f, double t, std::vector<Particle>* out) {
+         }
+         double x = ex + vx * f1 + gx * f2, y = ey + vy * f1 + gy * f2;
+         double dx = vx * fade + gx * f1, dy = vy * fade + gy * f1;
++        if (!f.fields.empty()) {
++            // Force fields are position/velocity dependent, so the
++            // closed form above cannot carry them.  Integrate the
++            // same ODE (gravity/wind - drag*v + field accel) with
++            // fixed-step RK4 from birth: a deterministic function of
++            // (birth, t), so scrubbing re-simulates identically and
++            // the time-cache contract holds.  dt is anchored at
++            // birth (1/240 s, widened only past ~17 s of age to cap
++            // the step count); colliders apply after each full step.
++            // The swirl offset below stays analytic and is not fed
++            // back into field sampling.
++            double state[4] = {ex, ey, vx, vy};
++            const auto accel = [&](double at, const double s[4], double a[2]) {
++                a[0] = gx - k * s[2];
++                a[1] = gy - k * s[3];
++                for (const ForceField& field : f.fields) {
++                    double fx, fy;
++                    ForceAccel(field, s[0], s[1], s[2], s[3], at, f.fieldSeed, &fx, &fy);
++                    a[0] += fx;
++                    a[1] += fy;
++                }
++            };
++            const double dt = std::max(age / 4096.0, 1.0 / 240.0);
++            double done = 0;
++            while (done < age) {
++                const double step = std::min(dt, age - done);
++                const double at = b + done;
++                double a1[2], a2[2], a3[2], a4[2], s2[4], s3[4], s4[4];
++                accel(at, state, a1);
++                for (int i = 0; i < 2; i++) { s2[i] = state[i] + state[2 + i] * step / 2; s2[2 + i] = state[2 + i] + a1[i] * step / 2; }
++                accel(at + step / 2, s2, a2);
++                for (int i = 0; i < 2; i++) { s3[i] = state[i] + state[2 + i] * step / 2; s3[2 + i] = state[2 + i] + a2[i] * step / 2; }
++                accel(at + step / 2, s3, a3);
++                for (int i = 0; i < 2; i++) { s4[i] = state[i] + state[2 + i] * step; s4[2 + i] = state[2 + i] + a3[i] * step; }
++                accel(at + step, s4, a4);
++                for (int i = 0; i < 2; i++) {
++                    state[i] += step / 6 * (state[2 + i] + 2 * s2[2 + i] + 2 * s3[2 + i] + s4[2 + i]);
++                    state[2 + i] += step / 6 * (a1[i] + 2 * a2[i] + 2 * a3[i] + a4[i]);
++                }
++                for (const ForceField& field : f.fields) Collide(field, f.bounds, state);
++                done += step;
++            }
++            x = state[0];
++            y = state[1];
++            dx = state[2];
++            dy = state[3];
++        }
+         if (swirl > 0 && swirlSpeed != 0) {
+             const double radius = swirl * (0.5 + Unit(key, 7));
+             const double w = kTau * swirlSpeed * (0.6 + 0.8 * Unit(key, 8)) * (Unit(key, 9) < 0.5 ? -1 : 1);
+diff --git a/shared/cpp/particles.h b/shared/cpp/particles.h
+index 145e115..4b0c9fd 100644
+--- a/shared/cpp/particles.h
++++ b/shared/cpp/particles.h
+@@ -30,6 +30,23 @@ struct Particle {
+     uint64_t key = 0;
+ };
+ 
++// Force fields, ported 2026-12-28 (aurea-plugins editor, host slice
++// 0034) from the True Motion checklist core (GroupA.kt ForceField /
++// TrueMotionCore.kt tmForceAccel + tmCollide, patch 0024), which had
++// no host entry point: the C++ simulation never received them.
++// Units match the Kotlin core: pixels and seconds, y down, in the
++// same coordinate space the emit callback returns.  Callers scale
++// strength/radius into that space (styles.cpp multiplies by the
++// field unit); Simulate treats the values as given.
++enum ForceKind { kAttractor, kRepeller, kVortex, kTurbulence, kDragZone, kFloor, kWalls };
++
++struct ForceField {
++    int kind = kAttractor;
++    float centerX = 0, centerY = 0;
++    float strength = 100, radius = 300, falloff = 1;
++    float restitution = 0.45f, friction = 0.25f;
++};
++
+ struct Field {
+     uint64_t seed = 0;
+     float unit = 1, rateMost = 0, lifeMost = 0;
+@@ -39,6 +56,14 @@ struct Field {
+     std::function<Settings(double)> at;
+     std::function<void(double, float, float, float, float*, float*)> emit;
+     float orient[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
++    // Empty (the default) keeps the closed-form analytic trajectory
++    // bit-identical to before slice 0034.  Non-empty switches each
++    // particle to fixed-step RK4 integration from its birth (see
++    // Simulate), which stays a deterministic function of time:
++    // scrubbing re-simulates from birth, never from a cached state.
++    std::vector<ForceField> fields;
++    float bounds[4] = {0, 0, 1920, 1080};  // x0, y0, x1, y1 for colliders
++    int fieldSeed = 7;                      // turbulence phase seed
+ };
+ 
+ struct Beat {
+@@ -53,5 +78,14 @@ Beat LastBeat(const std::vector<double>& beats, double seconds, int every, doubl
+ void BeatsBetween(const std::vector<double>& beats, double from, double to, int every, double offset, double bpm,
+                   std::vector<std::pair<double, int64_t>>* out);
+ float Envelope(double since, double decay);
++// Acceleration from one force field at (x, y) with velocity (vx, vy)
++// at absolute simulation time t (seconds since layer start, matching
++// the birth times Simulate integrates from).  Colliders return 0
++// here and act in Collide.  Mirrors tmForceAccel 1:1.
++void ForceAccel(const ForceField& field, double x, double y, double vx, double vy, double t, int seed,
++                double* ax, double* ay);
++// Floor/wall collision with bounce + friction, in place on
++// [x, y, vx, vy].  Mirrors tmCollide 1:1.
++void Collide(const ForceField& field, const float bounds[4], double state[4]);
+ 
+ }
+diff --git a/shared/cpp/pbr.h b/shared/cpp/pbr.h
+new file mode 100644
+index 0000000..46e350e
+--- /dev/null
++++ b/shared/cpp/pbr.h
+@@ -0,0 +1,84 @@
++#pragma once
++
++// Added 2026-12-28 (aurea-plugins editor, host slice 0034).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project.
++//
++// Live PBR specular for the CPU model rasteriser (model.cpp).  Until
++// now roughness/metallic only reached the renderer as a baked multiply
++// tint (BlenderBake.kt, patch 0026) because the host material model
++// had no roughness/metallic uniform; slice 0034 adds layer-level
++// `roughness` / `metallic` properties and evaluates the same
++// principled response live per vertex.  The maths mirrors
++// BlenderSceneCore.kt `principled` exactly (GGX D with
++// alpha = roughness^2, Smith-Schlick G with k = (roughness+1)^2/8,
++// Schlick F with F0 = 0.04*(1-metallic) + base*metallic, diffuse
++// scaled by (1-metallic)) so the bake and the live path agree at the
++// canonical orientation.  Per-material (per-part) values still come
++// from the tint bake; this header is the layer-level live term.
++//
++// Conventions: n, l, v are unit vectors in one space, l pointing
++// toward the light, v toward the viewer.  Specular() returns the
++// specular BRDF * NdotL (i.e. already multiplied by the cosine, like
++// the Kotlin channel()), per RGB channel, so callers multiply by
++// light colour * intensity and add.  Diffuse is NOT included: the
++// existing Lambert term stays, scaled by DiffuseScale(metallic).
++// No 1/pi diffuse factor is introduced, matching the host's existing
++// illumination scale (the bake scaled by pi for the same reason).
++//
++// Header-only and Skia-free so it compiles and unit-tests standalone
++// (tools/pbr/test_pbr.cpp).
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++
++namespace am::pbr {
++
++struct Vec3 {
++    double x = 0, y = 0, z = 0;
++};
++
++inline double Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
++
++inline double Clamp01(double v) { return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0; }
++
++// Fraction of the Lambert diffuse that survives at this metallic
++// value (metals have no diffuse lobe).
++inline double DiffuseScale(double metallic) { return 1.0 - Clamp01(metallic); }
++
++// GGX specular * NdotL, per channel.  baseColor is the surface albedo
++// in [0,1] per channel (only used for the metallic F0 tint).
++// roughness is clamped to [0.01, 1] like BlenderSceneCore.
++inline std::array<double, 3> Specular(Vec3 n, Vec3 l, Vec3 v, double roughness, double metallic,
++                                      const std::array<double, 3>& baseColor) {
++    std::array<double, 3> out = {0, 0, 0};
++    const double r = std::isfinite(roughness) ? std::clamp(roughness, 0.01, 1.0) : 1.0;
++    const double m = Clamp01(metallic);
++    const double ndl = std::max(0.0, Dot(n, l));
++    if (ndl <= 0.0) return out;
++    const double ndv = std::max(1e-6, Dot(n, v));
++    Vec3 h = {v.x + l.x, v.y + l.y, v.z + l.z};
++    const double hl = std::sqrt(Dot(h, h));
++    if (!(hl > 0.0) || !std::isfinite(hl)) return out;
++    h = {h.x / hl, h.y / hl, h.z / hl};
++    const double ndh = std::max(0.0, Dot(n, h));
++    const double vdh = std::max(0.0, Dot(v, h));
++    const double a = r * r;
++    const double a2 = a * a;
++    const double denom = ndh * ndh * (a2 - 1.0) + 1.0;
++    const double dGgx = denom != 0.0 ? a2 / (3.141592653589793 * denom * denom) : 0.0;
++    const double k = (r + 1.0) * (r + 1.0) / 8.0;
++    const double g = (ndl / (ndl * (1.0 - k) + k)) * (ndv / (ndv * (1.0 - k) + k));
++    const double fresnelPow = std::pow(1.0 - vdh, 5.0);
++    for (int i = 0; i < 3; i++) {
++        const double base = Clamp01(baseColor[(size_t)i]);
++        const double f0 = 0.04 * (1.0 - m) + base * m;
++        const double fresnel = f0 + (1.0 - f0) * fresnelPow;
++        const double spec = dGgx * g * fresnel / std::max(4.0 * ndv * ndl, 1e-9);
++        out[(size_t)i] = spec * ndl;
++    }
++    return out;
++}
++
++}  // namespace am::pbr
+diff --git a/shared/cpp/scene.h b/shared/cpp/scene.h
+index 3152cf6..160e9ec 100644
+--- a/shared/cpp/scene.h
++++ b/shared/cpp/scene.h
+@@ -319,6 +319,16 @@ struct PieceView {
+ 
+ LightSet SceneLights(const std::vector<Layer>& layers, double timeMs);
+ SkV3 Illuminate(const LightSet& lights, SkV3 normal, SkV3 position);
++// Slice 0034: Illuminate plus a live GGX specular term (pbr.h).
++// diffuse receives exactly what Illuminate returns, scaled by
++// (1-metallic) for the directional/point terms (ambient is left
++// unscaled: it stands in for environment light, which metals also
++// reflect); specular receives sum over lights of
++// Specular(n,l,v)*lightColour*attenuation, to be added after the
++// albedo multiply.  viewDir points from the surface to the viewer
++// in the same space as normal/position; baseColor is albedo [0,1].
++void IlluminatePbr(const LightSet& lights, SkV3 normal, SkV3 position, SkV3 viewDir, float roughness,
++                   float metallic, SkV3 baseColor, SkV3* diffuse, SkV3* specular);
+ 
+ struct Echo {
+     int count = 0;
+diff --git a/shared/cpp/styles.cpp b/shared/cpp/styles.cpp
+index ed0f51a..073c86b 100644
+--- a/shared/cpp/styles.cpp
++++ b/shared/cpp/styles.cpp
+@@ -1181,6 +1181,40 @@ void DrawParticles(SkCanvas* canvas, const std::vector<Layer>& siblings, const L
+     field.origin = l.startTime / 1000.0;
+     if (gScene) field.beats = gScene->beats;
+     field.at = [&](double s) { return ParticleSettings(e, (float)(s * 1000 / length)); };
++    // Force field (slice 0034): one field per particle effect, from
++    // the field* properties appended to particles.json.  fieldKind 0
++    // (the default, and every pre-0034 project) leaves field.fields
++    // empty, so Simulate keeps its analytic trajectory unchanged.
++    // The centre is an offset from the emitter centre in scene
++    // pixels, like `position`; strength/radius scale by the field
++    // unit like gravity/speed.  Field values are read at the current
++    // time only (not per-birth like Settings): animating them moves
++    // the field for the whole re-simulation, which stays
++    // deterministic for a given frame.
++    {
++        const int kind = std::clamp((int)std::lround(Setting(e, "fieldKind", t, 0)), 0, 7);
++        if (kind > 0) {
++            particles::ForceField force;
++            force.kind = kind - 1;
++            const SkPoint boxCentre = path.getBounds().center() +
++                                      SkVector{Setting(e, "position", t, 0, 0), Setting(e, "position", t, 0, 1)};
++            force.centerX = boxCentre.fX + Setting(e, "fieldCenter", t, 0, 0);
++            force.centerY = boxCentre.fY + Setting(e, "fieldCenter", t, 0, 1);
++            force.strength = Setting(e, "fieldStrength", t, 300) * field.unit;
++            force.radius = std::max(0.0f, Setting(e, "fieldRadius", t, 300)) * field.unit;
++            force.falloff = Setting(e, "fieldFalloff", t, 1);
++            force.restitution = std::clamp(Setting(e, "fieldRestitution", t, 0.45f), 0.0f, 1.0f);
++            force.friction = std::clamp(Setting(e, "fieldFriction", t, 0.25f), 0.0f, 1.0f);
++            field.fields.push_back(force);
++            if (gScene && gScene->width > 0 && gScene->height > 0) {
++                field.bounds[0] = 0;
++                field.bounds[1] = 0;
++                field.bounds[2] = (float)gScene->width;
++                field.bounds[3] = (float)gScene->height;
++            }
++            field.fieldSeed = 7 + (int)std::llround((double)Setting(e, "seed", t, 0) * 1000);
++        }
++    }
+     const SkRect box = path.getBounds();
+     const int emitter = std::clamp((int)std::lround(Setting(e, "emitter", t, 1)), 0, 3);
+     const float reach = std::max(0.0f, Setting(e, "emitterSize", t, 1));
+diff --git a/shared/kotlin/app/absentmotion/model/BlenderBake.kt b/shared/kotlin/app/absentmotion/model/BlenderBake.kt
+index f718e31..7b3e5a4 100644
+--- a/shared/kotlin/app/absentmotion/model/BlenderBake.kt
++++ b/shared/kotlin/app/absentmotion/model/BlenderBake.kt
+@@ -46,8 +46,11 @@ import kotlin.math.sqrt
+  * have no bone property to land on and are reported as skipped.
+  *
+  * Principled tint bake: the host material model is a picture plus a
+- * multiply tint (ModelLooks), with Lambert shading in C++; there is
+- * no per-material roughness/metallic uniform.  The bake evaluates the
++ * multiply tint (ModelLooks).  Since slice 0034 the C++ shading also
++ * evaluates a live GGX specular from layer-level roughness/metallic
++ * properties (pbr.h, same principled maths), but there is still no
++ * per-material roughness/metallic uniform, so imported per-material
++ * values reach the renderer through this bake.  The bake evaluates the
+  * imported glTF metallic/roughness through the Blender principled
+  * node at a canonical facing orientation (base colour white, because
+  * the vertex colours already carry baseColorFactor) and stores the
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt
+index 5bdc05d..c25c076 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/ModelPanel.kt
+@@ -45,6 +45,11 @@ private val ModelParams = listOf(
+     EffectParam("lightAngle", "", "angle", "135", -3600f, 3600f, 1f) to R.string.model_param_light_angle,
+     EffectParam("ambient", "", "float", "0.35", 0f, 1f, 0.01f) to R.string.model_param_ambient_light,
+     EffectParam("intensity", "", "float", "1", 0f, 4f, 0.01f) to R.string.model_param_light_intensity,
++    // Live PBR (slice 0034): layer-level roughness/metallic evaluated
++    // per vertex in C++ (pbr.h); defaults match the C++ fallbacks so
++    // existing projects keep their look.
++    EffectParam("roughness", "", "float", "1", 0.01f, 1f, 0.01f) to R.string.model_param_roughness,
++    EffectParam("metallic", "", "float", "0", 0f, 1f, 0.01f) to R.string.model_param_metallic,
+ )
+ 
+ @Composable
+diff --git a/shared/res/values/strings.xml b/shared/res/values/strings.xml
+index 7958c1b..55eb3b5 100644
+--- a/shared/res/values/strings.xml
++++ b/shared/res/values/strings.xml
+@@ -2571,6 +2571,8 @@
+     <string name="model_param_light_angle">Light Angle</string>
+     <string name="model_param_ambient_light">Ambient Light</string>
+     <string name="model_param_light_intensity">Light Intensity</string>
++    <string name="model_param_roughness">Roughness</string>
++    <string name="model_param_metallic">Metallic</string>
+     <string name="model_modifiers">Modifiers</string>
+     <string name="model_modifier_mirror">Mirror</string>
+     <string name="model_modifier_array">Array</string>
+diff --git a/tools/particles/test_particles.cpp b/tools/particles/test_particles.cpp
+index a5f27cc..8b3c614 100644
+--- a/tools/particles/test_particles.cpp
++++ b/tools/particles/test_particles.cpp
+@@ -186,6 +186,112 @@ int main() {
+         std::copy(turn, turn + 9, d.orient);
+         check(same(at(d, 4.25), at(f, 4.25)), "depth off keeps the old simulation");
+     }
++    // Force fields (slice 0034).  Expected accelerations are from an
++    // independent Python implementation of TrueMotionCore.kt
++    // tmForceAccel at centre (500,400), strength 300, radius 300,
++    // falloff 1.5, particle (350,250) v=(10,-20), t=1.25, seed 7.
++    {
++        const double want[7][2] = {{33.62561468759737, 33.62561468759737},
++                                   {-33.62561468759737, -33.62561468759737},
++                                   {-33.62561468759737, 33.62561468759737},
++                                   {165.40294194761483, -145.78564375648747},
++                                   {-11.715728752538098, 23.431457505076196},
++                                   {0, 0},
++                                   {0, 0}};
++        for (int kind = 0; kind < 7; kind++) {
++            ForceField force;
++            force.kind = kind;
++            force.centerX = 500;
++            force.centerY = 400;
++            force.strength = 300;
++            force.radius = 300;
++            force.falloff = 1.5f;
++            double ax, ay;
++            ForceAccel(force, 350, 250, 10, -20, 1.25, 7, &ax, &ay);
++            check(std::fabs(ax - want[kind][0]) < 1e-4 && std::fabs(ay - want[kind][1]) < 1e-4,
++                  "force accel matches the Kotlin core");
++        }
++        ForceField far;
++        far.centerX = 500;
++        far.centerY = 400;
++        far.radius = 300;
++        double ax, ay;
++        ForceAccel(far, 0, 0, 0, 0, 0, 7, &ax, &ay);
++        check(ax == 0 && ay == 0, "attractor is zero outside its radius");
++        // Colliders mirror tmCollide.
++        const float bounds[4] = {0, 0, 1920, 1080};
++        ForceField floor;
++        floor.kind = kFloor;
++        double state[4] = {100, 1100, 50, 200};
++        Collide(floor, bounds, state);
++        check(state[1] == 1080 && std::fabs(state[3] + 90) < 1e-4 && std::fabs(state[2] - 37.5) < 1e-4, "floor bounces with restitution and friction");
++        ForceField walls;
++        walls.kind = kWalls;
++        double hit[4] = {-5, 2000, -100, 100};
++        Collide(walls, bounds, hit);
++        check(hit[0] == 0 && std::fabs(hit[2] - 45) < 1e-4 && hit[1] == 1080 && std::fabs(hit[3] + 45) < 1e-4, "walls reflect on every side");
++    }
++    {
++        // A zero-strength field takes the numeric RK4 path and must
++        // reproduce the closed-form trajectory (gravity/drag/swirl
++        // included) to integration accuracy.
++        Field numeric = field(snow);
++        ForceField zero;
++        zero.kind = kTurbulence;
++        zero.strength = 0;
++        numeric.fields.push_back(zero);
++        const auto analytic = at(f, 4.25);
++        const auto integrated = at(numeric, 4.25);
++        double worst = 0;
++        check(analytic.size() == integrated.size(), "numeric path keeps the same particles");
++        for (size_t i = 0; i < std::min(analytic.size(), integrated.size()); i++) {
++            worst = std::max(worst, (double)std::fabs(analytic[i].x - integrated[i].x));
++            worst = std::max(worst, (double)std::fabs(analytic[i].y - integrated[i].y));
++        }
++        printf("rk4 vs analytic worst deviation %.6f px\n", worst);
++        check(worst < 0.01, "rk4 reproduces the analytic trajectory at zero field strength");
++        // Deterministic re-simulation with a real field, scrub order
++        // independent.
++        Field pulled = field(snow);
++        ForceField attractor;
++        attractor.kind = kAttractor;
++        attractor.centerX = 200;
++        attractor.centerY = 55;
++        attractor.strength = 2000;
++        attractor.radius = 2000;
++        pulled.fields.push_back(attractor);
++        const auto first = at(pulled, 3.0);
++        at(pulled, 8.0);
++        at(pulled, 0.5);
++        check(same(first, at(pulled, 3.0)), "force-field simulation is scrub deterministic");
++        double meanPlain = 0, meanPulled = 0;
++        const auto plain = at(f, 3.0);
++        for (const Particle& p : plain) meanPlain += std::hypot(p.x - 200, p.y - 55);
++        for (const Particle& p : first) meanPulled += std::hypot(p.x - 200, p.y - 55);
++        meanPlain /= std::max<size_t>(plain.size(), 1);
++        meanPulled /= std::max<size_t>(first.size(), 1);
++        printf("mean distance to attractor plain %.1f pulled %.1f\n", meanPlain, meanPulled);
++        check(meanPulled < meanPlain * 0.7, "attractor pulls particles toward its centre");
++        // Floor collider keeps every particle above the floor line
++        // despite gravity.
++        // Swirl is an analytic visual offset applied after
++        // integration (not fed into colliders), so isolate the
++        // collider with swirl off.
++        Settings calm = snow;
++        calm.swirl = 0;
++        Field floored = field(calm);
++        ForceField floor;
++        floor.kind = kFloor;
++        floored.fields.push_back(floor);
++        floored.bounds[3] = 400;
++        float lowest = 0;
++        for (const Particle& p : at(floored, 6.0)) lowest = std::max(lowest, p.y);
++        printf("floor lowest particle y %.3f (floor 400)\n", lowest);
++        check(lowest <= 400.001f, "floor collider stops particles at the floor");
++        float lowestPlain = 0;
++        for (const Particle& p : at(field(calm), 6.0)) lowestPlain = std::max(lowestPlain, p.y);
++        check(lowestPlain > 400, "without the floor particles fall past it (negative control)");
++    }
+     if (failures) {
+         printf("%d particle checks failed\n", failures);
+         return 1;
+diff --git a/tools/pbr/test_pbr.cpp b/tools/pbr/test_pbr.cpp
+new file mode 100644
+index 0000000..5009124
+--- /dev/null
++++ b/tools/pbr/test_pbr.cpp
+@@ -0,0 +1,71 @@
++// Slice 0034 numeric checks for shared/cpp/pbr.h.  Expected values
++// are from an independent Python implementation of
++// BlenderSceneCore.kt `principled` (specular * NdotL).
++// Build: g++ -std=c++17 -I shared/cpp tools/pbr/test_pbr.cpp -o /tmp/test_pbr
++#include "pbr.h"
++
++#include <cmath>
++#include <cstdio>
++
++static int failures = 0;
++static void check(bool ok, const char* what) {
++    if (!ok) {
++        printf("FAIL %s\n", what);
++        failures++;
++    }
++}
++static bool near(double a, double b, double tol = 1e-9) { return std::fabs(a - b) < tol; }
++
++int main() {
++    using namespace am::pbr;
++    const Vec3 n{0, 0, -1}, v{0, 0, -1};
++    const double a = 135.0 * 3.141592653589793 / 180.0;
++    Vec3 light{std::cos(a), -std::sin(a), -1.2};
++    const double ll = std::sqrt(Dot(light, light));
++    light = {light.x / ll, light.y / ll, light.z / ll};
++    const std::array<double, 3> base = {0.8, 0.5, 0.2};
++
++    auto s = Specular(n, light, v, 1.0, 0.0, base);
++    printf("key light r=1 m=0 spec %.12g\n", s[0]);
++    check(near(s[0], 0.002765908227740266, 1e-12) && s[0] == s[1] && s[1] == s[2],
++          "dielectric specular is untinted and matches the Kotlin principled");
++    s = Specular(n, light, v, 0.2, 0.0, base);
++    check(near(s[0], 0.0003510634066596722, 1e-12), "off-axis highlight tightens with lower roughness");
++    s = Specular(n, light, v, 0.2, 1.0, base);
++    printf("key light r=0.2 m=1 spec %.12g %.12g %.12g\n", s[0], s[1], s[2]);
++    check(near(s[0], 0.00702114137487597, 1e-12) && near(s[1], 0.004388215861106379, 1e-12) &&
++              near(s[2], 0.0017552903473367879, 1e-12),
++          "metallic F0 tints specular by albedo");
++    check(near(Specular(n, v, v, 0.1, 0.0, {1, 1, 1})[0], 31.830988618386097, 1e-9),
++          "facing highlight peak at roughness 0.1");
++    check(near(Specular(n, v, v, 1.0, 0.0, {1, 1, 1})[0], 0.003183098861837907, 1e-12),
++          "facing highlight at roughness 1 is a faint sheen (default look)");
++    check(Specular(n, {0, 0, 1}, v, 0.5, 0.0, base)[0] == 0, "no specular from behind the surface");
++    check(DiffuseScale(0) == 1 && DiffuseScale(1) == 0 && near(DiffuseScale(0.25), 0.75),
++          "diffuse scale is 1-metallic");
++    // Peak grows monotonically as roughness drops; grazing Fresnel
++    // exceeds facing at fixed roughness.
++    double prev = -1;
++    bool mono = true;
++    for (double r : {1.0, 0.7, 0.4, 0.2, 0.05}) {
++        const double peak = Specular(n, v, v, r, 0.0, {1, 1, 1})[0];
++        mono &= peak > prev;
++        prev = peak;
++    }
++    check(mono, "highlight peak grows as roughness drops");
++    const Vec3 grazingLight{0.999, 0, -0.045};
++    const double gl = std::sqrt(Dot(grazingLight, grazingLight));
++    const Vec3 gl2{grazingLight.x / gl, 0, grazingLight.z / gl};
++    const Vec3 grazingView{-0.999 / gl, 0, -0.045 / gl};
++    check(Specular(n, gl2, grazingView, 0.5, 0.0, base)[0] > Specular(n, v, v, 0.5, 0.0, base)[0],
++          "grazing angles reflect more (Fresnel)");
++    // Non-finite inputs stay finite.
++    s = Specular(n, light, v, NAN, INFINITY, {NAN, 2, -1});
++    check(std::isfinite(s[0]) && std::isfinite(s[1]) && std::isfinite(s[2]), "non-finite inputs stay finite");
++    if (failures) {
++        printf("%d pbr checks failed\n", failures);
++        return 1;
++    }
++    printf("pbr checks passed\n");
++    return 0;
++}

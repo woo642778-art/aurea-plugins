@@ -1,0 +1,789 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/FlDspCoreTest.kt b/android/src/test/kotlin/app/absentmotion/audio/FlDspCoreTest.kt
+new file mode 100644
+index 0000000..ed66878
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/FlDspCoreTest.kt
+@@ -0,0 +1,293 @@
++package app.absentmotion.audio
++
++// Added 2026-12-28 (aurea-plugins editor, patch 0019): FL Studio mixer
++// DSP core tests.  Expected values are golden vectors generated from
++// the Python original editor/foundation/flstudio.py by
++// editor/tools/gen_golden_fl_dsp.py (oracle:
++// editor/verify/golden_fl_dsp.json, drift-checked by
++// editor/tools/golden_fl_dsp_check.py).  AbsentMotion is Apache-2.0;
++// this test file is new work.
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class FlDspCoreTest {
++    private fun assertFrame(expected: DoubleArray, actual: DoubleArray) {
++        assertEquals(expected[0], actual[0], 1e-9)
++        assertEquals(expected[1], actual[1], 1e-9)
++    }
++
++    @Test fun dbGainConversionsMatchGolden() {
++        assertEquals(0.001, flDbToGain(-60.0), 1e-12)
++        assertEquals(0.12589254117941673, flDbToGain(-18.0), 1e-12)
++        assertEquals(0.5011872336272722, flDbToGain(-6.0), 1e-12)
++        assertEquals(1.0, flDbToGain(0.0), 1e-12)
++        assertEquals(1.9952623149688795, flDbToGain(6.0), 1e-12)
++        assertEquals(3.9810717055349722, flDbToGain(12.0), 1e-12)
++        assertEquals(-240.0, flGainToDb(1e-12), 1e-12)
++        assertEquals(-60.0, flGainToDb(0.001), 1e-12)
++        assertEquals(-6.020599913279624, flGainToDb(0.5), 1e-12)
++        assertEquals(0.0, flGainToDb(1.0), 1e-12)
++        assertEquals(6.020599913279624, flGainToDb(2.0), 1e-12)
++        assertEquals(12.041199826559248, flGainToDb(4.0), 1e-12)
++        assertEquals(Double.NEGATIVE_INFINITY, flGainToDb(0.0), 0.0)
++    }
++
++    @Test fun panMatchesGolden() {
++        run {
++            val fx = FlPan(-1.0)
++            assertFrame(doubleArrayOf(1.0, 0.0), fx.gains())
++            val input = arrayOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(0.5, -0.25))
++            val expected = arrayOf(doubleArrayOf(1.4142135623730951, 0.0), doubleArrayOf(0.7071067811865476, -0.0))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run {
++            val fx = FlPan(-0.5)
++            assertFrame(doubleArrayOf(0.9238795325112867, 0.3826834323650898), fx.gains())
++            val input = arrayOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(0.5, -0.25))
++            val expected = arrayOf(doubleArrayOf(1.3065629648763766, 0.541196100146197), doubleArrayOf(0.6532814824381883, -0.13529902503654925))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run {
++            val fx = FlPan(0.0)
++            assertFrame(doubleArrayOf(0.7071067811865476, 0.7071067811865475), fx.gains())
++            val input = arrayOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(0.5, -0.25))
++            val expected = arrayOf(doubleArrayOf(1.0000000000000002, 1.0), doubleArrayOf(0.5000000000000001, -0.25))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run {
++            val fx = FlPan(0.3)
++            assertFrame(doubleArrayOf(0.5224985647159489, 0.8526401643540922), fx.gains())
++            val input = arrayOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(0.5, -0.25))
++            val expected = arrayOf(doubleArrayOf(0.7389245565417712, 1.205815284253582), doubleArrayOf(0.3694622782708856, -0.3014538210633955))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run {
++            val fx = FlPan(1.0)
++            assertFrame(doubleArrayOf(6.123233995736766e-17, 1.0), fx.gains())
++            val input = arrayOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(0.5, -0.25))
++            val expected = arrayOf(doubleArrayOf(8.659560562354934e-17, 1.4142135623730951), doubleArrayOf(4.329780281177467e-17, -0.3535533905932738))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++    }
++
++    @Test fun gainMatchesGolden() {
++        run {
++            val fx = FlGain(-12.0)
++            val input = arrayOf(doubleArrayOf(0.5, -0.5), doubleArrayOf(1.0, 0.25))
++            val expected = arrayOf(doubleArrayOf(0.125594321575479, -0.125594321575479), doubleArrayOf(0.251188643150958, 0.0627971607877395))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run {
++            val fx = FlGain(0.0)
++            val input = arrayOf(doubleArrayOf(0.5, -0.5), doubleArrayOf(1.0, 0.25))
++            val expected = arrayOf(doubleArrayOf(0.5, -0.5), doubleArrayOf(1.0, 0.25))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run {
++            val fx = FlGain(6.0)
++            val input = arrayOf(doubleArrayOf(0.5, -0.5), doubleArrayOf(1.0, 0.25))
++            val expected = arrayOf(doubleArrayOf(0.9976311574844398, -0.9976311574844398), doubleArrayOf(1.9952623149688795, 0.4988155787422199))
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                fx.processFrame(input[i][0], input[i][1], o)
++                assertFrame(expected[i], o)
++            }
++        }
++    }
++
++    @Test fun biquadMatchesGolden() {
++        run { // peaking
++            val bq = FlBiquad("peaking", 1000.0, 1.0, 6.0)
++            val coeffs = bq.coefficients(48000)
++            val expectedCoeffs = doubleArrayOf(1.043953086990335, -1.8953207239365961, 0.8677222847598566, -1.8953207239365961, 0.9116753717501915)
++            for (i in 0 until 5) assertEquals(expectedCoeffs[i], coeffs[i], 1e-12)
++            assertEquals(1.0018675047675896, bq.magnitudeResponse(50.0, 48000), 1e-9)
++            assertEquals(1.0311556798274317, bq.magnitudeResponse(200.0, 48000), 1e-9)
++            assertEquals(1.9952623149688784, bq.magnitudeResponse(1000.0, 48000), 1e-9)
++            assertEquals(1.0290343703118727, bq.magnitudeResponse(5000.0, 48000), 1e-9)
++            assertEquals(1.0014358971543427, bq.magnitudeResponse(15000.0, 48000), 1e-9)
++            val input = arrayOf(doubleArrayOf(1.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5))
++            val expected = arrayOf(doubleArrayOf(1.043953086990335, 0.5219765434951675), doubleArrayOf(0.08330519665377012, 0.5636291418220526), doubleArrayOf(0.0738660317176868, 0.6005621576808959), doubleArrayOf(0.06405252458144103, 0.6325884199716163), doubleArrayOf(0.05405823533372989, 0.6596175376384811), doubleArrayOf(0.04406258456813627, 0.6816488299225492), doubleArrayOf(0.034229167888159995, 0.6987634138666291), doubleArrayOf(0.024704478095104808, 0.7111156529141814), doubleArrayOf(0.015617019948551848, 0.7189241628884573), doubleArrayOf(0.007076797303372413, 0.7224625615401434), doubleArrayOf(-0.0008248518790458081, 0.7220501356006204), doubleArrayOf(-0.00801510067288636, 0.718042585264177), doubleArrayOf(-0.014439189266291744, 0.7108229906310309), doubleArrayOf(-0.020059724767676715, 0.7007931282471924), doubleArrayOf(-0.024855758826524, 0.6883652488339301), doubleArrayOf(-0.02882167777830271, 0.6739544099447784))
++            bq.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                bq.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run { // lowpass
++            val bq = FlBiquad("lowpass", 5000.0, 0.7071, 0.0)
++            val coeffs = bq.coefficients(48000)
++            val expectedCoeffs = doubleArrayOf(0.0722306668751803, 0.1444613337503606, 0.0722306668751803, -1.10922559150289, 0.39814825900361106)
++            for (i in 0 until 5) assertEquals(expectedCoeffs[i], coeffs[i], 1e-12)
++            assertEquals(0.999999993898571, bq.magnitudeResponse(50.0, 48000), 1e-9)
++            assertEquals(0.9999988656208942, bq.magnitudeResponse(200.0, 48000), 1e-9)
++            assertEquals(0.9993050457502672, bq.magnitudeResponse(1000.0, 48000), 1e-9)
++            assertEquals(0.7071000000000001, bq.magnitudeResponse(5000.0, 48000), 1e-9)
++            assertEquals(0.051377541394531066, bq.magnitudeResponse(15000.0, 48000), 1e-9)
++            val input = arrayOf(doubleArrayOf(1.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5))
++            val expected = arrayOf(doubleArrayOf(0.0722306668751803, 0.03611533343759015), doubleArrayOf(0.22458143793963067, 0.14840605240740548), doubleArrayOf(0.29258363095131384, 0.2946978678830624), doubleArrayOf(0.23512454258584287, 0.41226013917598386), doubleArrayOf(0.14431449655040732, 0.48441738745118756), doubleArrayOf(0.06646290551899357, 0.5176488402106844), doubleArrayOf(0.01626379013677902, 0.5257807352790739), doubleArrayOf(-0.008421877886161212, 0.5215697963359933), doubleArrayOf(-0.015817162207600946, 0.5136612152321929), doubleArrayOf(-0.014191645087707216, 0.5065653926883393), doubleArrayOf(-0.00944416032147709, 0.5018433125276007), doubleArrayOf(-0.004825325534770771, 0.49943064976021534), doubleArrayOf(-0.0015921985807530203, 0.4986345504698388), doubleArrayOf(0.00015508754826882025, 0.4987120942439731), doubleArrayOf(0.0008059581703780506, 0.49911507332916216), doubleArrayOf(0.0008322415909278108, 0.49953119412462604))
++            bq.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                bq.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run { // highpass
++            val bq = FlBiquad("highpass", 200.0, 0.7071, 0.0)
++            val coeffs = bq.coefficients(48000)
++            val expectedCoeffs = doubleArrayOf(0.9816580973135585, -1.963316194627117, 0.9816580973135585, -1.9629797472685724, 0.9636526419856618)
++            for (i in 0 until 5) assertEquals(expectedCoeffs[i], coeffs[i], 1e-12)
++            assertEquals(0.062371557527936994, bq.magnitudeResponse(50.0, 48000), 1e-9)
++            assertEquals(0.7070999999999481, bq.magnitudeResponse(200.0, 48000), 1e-9)
++            assertEquals(0.9992045640004678, bq.magnitudeResponse(1000.0, 48000), 1e-9)
++            assertEquals(0.9999988656208948, bq.magnitudeResponse(5000.0, 48000), 1e-9)
++            assertEquals(0.9999999956057237, bq.magnitudeResponse(15000.0, 48000), 1e-9)
++            val input = arrayOf(doubleArrayOf(1.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5))
++            val expected = arrayOf(doubleArrayOf(0.9816580973135585, 0.49082904865677923), doubleArrayOf(-0.03634123085840035, 0.47265843322757906), doubleArrayOf(-0.035656421855121634, 0.45483022230001824), doubleArrayOf(-0.0349725108319599, 0.4373439668840383), doubleArrayOf(-0.03428992534982481, 0.42019900420912604), doubleArrayOf(-0.03360907653696698, 0.40339446594064265), doubleArrayOf(-0.03293035940961576, 0.3869292862358349), doubleArrayOf(-0.03225415319180425, 0.37080220963993293), doubleArrayOf(-0.03158082163419609, 0.355011798822835), doubleArrayOf(-0.03091071333173568, 0.3395564421569674), doubleArrayOf(-0.030244162039950787, 0.32443436113699226), doubleArrayOf(-0.029581486989743843, 0.30964361764212067), doubleArrayOf(-0.028922993200514894, 0.2951821210418636), doubleArrayOf(-0.028268971791466226, 0.2810476351461309), doubleArrayOf(-0.02761970029094527, 0.26723778500065876), doubleArrayOf(-0.026975442943688886, 0.25375006352881485))
++            bq.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                bq.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run { // lowshelf
++            val bq = FlBiquad("lowshelf", 200.0, 0.7071, 8.0)
++            val coeffs = bq.coefficients(48000)
++            val expectedCoeffs = doubleArrayOf(1.0086367332357213, -1.9702697785106469, 0.9627035794480466, -1.9705919519318864, 0.9710181392625284)
++            for (i in 0 until 5) assertEquals(expectedCoeffs[i], coeffs[i], 1e-12)
++            assertEquals(2.5015952266316237, bq.magnitudeResponse(50.0, 48000), 1e-9)
++            assertEquals(1.584893192461398, bq.magnitudeResponse(200.0, 48000), 1e-9)
++            assertEquals(1.0016800189636705, bq.magnitudeResponse(1000.0, 48000), 1e-9)
++            assertEquals(1.0000023647419425, bq.magnitudeResponse(5000.0, 48000), 1e-9)
++            assertEquals(1.0000000075864957, bq.magnitudeResponse(15000.0, 48000), 1e-9)
++            val input = arrayOf(doubleArrayOf(1.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5))
++            val expected = arrayOf(doubleArrayOf(1.0086367332357213, 0.5043183666178607), doubleArrayOf(0.017341650426534683, 0.512989191831128), doubleArrayOf(0.017472332313406613, 0.5217253579878314), doubleArrayOf(0.01759178030936357, 0.5305212481425132), doubleArrayOf(0.017700269086245043, 0.5393713826856359), doubleArrayOf(0.017798070026069847, 0.548270417698671), doubleArrayOf(0.01788545120072166, 0.5572131432990322), doubleArrayOf(0.017962677353634077, 0.5661944819758494), doubleArrayOf(0.018030009883424968, 0.5752094869175622), doubleArrayOf(0.018087706829430693, 0.5842533403322779), doubleArrayOf(0.01813602285909123, 0.593321351761824), doubleArrayOf(0.01817520925713798, 0.6024089563903935), doubleArrayOf(0.018205513916536575, 0.6115117133486624), doubleArrayOf(0.018227181331137727, 0.620625304014232), doubleArrayOf(0.01824045258998972, 0.6297455303092276), doubleArrayOf(0.018245565373266825, 0.6388683129958618))
++            bq.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                bq.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run { // highshelf
++            val bq = FlBiquad("highshelf", 8000.0, 0.9, -6.0)
++            val coeffs = bq.coefficients(48000)
++            val expectedCoeffs = doubleArrayOf(0.6303222279828873, -0.2986988288605981, 0.1999460989420605, -0.860508061356075, 0.3920775594204249)
++            for (i in 0 until 5) assertEquals(expectedCoeffs[i], coeffs[i], 1e-12)
++            assertEquals(1.0000086630419645, bq.magnitudeResponse(50.0, 48000), 1e-9)
++            assertEquals(1.0001385015258373, bq.magnitudeResponse(200.0, 48000), 1e-9)
++            assertEquals(1.0033916989638456, bq.magnitudeResponse(1000.0, 48000), 1e-9)
++            assertEquals(1.0045540078650226, bq.magnitudeResponse(5000.0, 48000), 1e-9)
++            assertEquals(0.48831764204608313, bq.magnitudeResponse(15000.0, 48000), 1e-9)
++            val input = arrayOf(doubleArrayOf(1.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5))
++            val expected = arrayOf(doubleArrayOf(0.6303222279828873, 0.31516111399144364), doubleArrayOf(0.24369852957059818, 0.43701037877674276), doubleArrayOf(0.162515447382207, 0.5182681024678463), doubleArrayOf(0.04429712785889178, 0.5404166663972921), doubleArrayOf(-0.025600624360237044, 0.5276163542171737), doubleArrayOf(-0.03939745341798149, 0.5079176275081829), doubleArrayOf(-0.02386439594427271, 0.4959854295360465), doubleArrayOf(-0.005088647705937831, 0.4934411056830776), doubleArrayOf(0.004977871746512527, 0.4959300415563338), doubleArrayOf(0.006278643339565123, 0.49906936322611634), doubleArrayOf(0.003451111402594897, 0.5007949189274139), doubleArrayOf(0.0005079940255227804, 0.5010489159401754), doubleArrayOf(-0.0009159703819343302, 0.5005909307492082), doubleArrayOf(-0.000987372955345023, 0.5000972442715357), doubleArrayOf(-0.0004905109557891574, 0.49985198879364107), doubleArrayOf(-3.496185307063455e-05, 0.4998345078671057))
++            bq.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                bq.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++        }
++        run { // notch
++            val bq = FlBiquad("notch", 1000.0, 8.0, 0.0)
++            val coeffs = bq.coefficients(48000)
++            val expectedCoeffs = doubleArrayOf(0.9919081255834663, -1.9668444281293116, 0.9919081255834663, -1.9668444281293116, 0.9838162511669326)
++            for (i in 0 until 5) assertEquals(expectedCoeffs[i], coeffs[i], 1e-12)
++            assertEquals(0.9999804274735979, bq.magnitudeResponse(50.0, 48000), 1e-9)
++            assertEquals(0.9996620936742042, bq.magnitudeResponse(200.0, 48000), 1e-9)
++            assertEquals(5.876089985593504e-14, bq.magnitudeResponse(1000.0, 48000), 1e-9)
++            assertEquals(0.999685888963445, bq.magnitudeResponse(5000.0, 48000), 1e-9)
++            assertEquals(0.9999849584806886, bq.magnitudeResponse(15000.0, 48000), 1e-9)
++            val input = arrayOf(doubleArrayOf(1.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5), doubleArrayOf(0.0, 0.5))
++            val expected = arrayOf(doubleArrayOf(0.9919081255834663, 0.49595406279173315), doubleArrayOf(-0.01591545810928152, 0.4879963337370924), doubleArrayOf(-0.015250438133444288, 0.48037111467037025), doubleArrayOf(-0.014337352936617972, 0.47320243820206126), doubleArrayOf(-0.013195713864412088, 0.4666045812698552), doubleArrayOf(-0.011848595471646918, 0.4606802835340318), doubleArrayOf(-0.010322186239009516, 0.4555191904145271), doubleArrayOf(-0.008645293711799756, 0.45119654355862726), doubleArrayOf(-0.0068488131970854856, 0.4477721369600846), doubleArrayOf(-0.004965169626206191, 0.4452895521469816), doubleArrayOf(-0.0030277424895212863, 0.44377568090222114), doubleArrayOf(-0.0010702838772632178, 0.4432405389635897), doubleArrayOf(0.0008736603850278716, 0.44367736915610384), doubleArrayOf(0.0027713167321828866, 0.44506302752219545), doubleArrayOf(0.004591227588484263, 0.44735864131643777), doubleArrayOf(0.006303763962431487, 0.4505105232976536))
++            bq.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                bq.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++        }
++    }
++
++    @Test fun compressorMatchesGolden() {
++        run {
++            val comp = FlCompressor(-18.0, 4.0, 10.0, 100.0, 6.0, 3.0)
++            assertEquals(0.0, comp.staticCurve(-40.0), 1e-12)
++            assertEquals(-0.0, comp.staticCurve(-21.0), 1e-12)
++            assertEquals(-0.5625, comp.staticCurve(-18.0), 1e-12)
++            assertEquals(-2.25, comp.staticCurve(-15.0), 1e-12)
++            assertEquals(-9.0, comp.staticCurve(-6.0), 1e-12)
++            assertEquals(-13.5, comp.staticCurve(0.0), 1e-12)
++            val input = arrayOf(doubleArrayOf(0.0, 0.012), doubleArrayOf(0.01288435374475382, 0.010530990742684473), doubleArrayOf(0.019708994599769204, 0.006483627670417678), doubleArrayOf(0.01726418733297748, 0.0008488464200124349), doubleArrayOf(0.006699763003118102, -0.004993762038565709), doubleArrayOf(-0.007015664553792397, -0.009613723386563204), doubleArrayOf(-0.017431515448271755, -0.011879909959205345), doubleArrayOf(-0.019649052252486653, -0.011237480247489556), doubleArrayOf(-0.5681399740850894, -0.3529675552663505), doubleArrayOf(0.015132510435914742, -0.11382973169262105), doubleArrayOf(0.5912879388469102, 0.15317758015014218), doubleArrayOf(0.8893514104893002, 0.38268167811728043), doubleArrayOf(0.7691390172794533, 0.5184919547911977), doubleArrayOf(0.2871885261144169, 0.5273573178931327), doubleArrayOf(-0.3298312163267341, 0.4071072173453845), doubleArrayOf(-0.791726183974503, 0.18718307163091397), doubleArrayOf(-0.8812599562361857, -0.07857001825665132), doubleArrayOf(-0.5563234010133312, -0.32508642744980476), doubleArrayOf(0.030260742499023028, -0.4920103414177256), doubleArrayOf(0.6026127859769409, -0.5384729643460444), doubleArrayOf(0.8915466201253833, -0.45309862570128434), doubleArrayOf(0.7611721480286409, -0.256789941117836), doubleArrayOf(0.27280652107113357, 0.0023898769135474243), doubleArrayOf(-0.3438642754656053, 0.2609845697266232), doubleArrayOf(-0.04437835167907515, 0.025315618761974763), doubleArrayOf(-0.04878130027340788, 0.029933948375357417), doubleArrayOf(-0.030241641120314206, 0.027223403443505885), doubleArrayOf(0.0025211343903405615, 0.01784761989929676), doubleArrayOf(0.03409818100340665, 0.004102116546235008), doubleArrayOf(0.04963832029179534, -0.010647728003661148), doubleArrayOf(0.04183278192680281, -0.022790637385764638), doubleArrayOf(0.014352632566386423, -0.029353603884566527))
++            val expected = arrayOf(doubleArrayOf(0.0, 0.016950450535473054), doubleArrayOf(0.018199633402665553, 0.014875419806116483), doubleArrayOf(0.027839694838941116, 0.009158367509819935), doubleArrayOf(0.024386312785231266, 0.00119902743788618), doubleArrayOf(0.009463666781978816, -0.007053876368385927), doubleArrayOf(-0.009909889582710805, -0.01357974522713834), doubleArrayOf(-0.024622670030355395, -0.016780818844115322), doubleArrayOf(-0.0277550240228917, -0.0158733627565356), doubleArrayOf(-0.8025190439961876, -0.49857992384742705), doubleArrayOf(0.021375239135125217, -0.16078876971016187), doubleArrayOf(0.8352164133038639, 0.216369082956537), doubleArrayOf(1.2562422576793395, 0.5405522379798985), doubleArrayOf(1.0864377389414772, 0.7323893527274106), doubleArrayOf(0.40566457552148627, 0.744912010955607), doubleArrayOf(-0.46589897645010153, 0.5750542291872515), doubleArrayOf(-1.1183429599248875, 0.26440311639647635), doubleArrayOf(-1.2448127747562177, -0.11098310066921524), doubleArrayOf(-0.7858276908835509, -0.4591967840201304), doubleArrayOf(0.04274443490803142, -0.6949830795951972), doubleArrayOf(0.8512131850621455, -0.7606132789030975), doubleArrayOf(1.2593430737086244, -0.6400188202200366), doubleArrayOf(1.075184237011604, -0.3627254329104097), doubleArrayOf(0.3853494534308947, 0.0033757908674128855), doubleArrayOf(-0.4857211993496685, 0.36865050330607035), doubleArrayOf(-0.0626860879151659, 0.03575926196664556), doubleArrayOf(-0.06890541811170486, 0.04228282593899165), doubleArrayOf(-0.04271745349345115, 0.03845407945636444), doubleArrayOf(0.0035611969813956414, 0.025210433189912857), doubleArrayOf(0.04816496087065428, 0.005794393633975172), doubleArrayOf(0.07011599106417044, -0.01504031557010246), doubleArrayOf(0.05909037506762518, -0.03219263097327553), doubleArrayOf(0.02027363236419606, -0.041463067556934546))
++            comp.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                comp.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++            assertEquals(0.0, comp.gainReductionDb, 1e-9)
++        }
++        run {
++            val comp = FlCompressor(-12.0, 20.0, 1.0, 50.0, 0.0, 0.0)
++            assertEquals(0.0, comp.staticCurve(-40.0), 1e-12)
++            assertEquals(0.0, comp.staticCurve(-21.0), 1e-12)
++            assertEquals(0.0, comp.staticCurve(-18.0), 1e-12)
++            assertEquals(0.0, comp.staticCurve(-15.0), 1e-12)
++            assertEquals(-5.699999999999999, comp.staticCurve(-6.0), 1e-12)
++            assertEquals(-11.399999999999999, comp.staticCurve(0.0), 1e-12)
++            val input = arrayOf(doubleArrayOf(0.0, 0.012), doubleArrayOf(0.01288435374475382, 0.010530990742684473), doubleArrayOf(0.019708994599769204, 0.006483627670417678), doubleArrayOf(0.01726418733297748, 0.0008488464200124349), doubleArrayOf(0.006699763003118102, -0.004993762038565709), doubleArrayOf(-0.007015664553792397, -0.009613723386563204), doubleArrayOf(-0.017431515448271755, -0.011879909959205345), doubleArrayOf(-0.019649052252486653, -0.011237480247489556), doubleArrayOf(-0.5681399740850894, -0.3529675552663505), doubleArrayOf(0.015132510435914742, -0.11382973169262105), doubleArrayOf(0.5912879388469102, 0.15317758015014218), doubleArrayOf(0.8893514104893002, 0.38268167811728043), doubleArrayOf(0.7691390172794533, 0.5184919547911977), doubleArrayOf(0.2871885261144169, 0.5273573178931327), doubleArrayOf(-0.3298312163267341, 0.4071072173453845), doubleArrayOf(-0.791726183974503, 0.18718307163091397), doubleArrayOf(-0.8812599562361857, -0.07857001825665132), doubleArrayOf(-0.5563234010133312, -0.32508642744980476), doubleArrayOf(0.030260742499023028, -0.4920103414177256), doubleArrayOf(0.6026127859769409, -0.5384729643460444), doubleArrayOf(0.8915466201253833, -0.45309862570128434), doubleArrayOf(0.7611721480286409, -0.256789941117836), doubleArrayOf(0.27280652107113357, 0.0023898769135474243), doubleArrayOf(-0.3438642754656053, 0.2609845697266232), doubleArrayOf(-0.04437835167907515, 0.025315618761974763), doubleArrayOf(-0.04878130027340788, 0.029933948375357417), doubleArrayOf(-0.030241641120314206, 0.027223403443505885), doubleArrayOf(0.0025211343903405615, 0.01784761989929676), doubleArrayOf(0.03409818100340665, 0.004102116546235008), doubleArrayOf(0.04963832029179534, -0.010647728003661148), doubleArrayOf(0.04183278192680281, -0.022790637385764638), doubleArrayOf(0.014352632566386423, -0.029353603884566527))
++            val expected = arrayOf(doubleArrayOf(0.0, 0.012), doubleArrayOf(0.01288435374475382, 0.010530990742684473), doubleArrayOf(0.019708994599769204, 0.006483627670417678), doubleArrayOf(0.01726418733297748, 0.0008488464200124349), doubleArrayOf(0.006699763003118102, -0.004993762038565709), doubleArrayOf(-0.007015664553792397, -0.009613723386563204), doubleArrayOf(-0.017431515448271755, -0.011879909959205345), doubleArrayOf(-0.019649052252486653, -0.011237480247489556), doubleArrayOf(-0.5681399740850894, -0.3529675552663505), doubleArrayOf(0.015132510435914742, -0.11382973169262105), doubleArrayOf(0.5912879388469102, 0.15317758015014218), doubleArrayOf(0.8893514104893002, 0.38268167811728043), doubleArrayOf(0.7691390172794533, 0.5184919547911977), doubleArrayOf(0.2871885261144169, 0.5273573178931327), doubleArrayOf(-0.3298312163267341, 0.4071072173453845), doubleArrayOf(-0.791726183974503, 0.18718307163091397), doubleArrayOf(-0.8812599562361857, -0.07857001825665132), doubleArrayOf(-0.5563234010133312, -0.32508642744980476), doubleArrayOf(0.030260742499023028, -0.4920103414177256), doubleArrayOf(0.6026127859769409, -0.5384729643460444), doubleArrayOf(0.8915466201253833, -0.45309862570128434), doubleArrayOf(0.7611721480286409, -0.256789941117836), doubleArrayOf(0.27280652107113357, 0.0023898769135474243), doubleArrayOf(-0.3438642754656053, 0.2609845697266232), doubleArrayOf(-0.04437835167907515, 0.025315618761974763), doubleArrayOf(-0.04878130027340788, 0.029933948375357417), doubleArrayOf(-0.030241641120314206, 0.027223403443505885), doubleArrayOf(0.0025211343903405615, 0.01784761989929676), doubleArrayOf(0.03409818100340665, 0.004102116546235008), doubleArrayOf(0.04963832029179534, -0.010647728003661148), doubleArrayOf(0.04183278192680281, -0.022790637385764638), doubleArrayOf(0.014352632566386423, -0.029353603884566527))
++            comp.reset()
++            for (i in input.indices) {
++                val o = DoubleArray(2)
++                comp.processFrame(input[i][0], input[i][1], 48000, o)
++                assertFrame(expected[i], o)
++            }
++            assertEquals(0.0, comp.gainReductionDb, 1e-9)
++        }
++    }
++
++    @Test fun unknownBiquadKindThrows() {
++        var threw = false
++        try {
++            FlBiquad("bandpass", 1000.0, 1.0, 0.0).coefficients(48000)
++        } catch (e: IllegalArgumentException) {
++            threw = true
++        }
++        assertTrue(threw)
++    }
++}
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt b/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt
+index a29b34a..a1bd761 100644
+--- a/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt
++++ b/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt
+@@ -71,4 +71,68 @@ class GraphFxTest {
+         assertTrue("peak band $peak", abs(peak - 36) <= 1)
+         assertTrue(bands[peak] > 0.8f)
+     }
++
++    // Patch 0019: FL DSP core wired into graph nodes.  Expected values
++    // from the Python original (editor/foundation/flstudio.py).
++    private fun singleNodeGraph(nodeJson: String): GraphProcessor {
++        val json = """
++            {"id":"test.fl","kind":"audio","params":[],"presets":[],
++             "audio":{"tailMs":0,"output":"out","nodes":[
++               {"id":"dry","type":"input","inputs":[],"controls":{}},
++               $nodeJson,
++               {"id":"out","type":"mix","inputs":["n"],"controls":{"gains":[1]}}
++             ]},"x-audio":{"status":"reference"}}
++        """.trimIndent()
++        val effect = GraphEffect.parse(JSONObject(json))!!
++        return GraphProcessor(GraphFxInstance(effect, emptyMap(), 1f, false), 48000)
++    }
++
++    @Test fun lowshelfNodeBoostsThroughFlCore() {
++        val processor = singleNodeGraph(
++            """{"id":"n","type":"lowshelf","inputs":["dry"],"controls":
++               {"frequency":200,"q":0.7071,"gainDb":8}}""")
++        val buf = FloatArray(16) { 0.25f }
++        processor.process(buf, 8)
++        assertEquals(0.2830972409879247f, buf[14], 1e-6f)
++        assertEquals(0.2830972409879247f, buf[15], 1e-6f)
++    }
++
++    @Test fun panNodeHardLeftThroughFlCore() {
++        val processor = singleNodeGraph(
++            """{"id":"n","type":"pan","inputs":["dry"],"controls":{"pan":-1}}""")
++        val buf = floatArrayOf(0.5f, 0.5f)
++        processor.process(buf, 1)
++        assertEquals(0.7071067811865476f, buf[0], 1e-6f)
++        assertEquals(0.0f, buf[1], 1e-6f)
++    }
++
++    @Test fun compressorNodeThroughFlCore() {
++        val processor = singleNodeGraph(
++            """{"id":"n","type":"compressor","inputs":["dry"],"controls":
++               {"thresholdDb":-18,"ratio":4,"attackMs":10,"releaseMs":100,
++                "kneeDb":6,"makeupDb":0}}""")
++        val buf = FloatArray(960) { 0.9f }
++        processor.process(buf, 480)
++        assertEquals(0.2903759815407185f, buf[958], 1e-5f)
++        assertEquals(0.2903759815407185f, buf[959], 1e-5f)
++    }
++
++    @Test fun notchNodeNullsCentreFrequency() {
++        val processor = singleNodeGraph(
++            """{"id":"n","type":"notch","inputs":["dry"],"controls":
++               {"frequency":1000,"q":8}}""")
++        val frames = 4800
++        val buf = FloatArray(2 * frames)
++        for (n in 0 until frames) {
++            val v = sin(2 * PI * 1000.0 * n / 48000).toFloat()
++            buf[2 * n] = v
++            buf[2 * n + 1] = v
++        }
++        processor.process(buf, frames)
++        var tailMax = 0f
++        for (n in frames - 480 until frames) {
++            tailMax = maxOf(tailMax, abs(buf[2 * n]))
++        }
++        assertTrue("notch tail $tailMax", tailMax < 1e-4f)
++    }
+ }
+diff --git a/shared/kotlin/app/absentmotion/audio/FlDspCore.kt b/shared/kotlin/app/absentmotion/audio/FlDspCore.kt
+new file mode 100644
+index 0000000..cf95335
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/FlDspCore.kt
+@@ -0,0 +1,241 @@
++// FL Studio mixer DSP core: dB/gain conversion, gain, constant-power
++// pan, RBJ biquad (peaking/lowpass/highpass/lowshelf/highshelf/notch)
++// and feed-forward linked-stereo compressor.
++//
++// Ported 1:1 (numerically) from the Python reference implementation
++// editor/foundation/flstudio.py in the aurea-plugins repository; the
++// numeric oracle for this port is the golden-vector set generated from
++// that original (see FlDspCoreTest).  Wired into the audio graph
++// executor in GraphFx.kt: the existing eq/lowpass/highpass/compressor
++// graph nodes run through FlBiquad/FlCompressor, and lowshelf/
++// highshelf/notch/pan/gainDb nodes are new graph node types backed by
++// this core.  TempoMap/Pattern/Playlist/Mixer/Delay/note rendering
++// remain Python-only until the host grows a sequencer entry point.
++//
++// One deliberate deviation from the Python original: Biquad
++// coefficients are cached keyed by (sampleRate, kind, freq, q, gainDb)
++// instead of sampleRate alone, so live parameter edits in the graph
++// executor take effect; for any fixed parameter set the coefficients
++// are identical to the original's.  Parameter fields are mutable for
++// the same reason (as they are in Python), and compressor envelope
++// state survives parameter updates.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.audio
++
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.log10
++import kotlin.math.max
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++/** dB -> linear gain (flstudio.db_to_gain). */
++fun flDbToGain(db: Double): Double = 10.0.pow(db / 20.0)
++
++/** Linear gain -> dB; non-positive gain is -inf (flstudio.gain_to_db). */
++fun flGainToDb(gain: Double): Double =
++    if (gain <= 0.0) Double.NEGATIVE_INFINITY else 20.0 * log10(gain)
++
++/** FL mixer gain insert (flstudio.GainEffect). */
++class FlGain(var gainDb: Double = 0.0) {
++    fun processFrame(left: Double, right: Double, out: DoubleArray) {
++        val g = flDbToGain(gainDb)
++        out[0] = left * g
++        out[1] = right * g
++    }
++}
++
++/** Constant-power pan law (flstudio.PanEffect); centre is unity. */
++class FlPan(pan: Double = 0.0) {
++    var pan: Double = pan.coerceIn(-1.0, 1.0)
++        set(value) {
++            field = value.coerceIn(-1.0, 1.0)
++        }
++
++    /** Raw constant-power gains (before the sqrt(2) centre fix). */
++    fun gains(): DoubleArray {
++        val angle = (pan + 1.0) * PI / 4.0
++        return doubleArrayOf(cos(angle), sin(angle))
++    }
++
++    fun processFrame(left: Double, right: Double, out: DoubleArray) {
++        val g = gains()
++        out[0] = left * g[0] * sqrt(2.0)
++        out[1] = right * g[1] * sqrt(2.0)
++    }
++}
++
++/**
++ * RBJ audio EQ cookbook biquad, stateful per channel
++ * (flstudio.Biquad).  Kinds: peaking, lowpass, highpass, lowshelf,
++ * highshelf, notch.  No frequency/Q clamping here, exactly like the
++ * original; the graph executor clamps before constructing/updating.
++ */
++class FlBiquad(
++    var kind: String = "peaking",
++    var freq: Double = 1000.0,
++    var q: Double = 0.7071,
++    var gainDb: Double = 0.0,
++) {
++    // Per channel: x1, x2, y1, y2.
++    private val state = Array(2) { DoubleArray(4) }
++    private var coeffs: DoubleArray? = null
++    private var coeffKey: String = ""
++
++    /** Normalised coefficients (b0, b1, b2, a1, a2) with a0 == 1. */
++    fun coefficients(sampleRate: Int): DoubleArray {
++        val key = "$sampleRate|$kind|$freq|$q|$gainDb"
++        coeffs?.let { if (coeffKey == key) return it }
++        val w0 = 2.0 * PI * freq / sampleRate
++        val alpha = sin(w0) / (2.0 * q)
++        val cosw = cos(w0)
++        val amp = 10.0.pow(gainDb / 40.0)
++        val b: DoubleArray
++        val a: DoubleArray
++        when (kind) {
++            "lowpass" -> {
++                b = doubleArrayOf((1 - cosw) / 2, 1 - cosw, (1 - cosw) / 2)
++                a = doubleArrayOf(1 + alpha, -2 * cosw, 1 - alpha)
++            }
++            "highpass" -> {
++                b = doubleArrayOf((1 + cosw) / 2, -(1 + cosw), (1 + cosw) / 2)
++                a = doubleArrayOf(1 + alpha, -2 * cosw, 1 - alpha)
++            }
++            "peaking" -> {
++                b = doubleArrayOf(1 + alpha * amp, -2 * cosw, 1 - alpha * amp)
++                a = doubleArrayOf(1 + alpha / amp, -2 * cosw, 1 - alpha / amp)
++            }
++            "lowshelf" -> {
++                val s = 2.0 * sqrt(amp) * alpha
++                b = doubleArrayOf(
++                    amp * ((amp + 1) - (amp - 1) * cosw + s),
++                    2 * amp * ((amp - 1) - (amp + 1) * cosw),
++                    amp * ((amp + 1) - (amp - 1) * cosw - s),
++                )
++                a = doubleArrayOf(
++                    (amp + 1) + (amp - 1) * cosw + s,
++                    -2 * ((amp - 1) + (amp + 1) * cosw),
++                    (amp + 1) + (amp - 1) * cosw - s,
++                )
++            }
++            "highshelf" -> {
++                val s = 2.0 * sqrt(amp) * alpha
++                b = doubleArrayOf(
++                    amp * ((amp + 1) + (amp - 1) * cosw + s),
++                    -2 * amp * ((amp - 1) + (amp + 1) * cosw),
++                    amp * ((amp + 1) + (amp - 1) * cosw - s),
++                )
++                a = doubleArrayOf(
++                    (amp + 1) - (amp - 1) * cosw + s,
++                    2 * ((amp - 1) - (amp + 1) * cosw),
++                    (amp + 1) - (amp - 1) * cosw - s,
++                )
++            }
++            "notch" -> {
++                b = doubleArrayOf(1.0, -2 * cosw, 1.0)
++                a = doubleArrayOf(1 + alpha, -2 * cosw, 1 - alpha)
++            }
++            else -> throw IllegalArgumentException("unknown biquad kind '$kind'")
++        }
++        val out = doubleArrayOf(
++            b[0] / a[0], b[1] / a[0], b[2] / a[0], a[1] / a[0], a[2] / a[0],
++        )
++        coeffs = out
++        coeffKey = key
++        return out
++    }
++
++    /** |H(e^jw)| at [freq] Hz (flstudio.Biquad.magnitude_response). */
++    fun magnitudeResponse(freq: Double, sampleRate: Int): Double {
++        val c = coefficients(sampleRate)
++        val w = 2.0 * PI * freq / sampleRate
++        // z1 = e^-jw, z2 = z1^2, evaluated in real/imag parts.
++        val z1r = cos(w)
++        val z1i = -sin(w)
++        val z2r = z1r * z1r - z1i * z1i
++        val z2i = 2.0 * z1r * z1i
++        val nr = c[0] + c[1] * z1r + c[2] * z2r
++        val ni = c[1] * z1i + c[2] * z2i
++        val dr = 1.0 + c[3] * z1r + c[4] * z2r
++        val di = c[3] * z1i + c[4] * z2i
++        val denom = dr * dr + di * di
++        val hr = (nr * dr + ni * di) / denom
++        val hi = (ni * dr - nr * di) / denom
++        return sqrt(hr * hr + hi * hi)
++    }
++
++    fun processFrame(left: Double, right: Double, sampleRate: Int,
++                     out: DoubleArray) {
++        val c = coefficients(sampleRate)
++        out[0] = processChannel(0, left, c)
++        out[1] = processChannel(1, right, c)
++    }
++
++    private fun processChannel(ch: Int, x: Double, c: DoubleArray): Double {
++        val s = state[ch]
++        val y = c[0] * x + c[1] * s[0] + c[2] * s[1] - c[3] * s[2] - c[4] * s[3]
++        s[1] = s[0]
++        s[0] = x
++        s[3] = s[2]
++        s[2] = y
++        return y
++    }
++
++    fun reset() {
++        for (ch in state) ch.fill(0.0)
++    }
++}
++
++/**
++ * Feed-forward compressor, linked stereo peak envelope
++ * (flstudio.Compressor).  Attack/release must be positive; the graph
++ * executor clamps them to at least one sample.
++ */
++class FlCompressor(
++    var thresholdDb: Double = -18.0,
++    var ratio: Double = 4.0,
++    var attackMs: Double = 10.0,
++    var releaseMs: Double = 100.0,
++    var kneeDb: Double = 0.0,
++    var makeupDb: Double = 0.0,
++) {
++    private var envelope = 0.0
++
++    /** Gain reduction (dB, <= 0) of the most recent frame. */
++    var gainReductionDb: Double = 0.0
++        private set
++
++    /** Gain reduction (dB, <= 0) for an input level, soft knee. */
++    fun staticCurve(levelDb: Double): Double {
++        val over = levelDb - thresholdDb
++        val slope = 1.0 / ratio - 1.0
++        if (kneeDb > 0.0 && abs(over) <= kneeDb / 2.0) {
++            return slope * (over + kneeDb / 2.0).pow(2) / (2.0 * kneeDb)
++        }
++        if (over <= 0.0) return 0.0
++        return slope * over
++    }
++
++    fun processFrame(left: Double, right: Double, sampleRate: Int,
++                     out: DoubleArray) {
++        val att = exp(-1.0 / (attackMs / 1000.0 * sampleRate))
++        val rel = exp(-1.0 / (releaseMs / 1000.0 * sampleRate))
++        val makeup = flDbToGain(makeupDb)
++        val peak = max(abs(left), abs(right))
++        val coeff = if (peak > envelope) att else rel
++        envelope = coeff * envelope + (1.0 - coeff) * peak
++        val levelDb = flGainToDb(max(envelope, 1e-12))
++        val gr = staticCurve(levelDb)
++        gainReductionDb = gr
++        val g = flDbToGain(gr) * makeup
++        out[0] = left * g
++        out[1] = right * g
++    }
++
++    fun reset() {
++        envelope = 0.0
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/audio/GraphFx.kt b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+index 3e824f9..3438c85 100644
+--- a/shared/kotlin/app/absentmotion/audio/GraphFx.kt
++++ b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+@@ -217,15 +217,27 @@ object SpectrumTap {
+  * PitchShifter unit; neither appears in the current 115 graphs.
+  * convolution uses a Schroeder comb/allpass network honouring mix
+  * (true FFT convolution with a supplied IR is the reference behaviour).
++ *
++ * Modified 2026-12-28 (patch 0019, FL Studio DSP port): eq/lowpass/
++ * highpass/compressor nodes run through FlBiquad/FlCompressor
++ * (FlDspCore.kt, ported from editor/foundation/flstudio.py), and
++ * lowshelf/highshelf/notch/pan/gainDb node types are supported via
++ * the same core.  Frequency/Q/ratio/attack/release clamping that the
++ * previous inline implementation applied is kept at this wiring layer;
++ * the core itself is unclamped like the Python original.
+  */
+ internal class GraphProcessor(
+     private val instance: GraphFxInstance,
+     private val rate: Int,
+ ) {
+     private class NodeState {
+-        var b = DoubleArray(3)
+-        var a = DoubleArray(3)
+-        var coeffKey: String = ""
++        // FL DSP core instances (patch 0019); parameter fields are
++        // updated in place per block so filter/envelope state and
++        // live edits both survive.
++        val flBiquad = FlBiquad()
++        val flCompressor = FlCompressor()
++        val flPan = FlPan()
++        val flGain = FlGain()
+         val xHist = Array(2) { DoubleArray(2) }
+         val yHist = Array(2) { DoubleArray(2) }
+         var ring: Array<DoubleArray>? = null
+@@ -270,48 +282,17 @@ internal class GraphProcessor(
+         return a * (1 - frac) + b * frac
+     }
+ 
+-    private fun setBiquad(st: NodeState, shape: String, freq: Double, q: Double, gainDb: Double) {
+-        val key = "$shape|$freq|$q|$gainDb"
+-        if (st.coeffKey == key) return
+-        st.coeffKey = key
+-        val f = freq.coerceIn(10.0, rate * 0.495)
+-        val qq = q.coerceIn(0.05, 40.0)
+-        val w = 2 * PI * f / rate
+-        val cw = cos(w)
+-        val alpha = sin(w) / (2 * qq)
+-        val b: DoubleArray
+-        val a: DoubleArray
+-        when (shape) {
+-            "peaking" -> {
+-                val amp = 10.0.pow(gainDb / 40.0)
+-                b = doubleArrayOf(1 + alpha * amp, -2 * cw, 1 - alpha * amp)
+-                a = doubleArrayOf(1 + alpha / amp, -2 * cw, 1 - alpha / amp)
+-            }
+-            "lowpass" -> {
+-                b = doubleArrayOf((1 - cw) / 2, 1 - cw, (1 - cw) / 2)
+-                a = doubleArrayOf(1 + alpha, -2 * cw, 1 - alpha)
+-            }
+-            else -> { // highpass
+-                b = doubleArrayOf((1 + cw) / 2, -(1 + cw), (1 + cw) / 2)
+-                a = doubleArrayOf(1 + alpha, -2 * cw, 1 - alpha)
+-            }
+-        }
+-        st.b = DoubleArray(3) { b[it] / a[0] }
+-        st.a = DoubleArray(3) { a[it] / a[0] }
+-    }
+-
+-    private fun biquad(st: NodeState, input: DoubleArray): DoubleArray {
++    /** Run one frame through the node's FlBiquad with graph controls
++     *  applied (clamping preserved from the previous inline biquad). */
++    private fun flFilter(st: NodeState, kind: String, input: DoubleArray,
++                         freq: Double, q: Double, gainDb: Double): DoubleArray {
++        val bq = st.flBiquad
++        bq.kind = kind
++        bq.freq = freq.coerceIn(10.0, rate * 0.495)
++        bq.q = q.coerceIn(0.05, 40.0)
++        bq.gainDb = gainDb
+         val out = DoubleArray(2)
+-        for (ch in 0..1) {
+-            val y = st.b[0] * input[ch] + st.b[1] * st.xHist[ch][0] +
+-                st.b[2] * st.xHist[ch][1] - st.a[1] * st.yHist[ch][0] -
+-                st.a[2] * st.yHist[ch][1]
+-            st.xHist[ch][1] = st.xHist[ch][0]
+-            st.xHist[ch][0] = input[ch]
+-            st.yHist[ch][1] = st.yHist[ch][0]
+-            st.yHist[ch][0] = y
+-            out[ch] = y
+-        }
++        bq.processFrame(input[0], input[1], rate, out)
+         return out
+     }
+ 
+@@ -399,35 +380,52 @@ internal class GraphProcessor(
+                     }
+                     "eq" -> {
+                         val gainDb = c["gainDb"] ?: 0.0
+-                        if (abs(gainDb) < 1e-9) ins[0] else {
+-                            setBiquad(st, "peaking", c["frequency"] ?: 1000.0,
+-                                c["q"] ?: 1.0, gainDb)
+-                            biquad(st, ins[0])
+-                        }
++                        if (abs(gainDb) < 1e-9) ins[0] else flFilter(
++                            st, "peaking", ins[0], c["frequency"] ?: 1000.0,
++                            c["q"] ?: 1.0, gainDb)
+                     }
+-                    "lowpass", "highpass" -> {
+-                        setBiquad(st, node.type, c["frequency"] ?: 1000.0,
+-                            c["q"] ?: 0.70710678, 0.0)
+-                        biquad(st, ins[0])
++                    "lowpass", "highpass" -> flFilter(
++                        st, node.type, ins[0], c["frequency"] ?: 1000.0,
++                        c["q"] ?: 0.70710678, 0.0)
++                    // Patch 0019: shelf/notch nodes via the FL core.
++                    // (Previously unknown types passed through dry.)
++                    "lowshelf", "highshelf", "notch" -> {
++                        val gainDb = c["gainDb"] ?: 0.0
++                        if (node.type != "notch" && abs(gainDb) < 1e-9) ins[0]
++                        else flFilter(
++                            st, node.type, ins[0], c["frequency"] ?: 1000.0,
++                            c["q"] ?: 0.7071, gainDb)
++                    }
++                    "pan" -> {
++                        st.flPan.pan = c["pan"] ?: 0.0
++                        val out = DoubleArray(2)
++                        st.flPan.processFrame(ins[0][0], ins[0][1], out)
++                        out
++                    }
++                    "gainDb" -> {
++                        st.flGain.gainDb = c["gainDb"] ?: 0.0
++                        val out = DoubleArray(2)
++                        st.flGain.processFrame(ins[0][0], ins[0][1], out)
++                        out
+                     }
+                     "compressor" -> {
+                         val ratio = max(1.0, c["ratio"] ?: 1.0)
+                         val makeup = c["makeupDb"] ?: 0.0
+                         if (ratio <= 1.0001 && makeup == 0.0) ins[0] else {
+-                            val level = max(abs(ins[0][0]), abs(ins[0][1]))
+-                            val env = envelope(st, level, c["attackMs"] ?: 10.0,
+-                                c["releaseMs"] ?: 100.0)
+-                            val envDb = 20 * log10(max(env, 1e-12))
+-                            val over = envDb - (c["thresholdDb"] ?: 0.0)
+-                            val knee = c["kneeDb"] ?: 6.0
+-                            val slope = 1.0 / ratio - 1.0
+-                            val gr = when {
+-                                over <= -knee / 2 -> 0.0
+-                                over >= knee / 2 -> slope * over
+-                                else -> slope * (over + knee / 2).pow(2) / (2 * max(knee, 1e-6))
+-                            }
+-                            val g = 10.0.pow((gr + makeup) / 20.0)
+-                            doubleArrayOf(ins[0][0] * g, ins[0][1] * g)
++                            val fc = st.flCompressor
++                            fc.thresholdDb = c["thresholdDb"] ?: 0.0
++                            fc.ratio = ratio
++                            // Keep the previous inline envelope's
++                            // one-sample floor for attack/release.
++                            fc.attackMs = max(c["attackMs"] ?: 10.0,
++                                1000.0 / rate)
++                            fc.releaseMs = max(c["releaseMs"] ?: 100.0,
++                                1000.0 / rate)
++                            fc.kneeDb = c["kneeDb"] ?: 6.0
++                            fc.makeupDb = makeup
++                            val out = DoubleArray(2)
++                            fc.processFrame(ins[0][0], ins[0][1], rate, out)
++                            out
+                         }
+                     }
+                     "limiter" -> {

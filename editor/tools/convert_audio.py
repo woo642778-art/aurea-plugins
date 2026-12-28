@@ -17,8 +17,14 @@ classifies every plugin by family and records in x-audio.status how
 faithfully the graph can represent the original:
   reference     graph nodes genuinely implement the effect class
   approximation classical stand-in, audible difference from original
-  ml-required   original is a learned model; graph is a placeholder,
-                host ML denoise backend / future model needed
+  ml-required   original is a learned model and no classical
+                stand-in is honest (slice 0033: only RX Connect,
+                a bridge to the external app); graph is a placeholder
+Slice 0033: 29 of the 30 former ml-required effects get an explicit
+"restore" node (classical STFT restoration, tools/classical_restore.py,
+host ClassicalRestoreStage) inserted after the input node, amount
+bound to the plugin's own amount parameter, and status
+"approximation".  Node/param/preset ids are otherwise preserved.
   offline-only  needs clip-level processing (reverse, time stretch)
   generator     synthesises audio, no input processing
 Nothing is silently upgraded: status is data, not marketing.
@@ -108,6 +114,9 @@ def convert(manifest, folder_rel):
     name_en = name["en"] if isinstance(name, dict) else name
     family, status, note = classify(name_en)
     src = manifest["audio"]
+    from classical_restore import RESTORE_MAP, LATENCY
+    restore = RESTORE_MAP.get(manifest["id"])
+    latency_frames = 0
     nodes = []
     for n in src["nodes"]:
         controls = {}
@@ -148,6 +157,28 @@ def convert(manifest, folder_rel):
             # time for feedback decay to -60 dB, capped at host tail
             decay = t * (math_log60(fb)) if 0 < fb < 1 else t
             tail_ms = max(tail_ms, min(decay, 10000.0))
+    if restore is not None:
+        mode, amount_param = restore
+        input_ids = [n["id"] for n in nodes if n["type"] == "input"]
+        if input_ids:
+            src_id = input_ids[0]
+            restore_node = {
+                "id": "restore", "type": "restore", "mode": mode,
+                "inputs": [src_id],
+                "controls": {"amount": {"param": amount_param,
+                                        "scale": 0.01}},
+            }
+            for n in nodes:
+                if n["id"] != src_id:
+                    n["inputs"] = ["restore" if i == src_id else i
+                                   for i in n["inputs"]]
+            at = [n["id"] for n in nodes].index(src_id) + 1
+            nodes.insert(at, restore_node)
+            status = "approximation"
+            note = (f"classical {mode} restoration node (slice 0033, "
+                    "STFT spectral processing, not a learned model); "
+                    "EQ/dynamics chain retained after it")
+            latency_frames = LATENCY
     bound = set()
 
     def walk(v):
@@ -174,7 +205,7 @@ def convert(manifest, folder_rel):
         "audio": {
             "sampleRate": "host",
             "channels": 2,
-            "latencyFrames": 0,
+            "latencyFrames": latency_frames,
             "tailMs": round(tail_ms, 1),
             "nodes": nodes,
             "output": src["output"],
@@ -223,10 +254,15 @@ def verify(manifest, effect):
             problems.append(f"preset set changed: {a['id']}")
     src_nodes = manifest["audio"]["nodes"]
     dst_nodes = effect["audio"]["nodes"]
-    if [n["id"] for n in src_nodes] != [n["id"] for n in dst_nodes]:
+    # Slice 0033 inserts one "restore" node after the input node for
+    # mapped plugins; every source node must otherwise survive in order.
+    kept = [n for n in dst_nodes if n["type"] != "restore"]
+    if [n["id"] for n in src_nodes] != [n["id"] for n in kept]:
         problems.append("node id order changed")
-    if [n["type"] for n in src_nodes] != [n["type"] for n in dst_nodes]:
+    if [n["type"] for n in src_nodes] != [n["type"] for n in kept]:
         problems.append("node types changed")
+    if len(dst_nodes) - len(kept) > 1:
+        problems.append("more than one restore node inserted")
     if effect["audio"]["output"] != manifest["audio"]["output"]:
         problems.append("output node changed")
     node_ids = {n["id"] for n in dst_nodes}
@@ -253,11 +289,15 @@ def neutralise(manifest):
     Used only as an identity probe; promo defaults are not neutral.
     Suffix-based so frequency/time/damping params are never zeroed."""
     values = {}
+    from classical_restore import RESTORE_MAP
+    restore_param = RESTORE_MAP.get(manifest["id"], (None, None))[1]
     for p in manifest["params"]:
         pid, default = p["id"], p.get("default")
         low = pid.lower()
         v = default
-        if p["type"] == "bool":
+        if p["id"] == restore_param:
+            v = 0  # slice 0033 restore node amount: neutral = off
+        elif p["type"] == "bool":
             v = default
         elif re.search(r"(drymix|dryout|dry|directlevel)$", low):
             v = 100 if (p.get("max") or 0) > 2 else 1
