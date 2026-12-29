@@ -1,5 +1,7 @@
 // pe_pf.h -- C++ PE loader/runtime + PF (AE effect) host, port of
-// ../pe_loader.py + ../pe_runtime.py + ../pf_abi.py + ../native_host.py.
+// ../pe_loader.py + ../pe_runtime.py + ../pf_abi.py +
+// ../native_host.py + ../gpu_device.py (emulated OpenCL device,
+// opt-in; default what_gpu=NONE CPU fallback unchanged).
 //
 // Entry point for the host app: AeNativePlugin (patch 0036) imports a
 // plug-in file, calls load_pe(), resolves EffectMain, then drives the
@@ -12,8 +14,10 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace hostemu {
@@ -278,7 +282,18 @@ class PeRuntime {
     void free_mem(uint64_t addr);
     uint64_t alloc_bytes(const uint8_t* data, size_t size);
     uint64_t alloc_cstr(const std::string& s);
+    // Register a host trampoline; re-registering the same name
+    // replaces the implementation at the same address (mirrors
+    // pe_runtime.PERuntime.register_host; register_import after
+    // load depends on it).
     uint64_t register_host(const std::string& name, X86::HostFn fn);
+    // Register/replace a host implementation for an imported
+    // symbol (e.g. OpenCL cl* entry points from the emulated GPU
+    // device below).  Works before load_pe (normal import
+    // resolution) and after (patches the already-written IAT
+    // slots for that name and clears its missing_imports
+    // records).  Mirrors pe_runtime.PERuntime.register_import.
+    void register_import(const std::string& name, X86::HostFn fn);
     // Trampoline address for a named import stub (mirrors the
     // Python tests' register_host(name, rt._stubs[name])); 0 when
     // the stub does not exist.  Allocation order matches Python:
@@ -309,6 +324,17 @@ class PeRuntime {
     uint32_t rand_state_ = 1;
     uint64_t qpc_ = 0;
     std::map<std::string, X86::HostFn> stubs_;
+    // Normal (non-delay) import slots written by load_pe, for
+    // register_import IAT patching after load (Python patches
+    // pe.imports only; delay imports are not re-patched there
+    // either).  loaded_ mirrors `self.pe is not None`.
+    struct ImportSlot {
+        std::string dll, name;
+        int ordinal = -1;
+        uint64_t iat_addr = 0;
+    };
+    std::vector<ImportSlot> import_slots_;
+    bool loaded_ = false;
     void setup_teb();
     void build_stubs();
     uint64_t import_stub(const std::string& dll, const std::string& name,
@@ -376,7 +402,9 @@ constexpr int kCmdAbout = 0, kCmdGlobalSetup = 1, kCmdGlobalSetdown = 3,
 // after-effects-sys bindings, identical to pf_abi.py PF_CMD /
 // ae_minimal.h: SMART_RENDER_GPU=31, GPU_DEVICE_SETUP=32,
 // GPU_DEVICE_SETDOWN=33.  (Earlier revisions modelled 26/27/28,
-// which are not the GPU selectors.)  This host never sends them:
+// which are not the GPU selectors.)  The default host never
+// sends them (what_gpu=NONE CPU fallback); they are sent only
+// when the opt-in emulated OpenCL device below is offered:
 // see NativeAeHost::gpu_fallback_report().
 constexpr int kCmdSmartRenderGpu = 31, kCmdGpuDeviceSetup = 32,
               kCmdGpuDeviceSetdown = 33;
@@ -391,16 +419,169 @@ constexpr uint32_t kOutFlag2SupportsDirectxRendering = 1u << 29;
 // PF_RenderOutputFlags (PF_PreRenderOutput.flags, short at +34).
 constexpr int kRenderOutputReturnsExtraPixels = 1;
 constexpr int kRenderOutputGpuRenderPossible = 2;
-// PF_GPU_Framework: what_gpu offered to the guest.  Always NONE.
+// PF_GPU_Framework: what_gpu offered to the guest.  NONE by
+// default; OPENCL only with the opt-in emulated device.  METAL /
+// CUDA / DIRECTX offers are refused (their kernels do not cross
+// an interceptable C import boundary here), never faked.
 constexpr int kGpuFrameworkNone = 0, kGpuFrameworkOpenCl = 1,
               kGpuFrameworkMetal = 2, kGpuFrameworkCuda = 3,
               kGpuFrameworkDirectx = 4;
 // Suite a GPU guest acquires for device/context/queue and GPU world
-// data.  Not served: AcquireSuite fails and the request is recorded
-// in missing_suites / gpu_suite_requests, never faked.
+// data.  Served only when an emulated OpenCL device is offered;
+// otherwise AcquireSuite fails and the request is recorded in
+// missing_suites / gpu_suite_requests, never faked.
 constexpr const char* kGpuDeviceSuiteName = "PF GPU Device Suite";
 constexpr int kGpuDeviceSuiteVersion = 1;
+// PF_GPUDeviceInfo offsets (pf_abi.py GPU_DEVICE_INFO, size 56):
+// framework i32, compatibleB u8, then opaque framework handles.
+constexpr int kGpuDeviceInfoSize = 56;
+constexpr int kGpuInfoFramework = 0, kGpuInfoCompatible = 4,
+              kGpuInfoPlatform = 8, kGpuInfoDevice = 16,
+              kGpuInfoContext = 24, kGpuInfoQueue = 32;
+// GPU world pixel format PF_PixelFormat_GPU_BGRA128 (float32 BGRA
+// lanes); recorded when a guest passes it to CreateGPUWorld, not
+// used to reject (pf_abi.py: FOURCC spelling unverified).
+constexpr uint32_t kPixelFormatGpuBgra128 = 0x41444340u;
 }  // namespace pf
+
+// ---- Emulated OpenCL device (port of ../gpu_device.py) ----
+// NOT a real GPU.  OpenCL is the only AE GPU framework whose
+// kernel registration crosses a plain C import boundary with the
+// kernel source text attached (clCreateProgramWithSource ->
+// clBuildProgram -> clCreateKernel -> clSetKernelArg ->
+// clEnqueueNDRangeKernel), so this device intercepts that
+// registration, owns the buffers (cl_mem is an opaque token the
+// guest must not dereference), and executes the documented
+// OpenCL-C subset synchronously on the host CPU.  Kernels
+// outside the subset fail clBuildProgram with a log naming the
+// construct, so a conforming guest declines the device and
+// renders on CPU instead of producing wrong pixels.  See
+// editor/docs/AE_GPU_KERNEL_PATH.md for the subset boundary.
+namespace cl {
+// OpenCL error codes used here (public OpenCL specification).
+constexpr int kSuccess = 0;
+constexpr int kDeviceNotFound = -1;
+constexpr int kOutOfResources = -5;
+constexpr int kBuildProgramFailure = -11;
+constexpr int kInvalidValue = -30;
+constexpr int kInvalidDevice = -33;
+constexpr int kInvalidContext = -34;
+constexpr int kInvalidCommandQueue = -36;
+constexpr int kInvalidMemObject = -38;
+constexpr int kInvalidProgram = -44;
+constexpr int kInvalidProgramExecutable = -45;
+constexpr int kInvalidKernelName = -46;
+constexpr int kInvalidKernel = -48;
+constexpr int kInvalidArgIndex = -49;
+constexpr int kInvalidArgValue = -50;
+constexpr int kInvalidArgSize = -51;
+constexpr int kInvalidKernelArgs = -52;
+constexpr int kInvalidWorkDimension = -53;
+constexpr int kInvalidGlobalWorkSize = -63;
+}  // namespace cl
+
+// Kernel source uses a construct outside the executed subset.
+struct UnsupportedKernel : std::runtime_error {
+    explicit UnsupportedKernel(const std::string& m)
+        : std::runtime_error(m) {}
+};
+// Dispatch failed at run time (bounds, arg mismatch, caps).
+struct KernelExecutionError : std::runtime_error {
+    explicit KernelExecutionError(const std::string& m)
+        : std::runtime_error(m) {}
+};
+
+struct GpuRegisteredKernel {
+    struct Param {
+        std::string type;
+        bool ptr = false;
+        std::string name;
+    };
+    std::string name;
+    std::string source_sha256;
+    size_t source_bytes = 0;
+    std::vector<Param> params;
+};
+struct GpuDispatch {
+    std::string kernel;
+    std::vector<uint64_t> global_size, global_offset;
+    std::optional<std::vector<uint64_t>> local_size;
+    uint64_t work_items = 0;
+    bool executed = false;
+    std::optional<std::string> error;
+};
+struct EmulatedDeviceReport {
+    std::string framework = "OPENCL";
+    bool emulated = true;
+    bool real_gpu = false;  // explicit: this is not GPU hardware
+    bool imports_installed = false;
+    std::vector<GpuRegisteredKernel> registered_kernels;
+    std::vector<GpuDispatch> dispatches;
+    std::vector<std::string> build_failures;
+    size_t live_objects = 0;
+};
+
+class EmulatedOpenCLDevice
+    : public std::enable_shared_from_this<EmulatedOpenCLDevice> {
+  public:
+    // Opaque guest-visible handle tokens (reserved range;
+    // dereferencing one in the interpreter faults, exactly as
+    // dereferencing a cl_mem would be invalid for a real guest).
+    uint64_t platform = 0, device = 0, context = 0, queue = 0;
+    std::vector<GpuRegisteredKernel> registered_kernels;
+    std::vector<GpuDispatch> dispatches;
+    std::vector<std::string> build_failures;
+    bool imports_installed = false;
+
+    EmulatedOpenCLDevice();
+    virtual ~EmulatedOpenCLDevice();
+    EmulatedOpenCLDevice(const EmulatedOpenCLDevice&) = delete;
+    EmulatedOpenCLDevice& operator=(const EmulatedOpenCLDevice&) =
+        delete;
+
+    // Buffers.  create_buffer returns {token, cl code}.
+    std::pair<uint64_t, int> create_buffer(
+        uint64_t size, uint64_t flags = 0,
+        const std::vector<uint8_t>* host_bytes = nullptr);
+    // Host-side byte storage for a cl_mem token, or nullptr.
+    std::vector<uint8_t>* buffer_data(uint64_t token);
+    const std::vector<uint8_t>* buffer_data(uint64_t token) const;
+    int release(uint64_t token);
+
+    // Program / kernel registration intercept.
+    std::pair<uint64_t, int> create_program(const std::string& source);
+    // Virtual so tests can force a build failure (guest decline
+    // path), mirroring the Python subclass in test_gpu_kernel.py.
+    virtual int build_program(uint64_t token);
+    std::string build_log(uint64_t token) const;
+    std::pair<uint64_t, int> create_kernel(uint64_t program_token,
+                                           const std::string& name);
+    // raw: the bytes the guest pointed at (size bytes).
+    int set_kernel_arg(uint64_t kernel_token, uint32_t index,
+                       uint64_t size, const uint8_t* raw,
+                       size_t raw_size);
+    // Synchronous subset dispatch on the host CPU.  Throws
+    // KernelExecutionError / UnsupportedKernel on execution
+    // failure (the dispatch record is kept, executed=false);
+    // validation failures return a cl code with no record.
+    int enqueue_ndrange(
+        uint64_t kernel_token,
+        const std::vector<uint64_t>& global_size,
+        const std::optional<std::vector<uint64_t>>& global_offset =
+            std::nullopt,
+        const std::optional<std::vector<uint64_t>>& local_size =
+            std::nullopt);
+    EmulatedDeviceReport report() const;
+    // Register cl* imports on a PeRuntime (before or after load;
+    // register_import patches the IAT either way).
+    void install(PeRuntime& runtime);
+
+  private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
+    uint64_t next_token_ = 0;
+    uint64_t token();
+};
 
 struct GuestParam {
     std::string name;
@@ -425,16 +606,33 @@ struct PfOut {
     std::string return_msg;
 };
 
-// CPU-fallback contract state, mirroring
-// native_host.NativeAEHost.gpu_fallback_report().
+// GPU contract state for both modes, mirroring
+// native_host.NativeAEHost.gpu_fallback_report(): default NONE
+// is the documented CPU fallback (no device offered, GPU
+// selectors never sent, GPU suite not served); opt-in OPENCL
+// offers the emulated device above (not a real GPU).
 struct GpuFallbackReport {
     bool declared_gpu_render_f32 = false;
     bool declared_directx = false;
     std::string offered_framework = "NONE";
-    std::vector<std::string> gpu_selectors_sent;  // always empty
+    bool gpu_setup_done = false;
+    bool gpu_accepted = false;
+    // GPU selectors actually sent (empty in NONE mode).
+    std::vector<std::string> gpu_selectors_sent;
     int gpu_render_possible_claims = 0;
     std::vector<std::string> gpu_suite_requests;
+    std::vector<uint32_t> gpu_world_pixel_formats;
+    std::optional<EmulatedDeviceReport> emulated_device;
+    // "cpu" or "gpu-emulated-opencl" (last smart render).
     std::string render_path = "cpu";
+};
+// One GPU world known to the host: guest world address ->
+// device buffer token.  owned = created via CreateGPUWorld
+// (guest may dispose); checkout worlds are host-owned.
+struct GpuWorldRecord {
+    uint64_t mem = 0;
+    int width = 0, height = 0, rowbytes = 0;
+    bool owned = false;
 };
 
 class NativeAeHost {
@@ -444,11 +642,23 @@ class NativeAeHost {
     int width = 0, height = 0;
     std::vector<GuestParam> params;
     std::vector<std::string> call_log, missing_suites, suite_calls;
-    // GPU fallback contract state (see gpu_fallback_report()): this
-    // host offers no GPU device, ever.  Declared capability is
-    // recorded from GLOBAL_SETUP flags2; per-frame
-    // GPU_RENDER_POSSIBLE claims and GPU-suite requests are
-    // recorded, not honoured with a fake device.
+    // GPU contract state (see gpu_fallback_report()).  Default
+    // gpu_framework "NONE": no device offered, declared
+    // capability recorded from GLOBAL_SETUP flags2, per-frame
+    // GPU_RENDER_POSSIBLE claims and GPU-suite requests recorded,
+    // not honoured with a fake device.  Opt-in "OPENCL": the
+    // emulated device is offered (GPU_DEVICE_SETUP/SETDOWN, GPU
+    // suite served, SMART_RENDER_GPU routing).  "CUDA"/"METAL"/
+    // "DIRECTX" offers throw std::invalid_argument in the
+    // constructor: those kernels are not interceptable here.
+    std::string gpu_framework = "NONE";
+    std::shared_ptr<EmulatedOpenCLDevice> gpu_device;
+    bool gpu_setup_done = false;
+    bool gpu_accepted = false;
+    uint64_t gpu_data = 0;
+    std::map<uint64_t, GpuWorldRecord> gpu_worlds;
+    std::vector<uint32_t> gpu_world_pixel_formats;
+    std::string last_render_path = "cpu";
     bool gpu_declared_f32 = false;
     bool gpu_declared_directx = false;
     int gpu_render_possible_claims = 0;
@@ -460,10 +670,26 @@ class NativeAeHost {
     int smart_result_rect[4] = {0, 0, 0, 0};
     int smart_max_result_rect[4] = {0, 0, 0, 0};
     GpuFallbackReport gpu_fallback_report() const;
+    // Backwards-compatible name; the report covers both modes.
+    GpuFallbackReport gpu_report() const {
+        return gpu_fallback_report();
+    }
+    // Send PF_Cmd_GPU_DEVICE_SETUP offering the emulated device.
+    // Acceptance is the guest setting SUPPORTS_GPU_RENDER_F32 in
+    // out_flags2 again; a decline (flag clear, e.g. kernel build
+    // failure) renders on CPU -- a normal outcome, not an error.
+    // Throws std::runtime_error in NONE mode.
+    GpuFallbackReport gpu_device_setup();
+    // Send PF_Cmd_GPU_DEVICE_SETDOWN (input by value:
+    // {gpu_data, what_gpu, device_index}).
+    GpuFallbackReport gpu_device_setdown();
     std::vector<int> utils_calls;
     PfOut out;
 
-    NativeAeHost(PeRuntime& runtime, uint64_t effect_main_addr);
+    NativeAeHost(PeRuntime& runtime, uint64_t effect_main_addr,
+                 const std::string& gpu_framework = "NONE",
+                 std::shared_ptr<EmulatedOpenCLDevice> gpu_device =
+                     nullptr);
     PfOut send(const std::string& cmd_name, uint64_t output_addr = 0,
                uint64_t extra = 0);
     std::string about();
@@ -507,6 +733,21 @@ class NativeAeHost {
     uint64_t in_data_ptr_ = 0;
     int in_w_ = 0, in_h_ = 0, in_rb_ = 0, in_flags_ = 0;
 
+    // PF GPU Device Suite v1 handlers (registered only when an
+    // emulated device is offered; order in register_suites).
+    int64_t gpu_get_device_count(X86& c, bool& h);
+    int64_t gpu_get_device_info(X86& c, bool& h);
+    int64_t gpu_exclusive_access(X86& c, bool& h);
+    int64_t gpu_alloc_device_memory(X86& c, bool& h);
+    int64_t gpu_free_device_memory(X86& c, bool& h);
+    int64_t gpu_purge_memory(X86& c, bool& h);
+    int64_t gpu_alloc_host_memory(X86& c, bool& h);
+    int64_t gpu_free_host_memory(X86& c, bool& h);
+    int64_t gpu_create_world(X86& c, bool& h);
+    int64_t gpu_dispose_world(X86& c, bool& h);
+    int64_t gpu_world_data(X86& c, bool& h);
+    int64_t gpu_world_size(X86& c, bool& h);
+    int64_t gpu_world_device_index(X86& c, bool& h);
     uint64_t table(const std::vector<X86::HostFn>& entries,
                    const std::string& tag);
     X86::HostFn stub(const std::string& label, int64_t ret = 0);

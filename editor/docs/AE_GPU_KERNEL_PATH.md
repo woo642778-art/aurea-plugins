@@ -54,7 +54,7 @@ CUDA만 수락하면 그 게스트는 디바이스를 거부하고 CPU로 렌더
 선언하므로, 승인 시 에뮬레이션 디바이스로 OpenCL 커널 등록을
 측정할 수 있는 후보다(아직 실측 안 함).
 
-## 3. 구현 (2026-12-29, Python 호스트)
+## 3. 구현 (2026-12-29, Python 호스트 + C++ 네이티브 이식)
 
 - `aecompat/hostemu/gpu_device.py`: 에뮬레이션 OpenCL 디바이스.
   - 불투명 토큰 핸들(플랫폼/디바이스/컨텍스트/큐/cl_mem/프로그램/
@@ -84,6 +84,19 @@ CUDA만 수락하면 그 게스트는 디바이스를 거부하고 CPU로 렌더
     셋업/수락, 셀렉터 기록, suite 요청, 에뮬레이션 디바이스 보고
     (`real_gpu: False` 명시), 마지막 렌더 경로
     (`cpu` / `gpu-emulated-opencl`).
+- C++ 네이티브 이식(2026-12-29, 슬라이스 F): 같은 계약을
+  `aecompat/hostemu/native/pe_pf.h/.cpp`에 이식했다. 새 번역 단위를
+  만들지 않고 기존 pe_pf 안에 넣어 패치 0036/0042의 CMake 소스
+  목록을 건드리지 않는다(패치 0043 재생성으로 적용본 바이트 동일).
+  `EmulatedOpenCLDevice`(렉서/파서/서브셋 실행기/cl* 임포트 표면,
+  소스 SHA-256 기록 포함), `PeRuntime::register_import`(로드 후
+  IAT 패치 + missing_imports 정리, trampoline 재등록 교체 시맨틱
+  포함), `NativeAeHost(..., gpu_framework="OPENCL")`(기본 "NONE"
+  CPU 폴백 불변, CUDA/METAL/DIRECTX 제안은 예외로 거부), GPU suite
+  15개 서빙, setup/setdown, SMART_RENDER_GPU 라우팅(BGRA128
+  업/다운로드, data=NULL 월드), `gpu_fallback_report()`
+  (`real_gpu=false` 명시). 앱 연결부(JNI/Kotlin)는 기본 NONE
+  그대로라 디바이스 제안은 아직 앱에서 켜지지 않는다.
 - 자체 샘플 `gpu_kernel_sample_plugin.c`: 셋업에서 suite 획득 →
   GetDeviceInfo → 소스 컴파일 → 커널 생성 → gpu_data 저장, 빌드
   실패 시 거부(CPU 폴백), GPU 렌더에서 GetGPUWorldData +
@@ -124,10 +137,21 @@ float 연산은 연산마다 float32로 반올림, 정수 나눗셈은 C 절단.
 - 빌드 실패 강제 시 게스트 거부 → CPU 렌더, 클레임 없음 확인.
 - 미지원 구성 6종(barrier/__local/image/helper/double/atomic)
   전부 빌드 실패 + 로그 확인.
+- C++ 경로(슬라이스 F): `native/test_gpu_native.py` 5개 +
+  `hostemu_cli gpu-selftest` 11개(실행기 커널 3 + 미지원 6 +
+  범위밖 디스패치 + 인자 검증) 통과. 자체 샘플 PE에서 C++ NONE
+  CPU와 C++ OPENCL GPU 출력 **비트 동일**(2x2·64x64, Gain 2.0),
+  Python NONE/OPENCL 출력과도 64x64 전부 비트 동일(4경로 일치),
+  등록 커널 소스 SHA-256까지 Python과 일치, 셀렉터 순서
+  SETUP→PRE_RENDER→SMART_RENDER_GPU→SETDOWN, missing_imports/
+  missing_suites 0(OPENCL), 셋다운 후 디바이스 객체 0, 빌드 실패
+  강제 시 거부→CPU 렌더 비트 동일, CUDA/METAL/DIRECTX 제안 거부.
+  64x64 C++ 에뮬레이션 렌더 약 0.010~0.019초(Python 약 0.13초;
+  호스트 CPU 서브셋 실행기 — 디바이스 재생 성능이 아님).
 
 **not-run**: 실제 서드파티 GPU 플러그인(Flinch 포함) 에뮬레이션
-디바이스 실측, C++ 네이티브 호스트 GPU 경로(여전히 CPU 폴백 계약만),
-Kotlin/iOS 연결, 실제 GPU 하드웨어.
+디바이스 실측, Kotlin/iOS 연결(앱에서 OPENCL 제안 활성화),
+실제 GPU 하드웨어.
 
 ## 6. 다음 단계 후보
 
@@ -135,7 +159,7 @@ Kotlin/iOS 연결, 실제 GPU 하드웨어.
    서브셋 커버리지를 실측으로 넓힐지 판단.
 2. 헬퍼 함수 인라인, `__constant` 버퍼, float2/3 버퍼 등 서브셋
    확장은 실측에서 막힌 구성 요소 순으로.
-3. C++ 네이티브 호스트에 같은 계약 이식(셀렉터 수치 정정 포함).
+3. 앱 연결부(JNI/Kotlin)에서 opt-in OPENCL 제안 활성화 여부 결정.
 4. Metal 경로는 ObjC 에뮬레이션 위에서 소스 캡처부터 별도 설계.
 
 ## 출처 (2026-12-29)

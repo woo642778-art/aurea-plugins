@@ -1742,7 +1742,7 @@ diff --git a/shared/cpp/ae_hostemu/x86_64.cpp b/shared/cpp/ae_hostemu/x86_64.cpp
 new file mode 100644
 --- /dev/null
 +++ b/shared/cpp/ae_hostemu/x86_64.cpp
-@@ -0,0 +1,7773 @@
+@@ -0,0 +1,7910 @@
 +// x86_64.cpp -- see x86_64.h.  Port of ../x86_min.py semantics.
 +#include "x86_64.h"
 +#include <algorithm>
@@ -3459,6 +3459,50 @@ new file mode 100644
 +    return true;
 +}
 +
++// One packed FP->integer convert lane as raw bits, exact
++// (Python _fp_to_int_bits): the finite double (holding a
++// binary32/64 exactly) is rounded once under mode (or
++// truncated); out-of-range / NaN / infinite is the integer
++// indefinite 0x8000... at the lane width, signed and unsigned
++// alike.  Small negatives rounding/truncating to zero are in
++// range for unsigned lanes; directed results below zero are not.
++uint64_t fp_to_int_bits(double val, int mode, bool trunc, int lane,
++                        bool signed_lane) {
++    FpParts p = fp_parts(bits_of(val), true);
++    uint64_t indefinite = 1ull << (lane - 1);
++    if (p.inf || p.nan) return indefinite;
++    Big mag = big_u128(p.mant);
++    Big q;
++    int cmp2 = -2;
++    if (p.exp >= 0) {
++        q = big_shl(mag, p.exp);
++    } else {
++        int s = -p.exp;
++        q = big_shr(mag, s);
++        Big rem = big_sub(mag, big_shl(q, s));
++        if (!rem.zero())
++            cmp2 = big_cmp(big_shl(rem, 1), big_shl(big_u128(1), s));
++    }
++    if (cmp2 != -2 &&
++        round_up_mag(p.sign, trunc ? 3 : mode,
++                     q.w.empty() ? 0 : q.w[0] & 1, cmp2))
++        q = big_add(q, big_u128(1));
++    if (q.bitlen() > 64) return indefinite;
++    uint64_t qv = q.w.empty() ? 0 : q.w[0];
++    if (p.sign && qv != 0) {
++        if (!signed_lane) return indefinite;
++        if (qv > (1ull << (lane - 1))) return indefinite;
++        return (0ull - qv) & mask_bits(lane);
++    }
++    if (signed_lane) {
++        if (qv > (uint64_t)((1ull << (lane - 1)) - 1))
++            return indefinite;
++    } else if (lane < 64 && qv > mask_bits(lane)) {
++        return indefinite;
++    }
++    return qv & mask_bits(lane);
++}
++
 +// Binary16 exact arithmetic.  Finite values are decomposed as
 +// mant * 2^exp with integer mantissa and every operation rounds
 +// once from the exact integer/rational result (Python Fraction
@@ -3988,36 +4032,43 @@ new file mode 100644
 +            op == 0x5D || op == 0x5E || op == 0x5F || op == 0xC2);
 +}
 +// Forms with EVEX rounding control ({rd/ru/rz-sae}) among the
-+// implemented subset; mirror of Python _evex_er_allowed.
++// implemented subset; mirror of Python _evex_er_allowed
++// (assembler-verified).  Exact widening converts whose LL is the
++// dest length (vcvtdq2pd/vcvtudq2pd) and truncating converts
++// cannot carry directed rounding.
 +bool evex_er_allowed(int map, int op, int pp, int w, bool u) {
 +    if (u) {                          // AVX512-FP16
 +        if (map == 0x0F) {
 +            if ((op == 0x51 || op == 0x58 || op == 0x59 ||
 +                 op == 0x5C || op == 0x5E) &&
 +                (pp == 0 || pp == 2) && !w)
-+                return true;
++                return true;          // arith/sqrt ph+sh
++            // vcvtsi2sh/vcvtusi2sh take neither ER nor {sae}
 +            if (op == 0x2D && pp == 2) return true;   // vcvtsh2si
 +            if (op == 0x79 && pp == 2) return true;   // vcvtsh2usi
 +            if (op == 0x1D && pp == 0 && !w) return true;
 +            if (op == 0x5A && pp == 3 && w) return true;
 +            if (op == 0x1D && pp == 1 && !w) return true;
 +            if (op == 0x5A && pp == 1 && w) return true;
-+            if (op == 0x5B && pp == 0 && !w) return true;
++            if (op == 0x5B && pp == 0) return true;   // qq/dq2ph
 +            if (op == 0x5B && pp == 1 && !w) return true;
-+            if (op == 0x7A && pp == 3 && !w) return true;
-+            if (op == 0x79 && pp == 0 && !w) return true;
++            if (op == 0x7A && pp == 3) return true;   // uqq/udq2ph
++            if (op == 0x79 && (pp == 0 || pp == 1) && !w)
++                return true;          // ph2udq/ph2uqq
++            if (op == 0x7B && pp == 1 && !w) return true;  // ph2qq
++            if (op == 0x7D && !w) return true;  // ph2(u)w/(u)w2ph
 +            return false;
 +        }
 +        if (map == 0x38) {
 +            if ((pp == 2 || pp == 3) &&
 +                (op == 0x56 || op == 0x57 || op == 0xD6 ||
 +                 op == 0xD7) && !w)
-+                return true;
++                return true;          // complex FMA/mul
 +            if (pp == 1 && op >= 0x96 && op <= 0xBF &&
 +                (op & 0x0F) >= 0x6 && !w)
-+                return true;
++                return true;          // FMA ph/sh
 +            if ((op == 0x2C || op == 0x2D) && pp == 1 && !w)
-+                return true;
++                return true;          // vscalefph/sh
 +            return false;
 +        }
 +        return false;
@@ -4025,19 +4076,80 @@ new file mode 100644
 +    if (map == 0x0F) {
 +        if (op == 0x51 || op == 0x58 || op == 0x59 || op == 0x5C ||
 +            op == 0x5E)
-+            return true;
++            return true;              // arith/sqrt ps/pd/ss/sd
 +        if (op == 0x5A && pp == 3) return true;       // vcvtsd2ss
 +        if (op == 0x5A && pp == 1) return true;       // vcvtpd2ps
-+        if (op == 0xE6 && pp == 3) return true;       // vcvtpd2dq
-+        if (op == 0x5B && (pp == 0 || pp == 1)) return true;
++        if (op == 0xE6 && pp == 3 && w) return true;  // vcvtpd2dq
++        if (op == 0xE6 && pp == 2 && w) return true;  // vcvtqq2pd
++        if (op == 0x5B && pp == 0) return true;  // dq2ps/qq2ps
++        if (op == 0x5B && pp == 1 && !w) return true; // vcvtps2dq
++        if (op == 0x7A && (pp == 3 || (pp == 2 && w)))
++            return true;              // udq2ps/uqq2ps/uqq2pd
++        if (op == 0x79 && (pp == 0 || pp == 1))
++            return true;              // ps/pd2udq, ps/pd2uqq
++        if (op == 0x7B && pp == 1) return true;  // ps2qq/pd2qq
 +        if (op == 0x2D && (pp == 2 || pp == 3)) return true;
 +        return false;
 +    }
 +    if (map == 0x38) {
 +        if (pp == 1 && op >= 0x96 && op <= 0xBF &&
 +            (op & 0x0F) >= 0x6)
-+            return true;                              // FMA
++            return true;              // FMA ps/pd/ss/sd
 +        if (op == 0x2C && pp == 1) return true;       // vscalef
++        return false;
++    }
++    return false;
++}
++// Forms accepting LL == 0 with b == 1: {rn-sae} on the
++// rounding-control forms above, plain {sae} on the sae-only
++// forms below (mirror of Python _evex_sae_allowed,
++// assembler-verified).  Everything else is #UD on hardware.
++bool evex_sae_allowed(int map, int op, int pp, int w, bool u) {
++    if (evex_er_allowed(map, op, pp, w, u)) return true;
++    if (u) {                          // AVX512-FP16
++        if (map == 0x0F) {
++            if ((op == 0x5D || op == 0x5F) &&
++                (pp == 0 || pp == 2) && !w)
++                return true;          // vmin/maxph/sh
++            if ((op == 0x2E || op == 0x2F) && pp == 0 && !w)
++                return true;          // v(u)comish
++            if (op == 0x5A && (pp == 0 || pp == 2) && !w)
++                return true;          // vcvtph2pd/vcvtsh2sd
++            if (op == 0x5B && pp == 2 && !w) return true;
++            if (op == 0x7A && pp == 1 && !w) return true;
++            if (op == 0x78 && (pp == 0 || pp == 1) && !w)
++                return true;          // vcvttph2udq/uqq
++            if (op == 0x7C && (pp == 0 || pp == 1) && !w)
++                return true;          // vcvttph2(u)w
++            if (op == 0x2C && pp == 2) return true;  // ttsh2si
++            if (op == 0x78 && pp == 2) return true;  // ttsh2usi
++            return false;
++        }
++        if (map == 0x38) {
++            if ((op == 0x42 || op == 0x43) && pp == 1 && !w)
++                return true;          // vgetexpph/sh
++            if (op == 0x13 && (pp == 0 || pp == 1) && !w)
++                return true;          // vcvtph2psx/vcvtsh2ss
++            return false;
++        }
++        return false;
++    }
++    if (map == 0x0F) {
++        if (op == 0x5D || op == 0x5F) return true;  // vmin/max
++        if ((op == 0x2E || op == 0x2F) && (pp == 0 || pp == 1))
++            return true;              // v(u)comiss/sd
++        if (op == 0x5A && (pp == 0 || pp == 2))
++            return true;              // vcvtps2pd/vcvtss2sd
++        if (op == 0x5B && pp == 2 && !w) return true;  // tps2dq
++        if (op == 0xE6 && pp == 1 && w) return true;   // tpd2dq
++        if (op == 0x78 && (pp == 0 || pp == 1))
++            return true;              // tps/pd2udq, tps/pd2uqq
++        if (op == 0x7A && pp == 1) return true;  // tps2qq/tpd2qq
++        if (op == 0x2C && (pp == 2 || pp == 3)) return true;
++        return false;
++    }
++    if (map == 0x38) {
++        if (op == 0x42 && pp == 1) return true;  // vgetexpps/pd
 +        return false;
 +    }
 +    return false;
@@ -6699,6 +6811,12 @@ new file mode 100644
 +                 (op == 0x18 || op == 0x19 || op == 0x38 || op == 0x39))
 +            scale = 16;
 +        else if (map == 0x0F && op == 0x5A && c.pp == 0) scale = width / 16;
++        else if (map == 0x0F &&
++                 ((op == 0xE6 && c.pp == 2 && !c.w) ||
++                  (op == 0x7A && c.pp == 2 && !c.w) ||
++                  ((op == 0x78 || op == 0x79 || op == 0x7A ||
++                    op == 0x7B) && c.pp == 1 && !c.w)))
++            scale = width / 16;  // dq2pd/udq2pd/(t)ps2(u)qq
 +        else if (map == 0x38 && op >= 0x10 && op <= 0x35 &&
 +                 (op & 0x0F) <= 5) {
 +            // pmovsx/zx (66, op>=0x20): memory holds the narrow
@@ -6800,13 +6918,21 @@ new file mode 100644
 +        // 128-bit.  Directed modes (LL != 0) exist only on forms
 +        // with rounding control (Python _evex_er_allowed,
 +        // assembler-verified); elsewhere the encoding is #UD on
-+        // hardware, reported as UnsupportedOpcode.  RN-SAE stays
-+        // accepted on the wider set it was accepted on before.
++        // hardware, reported as UnsupportedOpcode.  LL == 0 is
++        // {rn-sae} on those forms and plain {sae} on the
++        // sae-only forms (trunc converts, min/max, getexp, comi,
++        // exact widening converts); the encoding is identical,
++        // so the LL == 0 whitelist is ER-allowed union sae-only,
++        // enforced the same way -- {sae} anywhere else is #UD.
 +        if (c.ll != 0 && !evex_er_allowed(map, op, c.pp, c.w, c.u))
 +            throw UnsupportedOpcode(
 +                op, start,
 +                "EVEX directed embedded rounding on form without "
 +                "rounding control");
++        if (c.ll == 0 && !evex_sae_allowed(map, op, c.pp, c.w, c.u))
++            throw UnsupportedOpcode(
++                op, start,
++                "EVEX {sae} on form without rounding/sae control");
 +        c.er = c.ll;
 +        c.width = evex_is_scalar_form(map, op, c.pp, c.u) ? 128 : 512;
 +        c.broadcast = false;
@@ -7564,7 +7690,9 @@ new file mode 100644
 +        else { zf = true; pf = cf = false; }
 +        return true;
 +    }
-+    if ((op >= 0x51 && op <= 0x5F) || op == 0xE6) return evex_fp(c);
++    if ((op >= 0x51 && op <= 0x5F) || op == 0xE6 ||
++        (op >= 0x78 && op <= 0x7B))
++        return evex_fp(c);
 +    if ((op == 0x14 || op == 0x15) && (prefix == 0 || prefix == 0x66)) {
 +        bool fpd = prefix == 0x66;  // vunpckl/h ps/pd
 +        auto a = fp_lanes(evex_src1(c), fpd);
@@ -7744,39 +7872,92 @@ new file mode 100644
 +bool X86::evex_fp(EvexCtx& c) {
 +    int prefix = c.prefix, width = c.width, op = c.op;
 +    int er = c.er < 0 ? 0 : c.er;
-+    if (op == 0xE6) {
-+        // vcvtdq2pd (F3) / vcvttpd2dq (66) / vcvtpd2dq (F2, ER)
-+        if (prefix == 0xF3) {
-+            Vec512 src = evex_src2(c, width / 2);
-+            std::vector<double> vals;
-+            for (int i = 0; i < width / 64; ++i)
-+                vals.push_back((double)gls(src, i, 32));
-+            evex_set_dest(c, fp_pack512(vals, width, true), 64);
-+            return true;
-+        }
-+        if (prefix == 0x66 || prefix == 0xF2) {
-+            auto vals = fp_unpack512(evex_src2(c), width, true);
-+            Vec512 r;
-+            for (size_t i = 0; i < vals.size(); ++i) {
-+                int64_t iv;
-+                if (prefix == 0xF2 &&
-+                    round_int_mode_range(vals[i], er, -2147483648ll,
-+                                         2147483647ll, iv)) {
-+                    // rounded in range
-+                } else if (prefix == 0x66 &&
-+                           std::isfinite(vals[i]) &&
-+                           std::trunc(vals[i]) >= -2147483648.0 &&
-+                           std::trunc(vals[i]) < 2147483648.0) {
-+                    iv = (int64_t)std::trunc(vals[i]);
-+                } else {
-+                    iv = -2147483648ll;
-+                }
-+                sl(r, (int)i, 32, (uint64_t)iv);
++    if (op == 0x5B || op == 0xE6 || (op >= 0x78 && op <= 0x7B)) {
++        // Packed integer<->FP converts (Python _EVEX_CONVERTS):
++        // vcvt(t)(u)dq/qq<->ps/pd, exact single rounding under
++        // the embedded-rounding mode, writemask per dest lane,
++        // embedded broadcast of the source element.  role: 0 =
++        // LL width is both operands, 1 = dest (source half as
++        // wide), 2 = source (dest half as wide).
++        struct Conv { bool i2f; int src_lane, dst_lane;
++                      bool signed_lane, trunc; int role; };
++        const Conv* spec = nullptr;
++        static const Conv kDq2ps{true, 32, 32, true, false, 0};
++        static const Conv kQq2ps{true, 64, 32, true, false, 2};
++        static const Conv kDq2pd{true, 32, 64, true, false, 1};
++        static const Conv kQq2pd{true, 64, 64, true, false, 0};
++        static const Conv kUdq2ps{true, 32, 32, false, false, 0};
++        static const Conv kUdq2pd{true, 32, 64, false, false, 1};
++        static const Conv kUqq2ps{true, 64, 32, false, false, 2};
++        static const Conv kUqq2pd{true, 64, 64, false, false, 0};
++        static const Conv kPs2dq{false, 32, 32, true, false, 0};
++        static const Conv kTps2dq{false, 32, 32, true, true, 0};
++        static const Conv kPd2dq{false, 64, 32, true, false, 2};
++        static const Conv kTpd2dq{false, 64, 32, true, true, 2};
++        static const Conv kPs2udq{false, 32, 32, false, false, 0};
++        static const Conv kTps2udq{false, 32, 32, false, true, 0};
++        static const Conv kPd2udq{false, 64, 32, false, false, 2};
++        static const Conv kTpd2udq{false, 64, 32, false, true, 2};
++        static const Conv kPs2qq{false, 32, 64, true, false, 1};
++        static const Conv kTps2qq{false, 32, 64, true, true, 1};
++        static const Conv kPd2qq{false, 64, 64, true, false, 0};
++        static const Conv kTpd2qq{false, 64, 64, true, true, 0};
++        static const Conv kPs2uqq{false, 32, 64, false, false, 1};
++        static const Conv kTps2uqq{false, 32, 64, false, true, 1};
++        static const Conv kPd2uqq{false, 64, 64, false, false, 0};
++        static const Conv kTpd2uqq{false, 64, 64, false, true, 0};
++        int pp = c.pp;
++        if (op == 0x5B && pp == 0) spec = c.w ? &kQq2ps : &kDq2ps;
++        else if (op == 0x5B && pp == 1 && !c.w) spec = &kPs2dq;
++        else if (op == 0x5B && pp == 2 && !c.w) spec = &kTps2dq;
++        else if (op == 0xE6 && pp == 2) spec = c.w ? &kQq2pd : &kDq2pd;
++        else if (op == 0xE6 && pp == 3 && c.w) spec = &kPd2dq;
++        else if (op == 0xE6 && pp == 1 && c.w) spec = &kTpd2dq;
++        else if (op == 0x7A && pp == 3)
++            spec = c.w ? &kUqq2ps : &kUdq2ps;
++        else if (op == 0x7A && pp == 2)
++            spec = c.w ? &kUqq2pd : &kUdq2pd;
++        else if (op == 0x79 && pp == 0)
++            spec = c.w ? &kPd2udq : &kPs2udq;
++        else if (op == 0x78 && pp == 0)
++            spec = c.w ? &kTpd2udq : &kTps2udq;
++        else if (op == 0x7B && pp == 1)
++            spec = c.w ? &kPd2qq : &kPs2qq;
++        else if (op == 0x7A && pp == 1)
++            spec = c.w ? &kTpd2qq : &kTps2qq;
++        else if (op == 0x79 && pp == 1)
++            spec = c.w ? &kPd2uqq : &kPs2uqq;
++        else if (op == 0x78 && pp == 1)
++            spec = c.w ? &kTpd2uqq : &kTps2uqq;
++        if (!spec) return false;
++        int src_width = spec->role == 1 ? width / 2 : width;
++        int dst_width = spec->role == 2 ? width / 2 : width;
++        Vec512 src = evex_src2(c, src_width), r;
++        if (spec->i2f) {
++            int exp_bits = spec->dst_lane == 64 ? 11 : 8;
++            int frac_bits = spec->dst_lane == 64 ? 52 : 23;
++            for (int i = 0; i < src_width / spec->src_lane; ++i) {
++                uint64_t raw = gl(src, i, spec->src_lane);
++                bool sign = spec->signed_lane &&
++                            (raw >> (spec->src_lane - 1)) & 1;
++                uint64_t mag = sign
++                    ? (0ull - raw) & mask_bits(spec->src_lane)
++                    : raw;
++                sl(r, i, spec->dst_lane,
++                   round_exact_bits(sign, big_u128(mag), 0, exp_bits,
++                                    frac_bits, er, false));
 +            }
-+            evex_set_dest(c, r, 32, width / 2);
-+            return true;
++        } else {
++            auto vals = fp_unpack512(src, src_width,
++                                     spec->src_lane == 64);
++            for (size_t i = 0; i < vals.size(); ++i)
++                sl(r, (int)i, spec->dst_lane,
++                   fp_to_int_bits(vals[i], er, spec->trunc,
++                                  spec->dst_lane,
++                                  spec->signed_lane));
 +        }
-+        return false;
++        evex_set_dest(c, r, spec->dst_lane, dst_width);
++        return true;
 +    }
 +    if (op >= 0x54 && op <= 0x57) {  // vand/andn/or/xor ps/pd
 +        if (prefix != 0 && prefix != 0x66) return false;
@@ -7836,50 +8017,6 @@ new file mode 100644
 +                double val = f64_of(xb);
 +                evex_scalar_dest(c, bits_of((float)val), false);
 +            }
-+        }
-+        return true;
-+    }
-+    if (op == 0x5B) {  // vcvtdq2ps / vcvtps2dq / vcvttps2dq
-+        if (prefix == 0) {
-+            Vec512 src = evex_src2(c);
-+            if (er) {
-+                Vec512 r;
-+                for (int i = 0; i < width / 32; ++i) {
-+                    int64_t v = gls(src, i, 32);
-+                    uint64_t mag = v < 0 ? (uint64_t)-v : (uint64_t)v;
-+                    sl(r, i, 32,
-+                       round_exact_bits(v < 0, big_u128(mag), 0, 8,
-+                                        23, er, false));
-+                }
-+                evex_set_dest(c, r, 32);
-+                return true;
-+            }
-+            std::vector<double> vals;
-+            for (int i = 0; i < width / 32; ++i)
-+                vals.push_back((double)gls(src, i, 32));
-+            evex_set_dest(c, fp_pack512(vals, width, false), 32);
-+        } else if (prefix == 0x66 || prefix == 0xF3) {
-+            auto vals = fp_unpack512(evex_src2(c), width, false);
-+            Vec512 r;
-+            for (size_t i = 0; i < vals.size(); ++i) {
-+                double val = vals[i];
-+                int64_t iv;
-+                if (prefix == 0x66 &&
-+                    round_int_mode_range(val, er, -2147483648ll,
-+                                         2147483647ll, iv)) {
-+                    // rounded in range (exact, incl. directed)
-+                } else if (prefix == 0xF3 && std::isfinite(val) &&
-+                           std::trunc(val) >= -2147483648.0 &&
-+                           std::trunc(val) < 2147483648.0) {
-+                    iv = (int64_t)std::trunc(val);
-+                } else {
-+                    iv = -2147483648ll;
-+                }
-+                sl(r, (int)i, 32, (uint64_t)iv);
-+            }
-+            evex_set_dest(c, r, 32);
-+        } else {
-+            return false;
 +        }
 +        return true;
 +    }

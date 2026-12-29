@@ -77,7 +77,16 @@ uint64_t PeRuntime::alloc_cstr(const std::string& s) {
 }
 uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
     auto it = tramp_cache_.find(name);
-    if (it != tramp_cache_.end()) return it->second;
+    if (it != tramp_cache_.end()) {
+        // Re-registration replaces the implementation at the same
+        // trampoline address (mirrors pe_runtime.register_host;
+        // register_import after load depends on this -- first-wins
+        // would silently keep the missing-import stub, and smart
+        // render callbacks re-registered per frame would keep the
+        // first frame's captured buffers).
+        cpu.register_host(it->second, std::move(fn));
+        return it->second;
+    }
     uint64_t addr = tramp_next_;
     tramp_next_ += 0x10;
     cpu.map_region(addr, 0x10, "rx");
@@ -86,6 +95,28 @@ uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
     cpu.register_host(addr, std::move(fn));
     tramp_cache_[name] = addr;
     return addr;
+}
+void PeRuntime::register_import(const std::string& name, X86::HostFn fn) {
+    // Mirrors pe_runtime.PERuntime.register_import: this is how
+    // an emulated device intercepts guest kernel registration
+    // without the runtime knowing about GPUs.  GetProcAddress
+    // lookups also see the new stub through stubs_.
+    stubs_[name] = std::move(fn);
+    if (!loaded_) return;
+    std::string suffix = "!" + name;
+    missing_imports.erase(
+        std::remove_if(missing_imports.begin(), missing_imports.end(),
+                       [&](const std::string& m) {
+                           return m.size() >= suffix.size() &&
+                                  m.compare(m.size() - suffix.size(),
+                                            suffix.size(), suffix) == 0;
+                       }),
+        missing_imports.end());
+    for (const auto& slot : import_slots_) {
+        if (slot.name != name) continue;
+        uint64_t stub = import_stub(slot.dll, slot.name, slot.ordinal);
+        cpu.write_raw_int(slot.iat_addr, stub, 8);
+    }
 }
 uint64_t PeRuntime::host_trampoline(const std::string& name) {
     auto it = stubs_.find(name);
@@ -1958,6 +1989,8 @@ uint64_t rd64(const std::vector<uint8_t>& d, size_t o) {
 
 PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
                             std::optional<uint64_t> base_opt, bool run_entry) {
+    loaded_ = true;  // Python: self.pe set before import resolution
+    import_slots_.clear();
     if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
         throw std::runtime_error("not a PE (no MZ)");
     size_t pe_off = rd32(data, 0x3C);
@@ -2094,7 +2127,10 @@ PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
                 if (val & (1ull << 63)) ordinal = (int)(val & 0xFFFF);
                 else nm = cstr_rva((uint32_t)(val - vbase) + 2);
                 uint64_t stub = import_stub(dll, nm, ordinal);
-                cpu.write_raw_int(load_base + (iat_rva - vbase) + 8 * i, stub, 8);
+                uint64_t iat_addr = load_base + (iat_rva - vbase) + 8 * i;
+                cpu.write_raw_int(iat_addr, stub, 8);
+                if (!delay)  // register_import patches these slots
+                    import_slots_.push_back({dll, nm, ordinal, iat_addr});
                 rep.imports++;
             }
             desc += delay ? 32 : 20;
@@ -2199,6 +2235,2167 @@ uint64_t PeRuntime::import_stub(const std::string& dll, const std::string& name,
         };
     }
     return register_host(label, impl);
+}
+
+// ---- Emulated OpenCL device (port of ../gpu_device.py) ----
+// See pe_pf.h / editor/docs/AE_GPU_KERNEL_PATH.md.  This is not a
+// real GPU: kernel registration is intercepted at the cl* C
+// import boundary and dispatch executes the documented OpenCL-C
+// subset synchronously on the host CPU.  Semantics mirror the
+// Python reference, including float32 rounding after each float
+// operation and C truncation for integer division.
+namespace gpu_impl {
+
+constexpr uint64_t kMaxWorkItems = 4000000;
+constexpr int64_t kMaxLoopIterations = 1000000;
+constexpr uint64_t kTokenBase = 0x00007F6000000000ull;
+
+// SHA-256 (FIPS 180-4) for the registered-kernel source hash in
+// the device report, matching Python hashlib.sha256.
+std::string sha256_hex(const std::string& input) {
+    static const uint32_t k[64] = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b,
+        0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+        0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7,
+        0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+        0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152,
+        0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+        0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+        0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+        0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    std::vector<uint8_t> msg(input.begin(), input.end());
+    uint64_t bit_len = (uint64_t)input.size() * 8;
+    msg.push_back(0x80);
+    while (msg.size() % 64 != 56) msg.push_back(0);
+    for (int i = 7; i >= 0; --i) msg.push_back((uint8_t)(bit_len >> (8 * i)));
+    auto rotr = [](uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
+    for (size_t off = 0; off < msg.size(); off += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i)
+            w[i] = ((uint32_t)msg[off + 4 * i] << 24) |
+                   ((uint32_t)msg[off + 4 * i + 1] << 16) |
+                   ((uint32_t)msg[off + 4 * i + 2] << 8) |
+                   (uint32_t)msg[off + 4 * i + 3];
+        for (int i = 16; i < 64; ++i) {
+            uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^
+                          (w[i - 15] >> 3);
+            uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^
+                          (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4],
+                 f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; ++i) {
+            uint32_t s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            uint32_t ch = (e & f) ^ (~e & g);
+            uint32_t t1 = hh + s1 + ch + k[i] + w[i];
+            uint32_t s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = s0 + maj;
+            hh = g; g = f; f = e; e = d + t1;
+            d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    char buf[65];
+    for (int i = 0; i < 8; ++i)
+        std::snprintf(buf + 8 * i, 9, "%08x", h[i]);
+    return std::string(buf, 64);
+}
+
+// ------------------------------------------------------------- values
+// A value is (kind, data) as in gpu_device.py: int/uint/float/
+// float2/float3/float4/bool, plus boolvec (vector compare lanes).
+enum class VKind { Int, UInt, Float, Float2, Float3, Float4, Bool, BoolVec };
+struct Value {
+    VKind kind = VKind::Int;
+    int64_t i = 0;        // Int/UInt (already wrapped as Python)
+    double f = 0;         // Float (float32-rounded)
+    std::array<float, 4> v{0, 0, 0, 0};
+    int vlen = 0;         // vector / boolvec lane count
+    bool b = false;       // Bool
+    std::array<int, 4> bv{0, 0, 0, 0};
+};
+bool is_vec(VKind k) {
+    return k == VKind::Float2 || k == VKind::Float3 || k == VKind::Float4;
+}
+int vec_len(VKind k) {
+    return k == VKind::Float2 ? 2 : k == VKind::Float3 ? 3 : 4;
+}
+std::string kind_name(VKind k) {
+    switch (k) {
+        case VKind::Int: return "int";
+        case VKind::UInt: return "uint";
+        case VKind::Float: return "float";
+        case VKind::Float2: return "float2";
+        case VKind::Float3: return "float3";
+        case VKind::Float4: return "float4";
+        case VKind::Bool: return "bool";
+        case VKind::BoolVec: return "boolvec";
+    }
+    return "?";
+}
+double f32(double v) {
+    if (std::isnan(v)) return v;
+    if (v > 3.4028234663852886e38) return INFINITY;
+    if (v < -3.4028234663852886e38) return -INFINITY;
+    return (double)(float)v;
+}
+int64_t wrap_u32(uint32_t u, bool is_uint) {
+    if (is_uint) return (int64_t)u;
+    return u >> 31 ? (int64_t)u - (int64_t)(1ull << 32) : (int64_t)u;
+}
+int64_t wrap_int128(__int128 v, bool is_uint) {
+    return wrap_u32((uint32_t)(uint64_t)(v & 0xFFFFFFFF), is_uint);
+}
+double scalar_double(const Value& v) {
+    if (is_vec(v.kind) || v.kind == VKind::BoolVec)
+        throw KernelExecutionError("vector " + kind_name(v.kind) +
+                                   " used as scalar");
+    if (v.kind == VKind::Float) return v.f;
+    if (v.kind == VKind::Bool) return v.b ? 1.0 : 0.0;
+    return (double)v.i;
+}
+bool scalar_truthy(const Value& v) {
+    if (v.kind == VKind::Bool) return v.b;
+    return scalar_double(v) != 0.0;  // NaN is truthy, as in Python
+}
+Value make_int(int64_t i) { Value v; v.kind = VKind::Int; v.i = i; return v; }
+Value make_uint(int64_t i) { Value v; v.kind = VKind::UInt; v.i = i; return v; }
+Value make_float(double f) { Value v; v.kind = VKind::Float; v.f = f; return v; }
+Value make_bool(bool b) { Value v; v.kind = VKind::Bool; v.b = b; return v; }
+Value make_vec(VKind k, const std::vector<double>& lanes) {
+    Value v;
+    v.kind = k;
+    v.vlen = (int)lanes.size();
+    for (size_t i = 0; i < lanes.size() && i < 4; ++i)
+        v.v[i] = (float)lanes[i];
+    return v;
+}
+struct Broadcast {
+    std::optional<VKind> vec_kind;
+    std::vector<double> la, lb;
+};
+Broadcast broadcast(const Value& a, const Value& b) {
+    Broadcast r;
+    auto lanes = [](const Value& v) {
+        std::vector<double> out;
+        if (is_vec(v.kind))
+            for (int i = 0; i < v.vlen; ++i) out.push_back(v.v[i]);
+        else
+            out.push_back(scalar_double(v));
+        return out;
+    };
+    if (is_vec(a.kind) && is_vec(b.kind)) {
+        if (a.kind != b.kind)
+            throw KernelExecutionError("vector size mismatch " +
+                                       kind_name(a.kind) + "/" +
+                                       kind_name(b.kind));
+        r.vec_kind = a.kind;
+        r.la = lanes(a);
+        r.lb = lanes(b);
+    } else if (is_vec(a.kind)) {
+        r.vec_kind = a.kind;
+        r.la = lanes(a);
+        r.lb.assign(vec_len(a.kind), scalar_double(b));
+    } else if (is_vec(b.kind)) {
+        r.vec_kind = b.kind;
+        r.la.assign(vec_len(b.kind), scalar_double(a));
+        r.lb = lanes(b);
+    } else {
+        r.la = lanes(a);
+        r.lb = lanes(b);
+    }
+    return r;
+}
+double fdiv(double x, double y) {
+    if (y == 0.0) {
+        if (x == 0.0 || std::isnan(x)) return NAN;
+        return std::copysign(INFINITY, x) * std::copysign(1.0, y);
+    }
+    return x / y;
+}
+Value arith(const std::string& op, const Value& a, const Value& b) {
+    Broadcast bc = broadcast(a, b);
+    bool is_float = a.kind == VKind::Float || is_vec(a.kind) ||
+                    b.kind == VKind::Float || is_vec(b.kind);
+    std::vector<double> out;
+    for (size_t n = 0; n < bc.la.size(); ++n) {
+        double x = bc.la[n], y = bc.lb[n];
+        if (is_float) {
+            double r;
+            if (op == "+") r = x + y;
+            else if (op == "-") r = x - y;
+            else if (op == "*") r = x * y;
+            else if (op == "/") r = fdiv(x, y);
+            else if (op == "%") r = y != 0 ? std::fmod(x, y) : NAN;
+            else throw KernelExecutionError("bad float op " + op);
+            out.push_back(f32(r));
+        } else {
+            int64_t xi = (int64_t)x, yi = (int64_t)y;
+            __int128 r;
+            if (op == "+") r = (__int128)xi + yi;
+            else if (op == "-") r = (__int128)xi - yi;
+            else if (op == "*") r = (__int128)xi * yi;
+            else if (op == "/") {
+                if (yi == 0)
+                    throw KernelExecutionError("integer division by zero");
+                r = xi / yi;  // C truncation, as Python _arith
+            } else if (op == "%") {
+                if (yi == 0)
+                    throw KernelExecutionError("integer modulo by zero");
+                r = xi % yi;
+            } else if (op == "<<") r = (__int128)xi << (yi & 31);
+            else if (op == ">>") r = xi >> (yi & 31);
+            else if (op == "&") r = xi & yi;
+            else if (op == "|") r = xi | yi;
+            else if (op == "^") r = xi ^ yi;
+            else throw KernelExecutionError("bad int op " + op);
+            bool is_uint = a.kind == VKind::UInt || b.kind == VKind::UInt;
+            out.push_back((double)wrap_int128(r, is_uint));
+        }
+    }
+    if (bc.vec_kind) return make_vec(*bc.vec_kind, out);
+    if (is_float) return make_float(out[0]);
+    bool is_uint = a.kind == VKind::UInt || b.kind == VKind::UInt;
+    Value v;
+    v.kind = is_uint ? VKind::UInt : VKind::Int;
+    v.i = (int64_t)out[0];
+    return v;
+}
+Value compare_op(const std::string& op, const Value& a, const Value& b) {
+    Broadcast bc = broadcast(a, b);
+    std::vector<int> out;
+    for (size_t n = 0; n < bc.la.size(); ++n) {
+        double x = bc.la[n], y = bc.lb[n];
+        bool r;
+        if (op == "<") r = x < y;
+        else if (op == "<=") r = x <= y;
+        else if (op == ">") r = x > y;
+        else if (op == ">=") r = x >= y;
+        else if (op == "==") r = x == y;
+        else if (op == "!=") r = x != y;
+        else throw KernelExecutionError("bad compare " + op);
+        out.push_back(r ? 1 : 0);
+    }
+    if (bc.vec_kind) {
+        Value v;
+        v.kind = VKind::BoolVec;
+        v.vlen = (int)out.size();
+        for (size_t i = 0; i < out.size() && i < 4; ++i) v.bv[i] = out[i];
+        return v;
+    }
+    return make_bool(out[0] != 0);
+}
+Value convert_value(const std::string& kind, const Value& v) {
+    // Cast value v to scalar/vector kind (C conversion rules),
+    // mirroring gpu_device._convert including its error message.
+    if (kind == "float2" || kind == "float3" || kind == "float4") {
+        VKind vk = kind == "float2" ? VKind::Float2
+                   : kind == "float3" ? VKind::Float3 : VKind::Float4;
+        int n = vec_len(vk);
+        std::vector<double> data;
+        if (is_vec(v.kind)) {
+            for (int i = 0; i < v.vlen && (int)data.size() < n; ++i)
+                data.push_back(v.v[i]);
+            while ((int)data.size() < n) data.push_back(0.0);
+        } else {
+            data.assign(n, scalar_double(v));
+        }
+        for (auto& x : data) x = f32(x);
+        return make_vec(vk, data);
+    }
+    double x = scalar_double(v);
+    if (kind == "float") return make_float(f32(x));
+    if (kind == "int" || kind == "uint" || kind == "long" ||
+        kind == "size_t") {
+        bool is_uint = kind == "uint" || kind == "size_t";
+        uint32_t u;
+        if (std::isnan(x)) u = 0;
+        else if (std::isinf(x))
+            u = x > 0 ? 0x7FFFFFFFu : 0x80000000u;
+        else {
+            double m = std::fmod(std::trunc(x), 4294967296.0);
+            if (m < 0) m += 4294967296.0;
+            u = (uint32_t)m;
+        }
+        Value r;
+        r.kind = is_uint ? VKind::UInt : VKind::Int;
+        r.i = wrap_u32(u, is_uint);
+        return r;
+    }
+    if (kind == "bool") return make_bool(scalar_truthy(v));
+    throw UnsupportedKernel("cast to " + kind);
+}
+
+// ------------------------------------------------------------- lexer
+struct Token {
+    std::string kind;  // num / ident / op / eof
+    std::string text;
+};
+bool is_ident_start(char c) {
+    return std::isalpha((unsigned char)c) || c == '_';
+}
+bool is_ident_char(char c) {
+    return std::isalnum((unsigned char)c) || c == '_';
+}
+std::string strip_and_defines(
+    const std::string& source,
+    std::map<std::string, std::string>& defines) {
+    // /* ... */ then // ... (Python re.sub order), then #define
+    // lines: object-like defines are captured, function-like
+    // macros are unsupported, other # lines are dropped.
+    std::string s = source;
+    for (size_t pos = 0;;) {
+        size_t begin = s.find("/*", pos);
+        if (begin == std::string::npos) break;
+        size_t end = s.find("*/", begin + 2);
+        if (end == std::string::npos) break;
+        s.replace(begin, end + 2 - begin, " ");
+        pos = begin + 1;
+    }
+    for (size_t pos = 0;;) {
+        size_t begin = s.find("//", pos);
+        if (begin == std::string::npos) break;
+        size_t end = s.find('\n', begin);
+        if (end == std::string::npos) end = s.size();
+        s.replace(begin, end - begin, " ");
+        pos = begin + 1;
+    }
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start <= s.size()) {
+        size_t nl = s.find('\n', start);
+        if (nl == std::string::npos) {
+            lines.push_back(s.substr(start));
+            break;
+        }
+        lines.push_back(s.substr(start, nl - start));
+        start = nl + 1;
+    }
+    std::string body;
+    for (const std::string& line : lines) {
+        size_t i = 0;
+        auto skip_ws = [&] {
+            while (i < line.size() &&
+                   std::isspace((unsigned char)line[i])) ++i;
+        };
+        skip_ws();
+        if (i < line.size() && line[i] == '#') {
+            size_t j = i + 1;
+            while (j < line.size() &&
+                   std::isspace((unsigned char)line[j])) ++j;
+            if (line.compare(j, 6, "define") == 0 &&
+                j + 6 < line.size() &&
+                std::isspace((unsigned char)line[j + 6])) {
+                size_t p = j + 6;
+                while (p < line.size() &&
+                       std::isspace((unsigned char)line[p])) ++p;
+                if (p < line.size() && is_ident_start(line[p])) {
+                    size_t name_begin = p;
+                    while (p < line.size() && is_ident_char(line[p])) ++p;
+                    std::string name =
+                        line.substr(name_begin, p - name_begin);
+                    // Python regex: \s*(\([^)]*\))?\s*(.*)$ -- a
+                    // parenthesised value is read as macro params.
+                    size_t q = p;
+                    while (q < line.size() &&
+                           std::isspace((unsigned char)line[q])) ++q;
+                    if (q < line.size() && line[q] == '(') {
+                        size_t close = line.find(')', q);
+                        if (close != std::string::npos)
+                            throw UnsupportedKernel(
+                                "function-like macro " + name);
+                    }
+                    std::string value =
+                        q < line.size() ? line.substr(q) : "";
+                    size_t last = value.find_last_not_of(" \t\r");
+                    defines[name] = last == std::string::npos
+                                        ? ""
+                                        : value.substr(0, last + 1);
+                    continue;
+                }
+            }
+            continue;  // #pragma / #include: no effect here
+        }
+        body += line;
+        body += '\n';
+    }
+    return body;
+}
+size_t match_number(const std::string& s, size_t pos) {
+    // _TOKEN_RE number alternatives, in order.  Returns length
+    // or 0 when no number starts here.
+    size_t n = s.size(), i = pos;
+    auto digit = [&](size_t p) {
+        return p < n && std::isdigit((unsigned char)s[p]);
+    };
+    if (s[i] == '0' && i + 2 < n && (s[i + 1] == 'x' || s[i + 1] == 'X') &&
+        std::isxdigit((unsigned char)s[i + 2])) {
+        i += 2;
+        while (i < n && std::isxdigit((unsigned char)s[i])) ++i;
+        while (i < n && (s[i] == 'u' || s[i] == 'U' || s[i] == 'l' ||
+                         s[i] == 'L')) ++i;
+        return i - pos;
+    }
+    auto exponent = [&](size_t p) -> size_t {
+        if (p < n && (s[p] == 'e' || s[p] == 'E')) {
+            size_t q = p + 1;
+            if (q < n && (s[q] == '+' || s[q] == '-')) ++q;
+            if (digit(q)) {
+                while (digit(q)) ++q;
+                return q;
+            }
+        }
+        return p;
+    };
+    auto float_suffix = [&](size_t p) {
+        return p < n && (s[p] == 'f' || s[p] == 'F') ? p + 1 : p;
+    };
+    if (digit(i)) {
+        size_t j = i;
+        while (digit(j)) ++j;
+        if (j < n && s[j] == '.') {  // \d+\.\d*(exp)?f?
+            size_t q = j + 1;
+            while (digit(q)) ++q;
+            return float_suffix(exponent(q)) - pos;
+        }
+        size_t q = exponent(j);
+        if (q != j) return float_suffix(q) - pos;  // \d+exp f?
+        while (j < n && (s[j] == 'u' || s[j] == 'U' || s[j] == 'l' ||
+                         s[j] == 'L')) ++j;
+        return j - pos;  // \d+[uUlL]*
+    }
+    if (s[i] == '.' && digit(i + 1)) {  // \.\d+(exp)?f?
+        size_t q = i + 1;
+        while (digit(q)) ++q;
+        return float_suffix(exponent(q)) - pos;
+    }
+    return 0;
+}
+std::vector<Token> tokenize(const std::string& source, int depth = 0) {
+    if (depth > 64)
+        throw UnsupportedKernel("macro expansion too deep");
+    std::map<std::string, std::string> defines;
+    std::string body = strip_and_defines(source, defines);
+    static const char* kMultiOps[] = {
+        "<<=", ">>=", "<<", ">>", "<=", ">=", "==", "!=", "&&",
+        "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+        "++", "--", "->"};
+    std::vector<Token> toks;
+    size_t pos = 0, n = body.size();
+    while (pos < n) {
+        char c = body[pos];
+        if (std::isspace((unsigned char)c)) { ++pos; continue; }
+        if (std::isdigit((unsigned char)c) ||
+            (c == '.' && pos + 1 < n &&
+             std::isdigit((unsigned char)body[pos + 1]))) {
+            size_t len = match_number(body, pos);
+            toks.push_back({"num", body.substr(pos, len)});
+            pos += len;
+            continue;
+        }
+        if (is_ident_start(c)) {
+            size_t begin = pos;
+            while (pos < n && is_ident_char(body[pos])) ++pos;
+            std::string text = body.substr(begin, pos - begin);
+            auto it = defines.find(text);
+            if (it != defines.end()) {
+                if (!it->second.empty()) {
+                    auto sub = tokenize(it->second, depth + 1);
+                    sub.pop_back();  // drop eof
+                    toks.insert(toks.end(), sub.begin(), sub.end());
+                }
+                continue;
+            }
+            toks.push_back({"ident", text});
+            continue;
+        }
+        bool matched = false;
+        for (const char* op : kMultiOps) {
+            size_t len = std::strlen(op);
+            if (body.compare(pos, len, op) == 0) {
+                toks.push_back({"op", op});
+                pos += len;
+                matched = true;
+                break;
+            }
+        }
+        if (matched) continue;
+        if (std::strchr("+-*/%<>=!&|^~?:;,()[]{} .", c)) {
+            toks.push_back({"op", std::string(1, c)});
+            ++pos;
+            continue;
+        }
+        throw UnsupportedKernel(std::string("unlexable character '") +
+                                c + "' in kernel source");
+    }
+    toks.push_back({"eof", ""});
+    return toks;
+}
+Value parse_number(const std::string& text) {
+    std::string low = text;
+    for (auto& c : low) c = (char)std::tolower((unsigned char)c);
+    if (low.rfind("0x", 0) == 0) {
+        size_t digits = 2;
+        while (digits < low.size() &&
+               std::isxdigit((unsigned char)low[digits])) ++digits;
+        bool is_uint = low.find('u', digits) != std::string::npos;
+        uint64_t v = std::stoull(low.substr(2, digits - 2), nullptr, 16);
+        Value r;
+        r.kind = is_uint ? VKind::UInt : VKind::Int;
+        r.i = (int64_t)v;
+        return r;
+    }
+    bool is_float = low.find_first_of(".e") != std::string::npos ||
+                    (!low.empty() && low.back() == 'f');
+    if (is_float) {
+        std::string t = low;
+        if (!t.empty() && t.back() == 'f') t.pop_back();
+        return make_float(f32(std::stod(t)));
+    }
+    size_t digits = 0;
+    while (digits < low.size() &&
+           std::isdigit((unsigned char)low[digits])) ++digits;
+    bool is_uint = low.find('u', digits) != std::string::npos;
+    Value r;
+    r.kind = is_uint ? VKind::UInt : VKind::Int;
+    r.i = (int64_t)std::stoull(low.substr(0, digits));
+    return r;
+}
+
+// ------------------------------------------------------------- parser
+enum class NodeKind {
+    Block, Decl, ExprStmt, If, For, While, Return, Break, Continue,
+    Num, Var, Bin, Un, Pre, Post, Call, Index, Swizzle, Cast, Ctor,
+    Ternary, AssignExpr
+};
+struct Node {
+    NodeKind kind;
+    std::string text;  // op / type / swizzle components
+    std::string name;  // variable / function / buffer name
+    Value num;
+    std::vector<std::shared_ptr<Node>> kids;
+    std::vector<std::shared_ptr<Node>> stmts;  // Block only
+    explicit Node(NodeKind k) : kind(k) {}
+};
+using NodePtr = std::shared_ptr<Node>;
+NodePtr make_node(NodeKind k) { return std::make_shared<Node>(k); }
+
+struct ParamDef {
+    std::string type;
+    std::vector<std::string> quals;
+    bool ptr = false;
+    std::string name;
+};
+struct KernelDef {
+    std::string name, ret;
+    std::vector<ParamDef> params;
+    NodePtr body;
+    bool kernel = false;
+};
+const std::set<std::string>& type_names() {
+    static const std::set<std::string> s = {
+        "float", "float2", "float3", "float4", "int", "uint", "long",
+        "size_t", "bool", "uchar", "char", "short", "ushort", "double"};
+    return s;
+}
+const std::set<std::string>& qualifier_names() {
+    static const std::set<std::string> s = {
+        "__global", "global", "__constant", "constant", "__local",
+        "local", "__private", "private", "const", "restrict",
+        "__restrict", "volatile", "inline", "__read_only",
+        "__write_only", "read_only", "write_only", "__inline",
+        "static"};
+    return s;
+}
+struct TypeInfo {
+    std::string name;
+    std::vector<std::string> quals;
+    bool ptr = false;
+};
+class Parser {
+  public:
+    explicit Parser(std::vector<Token> toks) : toks_(std::move(toks)) {}
+    // Returns {kernels, helpers} by name.
+    std::pair<std::map<std::string, std::shared_ptr<KernelDef>>,
+              std::map<std::string, std::shared_ptr<KernelDef>>>
+    parse_program() {
+        std::map<std::string, std::shared_ptr<KernelDef>> kernels, helpers;
+        while (peek().kind != "eof") {
+            bool is_kernel = false;
+            while (peek().text == "__kernel" || peek().text == "kernel" ||
+                   peek().text == "__attribute__") {
+                if (peek().text == "__attribute__")
+                    throw UnsupportedKernel("__attribute__");
+                is_kernel = true;
+                next();
+            }
+            TypeInfo ret = parse_type(true);
+            Token name_tok = next();
+            if (name_tok.kind != "ident")
+                throw UnsupportedKernel("expected function name, got '" +
+                                        name_tok.text + "'");
+            expect("(");
+            auto params = parse_params(is_kernel);
+            expect(")");
+            if (accept(";")) continue;  // prototype
+            auto entry = std::make_shared<KernelDef>();
+            entry->name = name_tok.text;
+            entry->ret = ret.name;
+            entry->params = params;
+            entry->body = parse_block();
+            entry->kernel = is_kernel;
+            (is_kernel ? kernels : helpers)[entry->name] = entry;
+        }
+        if (kernels.empty())
+            throw UnsupportedKernel("no __kernel function in source");
+        return {kernels, helpers};
+    }
+
+  private:
+    std::vector<Token> toks_;
+    size_t i_ = 0;
+    const Token& peek(size_t ahead = 0) const {
+        return toks_[std::min(i_ + ahead, toks_.size() - 1)];
+    }
+    Token next() { return toks_[i_++]; }
+    void expect(const std::string& text) {
+        Token got = next();
+        if (got.text != text)
+            throw UnsupportedKernel("expected '" + text + "', got '" +
+                                    got.text + "'");
+    }
+    bool accept(const std::string& text) {
+        if (peek().text == text) { ++i_; return true; }
+        return false;
+    }
+    TypeInfo parse_type(bool allow_void = false) {
+        TypeInfo t;
+        while (qualifier_names().count(peek().text))
+            t.quals.push_back(next().text);
+        Token tok = next();
+        if (tok.text == "void" && allow_void) {
+            t.name = "void";
+            return t;
+        }
+        if (!type_names().count(tok.text))
+            throw UnsupportedKernel("unsupported type '" + tok.text + "'");
+        if (tok.text == "double")
+            throw UnsupportedKernel("double (device is float32-only)");
+        t.name = tok.text;
+        t.ptr = accept("*");
+        return t;
+    }
+    std::vector<ParamDef> parse_params(bool /*is_kernel*/) {
+        std::vector<ParamDef> params;
+        if (peek().text == ")" ||
+            (peek().text == "void" && peek(1).text == ")")) {
+            if (peek().text == "void") next();
+            return params;
+        }
+        while (true) {
+            TypeInfo t = parse_type();
+            Token name = next();
+            if (name.kind != "ident")
+                throw UnsupportedKernel("parameter without a name");
+            if (accept("["))
+                throw UnsupportedKernel("array parameter");
+            auto has_qual = [&](const char* a, const char* b) {
+                return std::find(t.quals.begin(), t.quals.end(), a) !=
+                           t.quals.end() ||
+                       std::find(t.quals.begin(), t.quals.end(), b) !=
+                           t.quals.end();
+            };
+            if (t.ptr) {
+                if (has_qual("__local", "local"))
+                    throw UnsupportedKernel("__local parameter");
+                if (has_qual("__constant", "constant"))
+                    throw UnsupportedKernel("__constant parameter");
+                if (t.name != "float4" && t.name != "float" &&
+                    t.name != "int" && t.name != "uint")
+                    throw UnsupportedKernel("buffer element type " +
+                                            t.name);
+            } else if (t.name == "float2" || t.name == "float3" ||
+                       t.name == "float4") {
+                throw UnsupportedKernel("by-value vector parameter " +
+                                        t.name);
+            }
+            params.push_back({t.name, t.quals, t.ptr, name.text});
+            if (!accept(",")) break;
+        }
+        return params;
+    }
+    NodePtr parse_block() {
+        expect("{");
+        auto node = make_node(NodeKind::Block);
+        while (peek().text != "}") {
+            if (peek().kind == "eof")
+                throw UnsupportedKernel("unterminated block");
+            node->stmts.push_back(parse_stmt());
+        }
+        expect("}");
+        return node;
+    }
+    bool starts_decl() const {
+        size_t i = i_;
+        while (qualifier_names().count(toks_[i].text)) ++i;
+        return type_names().count(toks_[i].text) != 0;
+    }
+    NodePtr parse_stmt() {
+        std::string text = peek().text;
+        if (text == "{") return parse_block();
+        if (text == ";") {
+            next();
+            return make_node(NodeKind::Block);
+        }
+        if (text == "if") {
+            next();
+            expect("(");
+            auto node = make_node(NodeKind::If);
+            node->kids.push_back(parse_expr());
+            expect(")");
+            node->kids.push_back(parse_stmt());
+            if (accept("else")) node->kids.push_back(parse_stmt());
+            return node;
+        }
+        if (text == "for") {
+            next();
+            expect("(");
+            auto node = make_node(NodeKind::For);
+            if (peek().text == ";") {
+                next();
+                node->kids.push_back(make_node(NodeKind::Block));
+            } else if (starts_decl()) {
+                node->kids.push_back(parse_decl());
+            } else {
+                auto init = make_node(NodeKind::ExprStmt);
+                init->kids.push_back(parse_expr());
+                node->kids.push_back(init);
+                expect(";");
+            }
+            node->kids.push_back(peek().text == ";" ? nullptr
+                                                    : parse_expr());
+            expect(";");
+            node->kids.push_back(peek().text == ")" ? nullptr
+                                                    : parse_expr());
+            expect(")");
+            node->kids.push_back(parse_stmt());
+            return node;
+        }
+        if (text == "while") {
+            next();
+            expect("(");
+            auto node = make_node(NodeKind::While);
+            node->kids.push_back(parse_expr());
+            expect(")");
+            node->kids.push_back(parse_stmt());
+            return node;
+        }
+        if (text == "return" || text == "break" || text == "continue") {
+            next();
+            if (text == "return" && peek().text != ";")
+                throw UnsupportedKernel("return with a value in kernel");
+            expect(";");
+            return make_node(text == "return" ? NodeKind::Return
+                             : text == "break" ? NodeKind::Break
+                                               : NodeKind::Continue);
+        }
+        if (text == "do" || text == "switch" || text == "goto")
+            throw UnsupportedKernel(text + " statement");
+        if (starts_decl()) return parse_decl();
+        auto node = make_node(NodeKind::ExprStmt);
+        node->kids.push_back(parse_expr());
+        expect(";");
+        return node;
+    }
+    NodePtr parse_decl() {
+        TypeInfo t = parse_type();
+        if (t.ptr)
+            throw UnsupportedKernel("local pointer variable");
+        std::vector<NodePtr> decls;
+        while (true) {
+            Token name = next();
+            if (name.kind != "ident")
+                throw UnsupportedKernel("declaration without a name");
+            if (accept("["))
+                throw UnsupportedKernel("local array");
+            auto node = make_node(NodeKind::Decl);
+            node->text = t.name;
+            node->name = name.text;
+            if (accept("=")) node->kids.push_back(parse_assign_expr());
+            decls.push_back(node);
+            if (!accept(",")) break;
+        }
+        expect(";");
+        if (decls.size() == 1) return decls[0];
+        auto block = make_node(NodeKind::Block);
+        block->stmts = decls;
+        return block;
+    }
+    NodePtr parse_expr() { return parse_assign_expr(); }
+    NodePtr parse_assign_expr() {
+        NodePtr lhs = parse_ternary();
+        static const std::set<std::string> kAssignOps = {
+            "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+            "<<=", ">>="};
+        if (kAssignOps.count(peek().text)) {
+            std::string op = next().text;
+            if (lhs->kind != NodeKind::Var &&
+                lhs->kind != NodeKind::Index &&
+                lhs->kind != NodeKind::Swizzle)
+                throw UnsupportedKernel("assignment to non-lvalue");
+            auto node = make_node(NodeKind::AssignExpr);
+            node->text = op;
+            node->kids = {lhs, parse_assign_expr()};
+            return node;
+        }
+        return lhs;
+    }
+    NodePtr parse_ternary() {
+        NodePtr cond = parse_binary(0);
+        if (accept("?")) {
+            auto node = make_node(NodeKind::Ternary);
+            node->kids.push_back(cond);
+            node->kids.push_back(parse_assign_expr());
+            expect(":");
+            node->kids.push_back(parse_ternary());
+            return node;
+        }
+        return cond;
+    }
+    NodePtr parse_binary(int level) {
+        static const std::vector<std::vector<std::string>> kLevels = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="},
+            {"<", "<=", ">", ">="}, {"<<", ">>"}, {"+", "-"},
+            {"*", "/", "%"}};
+        if (level >= (int)kLevels.size()) return parse_unary();
+        NodePtr left = parse_binary(level + 1);
+        while (std::find(kLevels[level].begin(), kLevels[level].end(),
+                         peek().text) != kLevels[level].end()) {
+            std::string op = next().text;
+            NodePtr right = parse_binary(level + 1);
+            auto node = make_node(NodeKind::Bin);
+            node->text = op;
+            node->kids = {left, right};
+            left = node;
+        }
+        return left;
+    }
+    std::vector<NodePtr> parse_args() {
+        std::vector<NodePtr> args;
+        if (peek().text != ")") {
+            while (true) {
+                args.push_back(parse_assign_expr());
+                if (!accept(",")) break;
+            }
+        }
+        expect(")");
+        return args;
+    }
+    NodePtr parse_unary() {
+        std::string text = peek().text;
+        if (text == "-" || text == "+" || text == "!" || text == "~") {
+            next();
+            auto node = make_node(NodeKind::Un);
+            node->text = text;
+            node->kids = {parse_unary()};
+            return node;
+        }
+        if (text == "++" || text == "--") {
+            next();
+            NodePtr operand = parse_unary();
+            if (operand->kind != NodeKind::Var)
+                throw UnsupportedKernel("prefix " + text +
+                                        " on non-variable");
+            auto node = make_node(NodeKind::Pre);
+            node->text = text;
+            node->name = operand->name;
+            return node;
+        }
+        if (text == "(") {
+            // cast or constructor: (type)expr / (float4)(a,b,c,d)
+            size_t save = i_;
+            next();
+            if (type_names().count(peek().text) && peek(1).text == ")") {
+                std::string type_name = next().text;
+                expect(")");
+                bool vec = type_name == "float2" ||
+                           type_name == "float3" ||
+                           type_name == "float4";
+                if (peek().text == "(" && vec) {
+                    next();
+                    auto node = make_node(NodeKind::Ctor);
+                    node->text = type_name;
+                    node->kids = parse_args();
+                    return node;
+                }
+                auto node = make_node(NodeKind::Cast);
+                node->text = type_name;
+                node->kids = {parse_unary()};
+                return node;
+            }
+            i_ = save;
+        }
+        return parse_postfix();
+    }
+    NodePtr parse_postfix() {
+        NodePtr expr = parse_primary();
+        while (true) {
+            std::string text = peek().text;
+            if (text == "[") {
+                if (expr->kind != NodeKind::Var)
+                    throw UnsupportedKernel("indexing a non-buffer");
+                next();
+                auto node = make_node(NodeKind::Index);
+                node->name = expr->name;
+                node->kids = {parse_expr()};
+                expect("]");
+                expr = node;
+            } else if (text == ".") {
+                next();
+                Token comp = next();
+                if (comp.kind != "ident" && comp.kind != "num")
+                    throw UnsupportedKernel("bad swizzle");
+                auto node = make_node(NodeKind::Swizzle);
+                node->text = comp.text;
+                node->kids = {expr};
+                expr = node;
+            } else if (text == "++" || text == "--") {
+                next();
+                if (expr->kind != NodeKind::Var)
+                    throw UnsupportedKernel("postfix " + text +
+                                            " on non-var");
+                auto node = make_node(NodeKind::Post);
+                node->text = text;
+                node->name = expr->name;
+                expr = node;
+            } else {
+                return expr;
+            }
+        }
+    }
+    NodePtr parse_primary() {
+        Token tok = next();
+        if (tok.kind == "num") {
+            auto node = make_node(NodeKind::Num);
+            node->num = parse_number(tok.text);
+            return node;
+        }
+        if (tok.text == "(") {
+            NodePtr expr = parse_expr();
+            expect(")");
+            return expr;
+        }
+        if (tok.kind == "ident") {
+            if (peek().text == "(") {
+                next();
+                std::vector<NodePtr> args = parse_args();
+                bool vec_ctor = type_names().count(tok.text) &&
+                                (tok.text == "float2" ||
+                                 tok.text == "float3" ||
+                                 tok.text == "float4");
+                auto node = make_node(vec_ctor ? NodeKind::Ctor
+                                               : NodeKind::Call);
+                node->text = tok.text;
+                node->name = tok.text;
+                node->kids = args;
+                return node;
+            }
+            auto node = make_node(NodeKind::Var);
+            node->name = tok.text;
+            return node;
+        }
+        throw UnsupportedKernel("unexpected token '" + tok.text + "'");
+    }
+};
+
+// ------------------------------------------------------------- executor
+struct Mem {
+    std::vector<uint8_t> data;
+    uint64_t flags = 0;
+    bool host_backed = false;
+};
+struct Program {
+    std::string source;
+    std::map<std::string, std::shared_ptr<KernelDef>> kernels;
+    std::string build_log;
+    bool built = false;
+};
+struct KernelArg {
+    std::string kind;  // "mem" / "float" / int param type
+    uint64_t mem_token = 0;
+    double f = 0;
+    int64_t i = 0;
+};
+struct Kernel {
+    std::shared_ptr<Program> program;
+    std::string name;
+    std::shared_ptr<KernelDef> defn;
+    std::map<int, KernelArg> args;
+};
+
+struct ReturnSignal {};
+struct BreakSignal {};
+struct ContinueSignal {};
+
+std::vector<int> swizzle_indices(const std::string& comps) {
+    static const std::map<std::string, int> kSwizzle = [] {
+        std::map<std::string, int> m;
+        const char* xyzw = "xyzw";
+        const char* rgba = "rgba";
+        for (int i = 0; i < 4; ++i) {
+            m[std::string(1, xyzw[i])] = i;
+            m[std::string(1, rgba[i])] = i;
+            m["s" + std::to_string(i)] = i;
+            m["S" + std::to_string(i)] = i;
+        }
+        return m;
+    }();
+    auto it = kSwizzle.find(comps);
+    if (it != kSwizzle.end() && comps.size() > 1) return {it->second};
+    std::vector<int> indices;
+    for (char ch : comps) {
+        auto cit = kSwizzle.find(std::string(1, ch));
+        if (cit == kSwizzle.end())
+            throw UnsupportedKernel(std::string("swizzle component '") +
+                                    ch + "'");
+        indices.push_back(cit->second);
+    }
+    if (indices.empty() || indices.size() > 4)
+        throw UnsupportedKernel("swizzle '" + comps + "'");
+    return indices;
+}
+double py_min(double a, double b) { return b < a ? b : a; }
+double py_max(double a, double b) { return b > a ? b : a; }
+using BuiltinFn = std::function<Value(const std::vector<Value>&)>;
+BuiltinFn builtin_unary(std::function<double(double)> fn) {
+    return [fn](const std::vector<Value>& args) {
+        const Value& v = args[0];
+        if (is_vec(v.kind)) {
+            std::vector<double> out;
+            for (int i = 0; i < v.vlen; ++i) out.push_back(f32(fn(v.v[i])));
+            return make_vec(v.kind, out);
+        }
+        return make_float(f32(fn(scalar_double(v))));
+    };
+}
+BuiltinFn builtin_binary(std::function<double(double, double)> fn) {
+    return [fn](const std::vector<Value>& args) {
+        Broadcast bc = broadcast(args[0], args[1]);
+        std::vector<double> out;
+        for (size_t i = 0; i < bc.la.size(); ++i)
+            out.push_back(f32(fn(bc.la[i], bc.lb[i])));
+        return bc.vec_kind ? make_vec(*bc.vec_kind, out)
+                           : make_float(out[0]);
+    };
+}
+const std::map<std::string, BuiltinFn>& builtins() {
+    static const std::map<std::string, BuiltinFn> table = [] {
+        std::map<std::string, BuiltinFn> t;
+        auto safe = [](std::function<double(double)> fn) {
+            return [fn](double x) {
+                double r = fn(x);
+                return std::isnan(r) && !std::isnan(x) ? NAN : r;
+            };
+        };
+        t["fabs"] = builtin_unary([](double x) { return std::fabs(x); });
+        t["sqrt"] = builtin_unary(safe([](double x) { return std::sqrt(x); }));
+        t["floor"] = builtin_unary([](double x) { return std::floor(x); });
+        t["ceil"] = builtin_unary([](double x) { return std::ceil(x); });
+        t["trunc"] = builtin_unary([](double x) { return std::trunc(x); });
+        t["round"] = builtin_unary([](double x) {
+            return x >= 0 ? std::floor(x + 0.5) : std::ceil(x - 0.5);
+        });
+        t["exp"] = builtin_unary(safe([](double x) { return std::exp(x); }));
+        t["log"] = builtin_unary(safe([](double x) { return std::log(x); }));
+        t["sin"] = builtin_unary([](double x) { return std::sin(x); });
+        t["cos"] = builtin_unary([](double x) { return std::cos(x); });
+        t["tan"] = builtin_unary([](double x) { return std::tan(x); });
+        t["asin"] = builtin_unary(safe([](double x) { return std::asin(x); }));
+        t["acos"] = builtin_unary(safe([](double x) { return std::acos(x); }));
+        t["atan"] = builtin_unary([](double x) { return std::atan(x); });
+        t["fmin"] = builtin_binary(py_min);
+        t["fmax"] = builtin_binary(py_max);
+        t["pow"] = builtin_binary([](double x, double y) {
+            double r = std::pow(x, y);
+            return r;
+        });
+        t["atan2"] = builtin_binary(
+            [](double y, double x) { return std::atan2(y, x); });
+        t["fmod"] = builtin_binary([](double x, double y) {
+            return y ? std::fmod(x, y) : NAN;
+        });
+        t["clamp"] = [](const std::vector<Value>& args) {
+            Broadcast bc = broadcast(args[0], args[1]);
+            Broadcast bc2 = broadcast(args[0], args[2]);
+            std::vector<double> la = bc.la, lb = bc.lb, lc = bc2.lb;
+            std::optional<VKind> vec_kind = bc.vec_kind;
+            if (!vec_kind && is_vec(args[2].kind)) {
+                vec_kind = args[2].kind;
+                la.assign(vec_len(*vec_kind), la[0]);
+                lb.assign(vec_len(*vec_kind), lb[0]);
+            }
+            // Python zip() truncation semantics, mirrored.
+            size_t n = std::min({la.size(), lb.size(), lc.size()});
+            std::vector<double> out;
+            for (size_t i = 0; i < n; ++i)
+                out.push_back(f32(py_min(py_max(la[i], lb[i]), lc[i])));
+            return vec_kind ? make_vec(*vec_kind, out)
+                            : make_float(out[0]);
+        };
+        auto minmax = [](bool is_min) {
+            return [is_min](const std::vector<Value>& args) {
+                const Value& a = args[0];
+                const Value& b = args[1];
+                if (is_vec(a.kind) || is_vec(b.kind) ||
+                    a.kind == VKind::Float || b.kind == VKind::Float)
+                    return builtin_binary(is_min ? py_min : py_max)(args);
+                Value r;
+                r.kind = a.kind;
+                int64_t x = (int64_t)scalar_double(a);
+                int64_t y = (int64_t)scalar_double(b);
+                r.i = is_min ? std::min(x, y) : std::max(x, y);
+                if (r.kind == VKind::Bool) r.b = r.i != 0;
+                return r;
+            };
+        };
+        t["min"] = minmax(true);
+        t["max"] = minmax(false);
+        t["mix"] = [](const std::vector<Value>& args) {
+            Broadcast bc = broadcast(args[0], args[1]);
+            Broadcast bc2 = broadcast(args[0], args[2]);
+            size_t n = std::min(
+                {bc.la.size(), bc.lb.size(), bc2.lb.size()});
+            std::vector<double> out;
+            for (size_t i = 0; i < n; ++i)
+                out.push_back(
+                    f32(bc.la[i] + (bc.lb[i] - bc.la[i]) * bc2.lb[i]));
+            return bc.vec_kind ? make_vec(*bc.vec_kind, out)
+                               : make_float(out[0]);
+        };
+        t["dot"] = [](const std::vector<Value>& args) {
+            const Value& a = args[0];
+            const Value& b = args[1];
+            if (!is_vec(a.kind) || !is_vec(b.kind))
+                throw KernelExecutionError("dot() needs vectors");
+            double sum = 0;
+            for (int i = 0; i < std::min(a.vlen, b.vlen); ++i)
+                sum += (double)a.v[i] * (double)b.v[i];
+            return make_float(f32(sum));
+        };
+        t["length"] = [](const std::vector<Value>& args) {
+            const Value& a = args[0];
+            if (is_vec(a.kind)) {
+                double sum = 0;
+                for (int i = 0; i < a.vlen; ++i)
+                    sum += (double)a.v[i] * (double)a.v[i];
+                return make_float(f32(std::sqrt(sum)));
+            }
+            return make_float(f32(std::fabs(scalar_double(a))));
+        };
+        t["normalize"] = [](const std::vector<Value>& args) {
+            const Value& a = args[0];
+            if (!is_vec(a.kind))
+                throw KernelExecutionError("normalize() needs a vector");
+            double sum = 0;
+            for (int i = 0; i < a.vlen; ++i)
+                sum += (double)a.v[i] * (double)a.v[i];
+            double n = std::sqrt(sum);
+            std::vector<double> out;
+            for (int i = 0; i < a.vlen; ++i)
+                out.push_back(n == 0 ? 0.0 : f32(a.v[i] / n));
+            return make_vec(a.kind, out);
+        };
+        t["convert_float"] = [](const std::vector<Value>& args) {
+            return convert_value("float", args[0]);
+        };
+        t["convert_int"] = [](const std::vector<Value>& args) {
+            return convert_value("int", args[0]);
+        };
+        t["convert_uint"] = [](const std::vector<Value>& args) {
+            return convert_value("uint", args[0]);
+        };
+        return t;
+    }();
+    return table;
+}
+void validate_calls(
+    const NodePtr& node,
+    const std::map<std::string, std::shared_ptr<KernelDef>>& helpers) {
+    if (!node) return;
+    if (node->kind == NodeKind::Call) {
+        const std::string& name = node->name;
+        if (helpers.count(name))
+            throw UnsupportedKernel(
+                "call to helper function " + name +
+                "() (not inlined by this executor)");
+        if (!builtins().count(name) && name.rfind("get_", 0) != 0)
+            throw UnsupportedKernel("call to " + name + "()");
+    }
+    for (const auto& kid : node->kids) validate_calls(kid, helpers);
+    for (const auto& stmt : node->stmts) validate_calls(stmt, helpers);
+}
+// Parse + validate.  Helper (non-kernel) functions are parsed
+// but calls to them are rejected at build validation.
+std::pair<std::map<std::string, std::shared_ptr<KernelDef>>,
+          std::map<std::string, std::shared_ptr<KernelDef>>>
+compile_kernel_source(const std::string& source) {
+    auto parsed = Parser(tokenize(source)).parse_program();
+    for (const auto& kv : parsed.first)
+        validate_calls(kv.second->body, parsed.second);
+    return parsed;
+}
+
+class WorkItem {
+  public:
+    WorkItem(std::shared_ptr<KernelDef> kernel,
+             const std::vector<KernelArg>& args,
+             const std::map<uint64_t, Mem*>& mem_by_token,
+             std::vector<uint64_t> gid, std::vector<uint64_t> gsize,
+             std::optional<std::vector<uint64_t>> lsize)
+        : kernel_(std::move(kernel)), gid_(std::move(gid)),
+          gsize_(std::move(gsize)), lsize_(std::move(lsize)) {
+        for (size_t i = 0; i < kernel_->params.size(); ++i) {
+            const ParamDef& param = kernel_->params[i];
+            const KernelArg& value = args[i];
+            if (param.ptr) {
+                auto it = mem_by_token.find(value.mem_token);
+                buffers_[param.name] = {
+                    it == mem_by_token.end() ? nullptr : it->second,
+                    param.type};
+            } else {
+                Value raw;
+                if (value.kind == "float")
+                    raw = make_float(value.f);
+                else if (value.kind == "uint" || value.kind == "size_t")
+                    raw = make_uint(value.i);
+                else
+                    raw = make_int(value.i);
+                env_[param.name] = convert_value(param.type, raw);
+            }
+        }
+    }
+    void run() {
+        try {
+            stmt(kernel_->body);
+        } catch (const ReturnSignal&) {
+        }
+    }
+
+  private:
+    std::shared_ptr<KernelDef> kernel_;
+    std::map<std::string, Value> env_;
+    std::map<std::string, std::pair<Mem*, std::string>> buffers_;
+    std::vector<uint64_t> gid_, gsize_;
+    std::optional<std::vector<uint64_t>> lsize_;
+    int64_t loop_count_ = 0;
+
+    Value elem(const std::string& name, const Value& index) {
+        auto [mem, elem_type] = buffers_[name];
+        int64_t idx = (int64_t)scalar_double(index);
+        if (elem_type == "float4") {
+            int64_t off = idx * 16;
+            if (!mem || idx < 0 || off + 16 > (int64_t)mem->data.size())
+                throw KernelExecutionError(
+                    "buffer " + name + "[" + std::to_string(idx) +
+                    "] out of bounds (" +
+                    std::to_string(mem ? mem->data.size() : 0) +
+                    " bytes)");
+            std::vector<double> lanes;
+            for (int i = 0; i < 4; ++i) {
+                float f;
+                std::memcpy(&f, mem->data.data() + off + 4 * i, 4);
+                lanes.push_back(f);
+            }
+            return make_vec(VKind::Float4, lanes);
+        }
+        int64_t off = idx * 4;
+        if (!mem || idx < 0 || off + 4 > (int64_t)mem->data.size())
+            throw KernelExecutionError("buffer " + name + "[" +
+                                       std::to_string(idx) +
+                                       "] out of bounds");
+        uint32_t bits;
+        std::memcpy(&bits, mem->data.data() + off, 4);
+        if (elem_type == "float") {
+            float f;
+            std::memcpy(&f, &bits, 4);
+            return make_float(f);
+        }
+        if (elem_type == "uint") return make_uint((int64_t)bits);
+        return make_int((int32_t)bits);
+    }
+    Value store_elem(const std::string& name, const Value& index,
+                     const Value& value) {
+        auto [mem, elem_type] = buffers_[name];
+        int64_t idx = (int64_t)scalar_double(index);
+        if (elem_type == "float4") {
+            int64_t off = idx * 16;
+            if (!mem || idx < 0 || off + 16 > (int64_t)mem->data.size())
+                throw KernelExecutionError("buffer " + name + "[" +
+                                           std::to_string(idx) +
+                                           "] out of bounds");
+            Value v = convert_value("float4", value);
+            for (int i = 0; i < 4; ++i) {
+                float f = v.v[i];
+                std::memcpy(mem->data.data() + off + 4 * i, &f, 4);
+            }
+            return v;
+        }
+        Value v = convert_value(elem_type, value);
+        int64_t off = idx * 4;
+        if (!mem || idx < 0 || off + 4 > (int64_t)mem->data.size())
+            throw KernelExecutionError("buffer " + name + "[" +
+                                       std::to_string(idx) +
+                                       "] out of bounds");
+        uint32_t bits;
+        if (elem_type == "float") {
+            float f = (float)v.f;
+            std::memcpy(&bits, &f, 4);
+        } else {
+            bits = (uint32_t)v.i;
+        }
+        std::memcpy(mem->data.data() + off, &bits, 4);
+        return v;
+    }
+    void tick() {
+        if (++loop_count_ > kMaxLoopIterations)
+            throw KernelExecutionError(
+                "loop iteration cap " +
+                std::to_string(kMaxLoopIterations) + " exceeded");
+    }
+    void stmt(const NodePtr& node) {
+        switch (node->kind) {
+            case NodeKind::Block:
+                for (const auto& s : node->stmts) stmt(s);
+                break;
+            case NodeKind::Decl: {
+                if (!node->kids.empty()) {
+                    env_[node->name] =
+                        convert_value(node->text, expr(node->kids[0]));
+                } else if (node->text == "float2" ||
+                           node->text == "float3" ||
+                           node->text == "float4") {
+                    VKind vk = node->text == "float2" ? VKind::Float2
+                               : node->text == "float3"
+                                   ? VKind::Float3
+                                   : VKind::Float4;
+                    env_[node->name] = make_vec(
+                        vk, std::vector<double>(vec_len(vk), 0.0));
+                } else {
+                    env_[node->name] =
+                        convert_value(node->text, make_int(0));
+                }
+                break;
+            }
+            case NodeKind::ExprStmt:
+                expr(node->kids[0]);
+                break;
+            case NodeKind::If:
+                if (scalar_truthy(expr(node->kids[0])))
+                    stmt(node->kids[1]);
+                else if (node->kids.size() > 2)
+                    stmt(node->kids[2]);
+                break;
+            case NodeKind::For: {
+                stmt(node->kids[0]);
+                while (!node->kids[1] ||
+                       scalar_truthy(expr(node->kids[1]))) {
+                    tick();
+                    try {
+                        stmt(node->kids[3]);
+                    } catch (const BreakSignal&) {
+                        break;
+                    } catch (const ContinueSignal&) {
+                    }
+                    if (node->kids[2]) expr(node->kids[2]);
+                }
+                break;
+            }
+            case NodeKind::While:
+                while (scalar_truthy(expr(node->kids[0]))) {
+                    tick();
+                    try {
+                        stmt(node->kids[1]);
+                    } catch (const BreakSignal&) {
+                        break;
+                    } catch (const ContinueSignal&) {
+                    }
+                }
+                break;
+            case NodeKind::Return: throw ReturnSignal();
+            case NodeKind::Break: throw BreakSignal();
+            case NodeKind::Continue: throw ContinueSignal();
+            default:
+                throw UnsupportedKernel("statement");
+        }
+    }
+    Value assign(const NodePtr& lhs, const std::string& op,
+                 Value rhs) {
+        if (op != "=")
+            rhs = arith(op.substr(0, op.size() - 1), expr(lhs), rhs);
+        switch (lhs->kind) {
+            case NodeKind::Var: {
+                auto it = env_.find(lhs->name);
+                if (it == env_.end())
+                    throw KernelExecutionError("assign to undeclared " +
+                                               lhs->name);
+                it->second = it->second.kind == VKind::BoolVec
+                                 ? rhs
+                                 : convert_value(
+                                       kind_name(it->second.kind), rhs);
+                return it->second;
+            }
+            case NodeKind::Index:
+                return store_elem(lhs->name, expr(lhs->kids[0]), rhs);
+            case NodeKind::Swizzle: {
+                std::vector<int> indices = swizzle_indices(lhs->text);
+                Value cur = expr(lhs->kids[0]);
+                if (!is_vec(cur.kind))
+                    throw KernelExecutionError(
+                        "swizzle assign on scalar");
+                std::vector<double> data;
+                for (int i = 0; i < cur.vlen; ++i) data.push_back(cur.v[i]);
+                if (indices.size() == 1) {
+                    if (indices[0] >= (int)data.size())
+                        throw KernelExecutionError(
+                            "swizzle index out of range");
+                    data[indices[0]] = scalar_double(rhs);
+                } else {
+                    if (!is_vec(rhs.kind) ||
+                        rhs.vlen != (int)indices.size())
+                        throw KernelExecutionError(
+                            "swizzle assign mismatch");
+                    for (size_t i = 0; i < indices.size(); ++i) {
+                        if (indices[i] >= (int)data.size())
+                            throw KernelExecutionError(
+                                "swizzle index out of range");
+                        data[indices[i]] = rhs.v[i];
+                    }
+                }
+                for (auto& x : data) x = f32(x);
+                return assign(lhs->kids[0], "=",
+                              make_vec(cur.kind, data));
+            }
+            default:
+                throw UnsupportedKernel("lvalue");
+        }
+    }
+    Value expr(const NodePtr& node) {
+        switch (node->kind) {
+            case NodeKind::Num:
+                return node->num;
+            case NodeKind::Var: {
+                auto it = env_.find(node->name);
+                if (it != env_.end()) return it->second;
+                if (node->name == "M_PI" || node->name == "M_PI_F")
+                    return make_float(f32(3.14159265358979323846));
+                if (node->name == "M_E")
+                    return make_float(f32(2.71828182845904523536));
+                if (node->name == "true") return make_bool(true);
+                if (node->name == "false") return make_bool(false);
+                if (buffers_.count(node->name))
+                    throw UnsupportedKernel(
+                        "buffer " + node->name +
+                        " used as a value (pointer arithmetic)");
+                throw KernelExecutionError("undeclared identifier " +
+                                           node->name);
+            }
+            case NodeKind::Index: {
+                if (!buffers_.count(node->name))
+                    throw KernelExecutionError("indexing non-buffer " +
+                                               node->name);
+                return elem(node->name, expr(node->kids[0]));
+            }
+            case NodeKind::Swizzle: {
+                Value base = expr(node->kids[0]);
+                std::vector<int> indices = swizzle_indices(node->text);
+                if (!is_vec(base.kind))
+                    throw KernelExecutionError("swizzle of scalar");
+                std::vector<double> vals;
+                for (int i : indices) {
+                    if (i >= base.vlen)
+                        throw KernelExecutionError(
+                            "swizzle index out of range");
+                    vals.push_back(base.v[i]);
+                }
+                if (vals.size() == 1) return make_float(vals[0]);
+                VKind vk = vals.size() == 2 ? VKind::Float2
+                           : vals.size() == 3 ? VKind::Float3
+                                              : VKind::Float4;
+                return make_vec(vk, vals);
+            }
+            case NodeKind::Cast:
+                return convert_value(node->text, expr(node->kids[0]));
+            case NodeKind::Ctor: {
+                std::vector<double> flat;
+                for (const auto& arg : node->kids) {
+                    Value v = expr(arg);
+                    if (is_vec(v.kind))
+                        for (int i = 0; i < v.vlen; ++i)
+                            flat.push_back(v.v[i]);
+                    else
+                        flat.push_back(scalar_double(v));
+                }
+                VKind vk = node->text == "float2" ? VKind::Float2
+                           : node->text == "float3" ? VKind::Float3
+                                                    : VKind::Float4;
+                int n = vec_len(vk);
+                if (flat.size() == 1) flat.assign(n, flat[0]);
+                if ((int)flat.size() != n)
+                    throw KernelExecutionError(
+                        node->text + " constructor with " +
+                        std::to_string(flat.size()) + " components");
+                for (auto& x : flat) x = f32(x);
+                return make_vec(vk, flat);
+            }
+            case NodeKind::Un: {
+                Value v = expr(node->kids[0]);
+                const std::string& op = node->text;
+                if (op == "!") return make_bool(!scalar_truthy(v));
+                if (op == "+") return v;
+                if (is_vec(v.kind)) {
+                    if (op == "-") {
+                        std::vector<double> out;
+                        for (int i = 0; i < v.vlen; ++i)
+                            out.push_back(f32(-(double)v.v[i]));
+                        return make_vec(v.kind, out);
+                    }
+                    throw UnsupportedKernel("unary " + op + " on vector");
+                }
+                if (op == "-") {
+                    if (v.kind == VKind::Float)
+                        return make_float(f32(-v.f));
+                    bool is_uint = v.kind == VKind::UInt;
+                    Value r;
+                    r.kind = v.kind;
+                    r.i = wrap_int128(-(__int128)v.i, is_uint);
+                    if (r.kind == VKind::Bool) r.b = r.i != 0;
+                    return r;
+                }
+                if (op == "~") {
+                    Value r;
+                    r.kind = v.kind;
+                    int64_t wrapped = wrap_int128(
+                        ~(__int128)(int64_t)scalar_double(v),
+                        v.kind == VKind::UInt);
+                    if (r.kind == VKind::Float) r.f = (double)wrapped;
+                    else r.i = wrapped;
+                    if (r.kind == VKind::Bool) r.b = wrapped != 0;
+                    return r;
+                }
+                throw UnsupportedKernel("unary " + op);
+            }
+            case NodeKind::Pre:
+            case NodeKind::Post: {
+                auto it = env_.find(node->name);
+                if (it == env_.end())
+                    throw KernelExecutionError(node->text +
+                                               " on undeclared");
+                Value old = it->second;
+                Value updated = arith(node->text == "++" ? "+" : "-",
+                                      old, make_int(1));
+                it->second =
+                    convert_value(kind_name(old.kind), updated);
+                return node->kind == NodeKind::Pre ? it->second : old;
+            }
+            case NodeKind::AssignExpr:
+                return assign(node->kids[0], node->text,
+                              expr(node->kids[1]));
+            case NodeKind::Ternary:
+                return expr(node->kids[scalar_truthy(
+                                           expr(node->kids[0]))
+                                           ? 1
+                                           : 2]);
+            case NodeKind::Bin: {
+                const std::string& op = node->text;
+                if (op == "&&") {
+                    if (!scalar_truthy(expr(node->kids[0])))
+                        return make_bool(false);
+                    return make_bool(
+                        scalar_truthy(expr(node->kids[1])));
+                }
+                if (op == "||") {
+                    if (scalar_truthy(expr(node->kids[0])))
+                        return make_bool(true);
+                    return make_bool(
+                        scalar_truthy(expr(node->kids[1])));
+                }
+                Value left = expr(node->kids[0]);
+                Value right = expr(node->kids[1]);
+                if (op == "<" || op == "<=" || op == ">" ||
+                    op == ">=" || op == "==" || op == "!=")
+                    return compare_op(op, left, right);
+                return arith(op, left, right);
+            }
+            case NodeKind::Call:
+                return call(node->name, node->kids);
+            default:
+                throw UnsupportedKernel("expression");
+        }
+    }
+    Value call(const std::string& name,
+               const std::vector<NodePtr>& arg_nodes) {
+        static const std::set<std::string> kGetFns = {
+            "get_global_id", "get_global_size", "get_local_id",
+            "get_local_size", "get_group_id", "get_num_groups",
+            "get_work_dim"};
+        if (kGetFns.count(name)) {
+            if (name == "get_work_dim")
+                return make_uint((int64_t)gsize_.size());
+            if (arg_nodes.empty())
+                throw KernelExecutionError(name + " needs a dimension");
+            int64_t dim = (int64_t)scalar_double(expr(arg_nodes[0]));
+            if (dim < 0 || dim >= 3)
+                throw KernelExecutionError("bad dimension " +
+                                           std::to_string(dim));
+            uint64_t gid = dim < (int64_t)gid_.size() ? gid_[dim] : 0;
+            uint64_t gsize =
+                dim < (int64_t)gsize_.size() ? gsize_[dim] : 1;
+            uint64_t lsize = lsize_ && dim < (int64_t)lsize_->size()
+                                 ? (*lsize_)[dim]
+                                 : gsize;
+            uint64_t value;
+            if (name == "get_global_id") value = gid;
+            else if (name == "get_global_size") value = gsize;
+            else if (name == "get_local_id")
+                value = lsize ? gid % lsize : 0;
+            else if (name == "get_local_size") value = lsize;
+            else if (name == "get_group_id")
+                value = lsize ? gid / lsize : 0;
+            else  // get_num_groups
+                value = lsize ? (gsize + lsize - 1) / lsize : 1;
+            return make_uint((int64_t)value);
+        }
+        std::vector<Value> args;
+        for (const auto& arg : arg_nodes) args.push_back(expr(arg));
+        auto it = builtins().find(name);
+        if (it == builtins().end())
+            throw UnsupportedKernel("call to " + name + "()");
+        return it->second(args);
+    }
+};
+
+}  // namespace gpu_impl
+
+struct EmulatedOpenCLDevice::Impl {
+    struct Object {
+        std::shared_ptr<gpu_impl::Mem> mem;
+        std::shared_ptr<gpu_impl::Program> program;
+        std::shared_ptr<gpu_impl::Kernel> kernel;
+    };
+    std::map<uint64_t, Object> objects;
+};
+
+EmulatedOpenCLDevice::EmulatedOpenCLDevice()
+    : impl_(std::make_shared<Impl>()),
+      next_token_(gpu_impl::kTokenBase) {
+    platform = token();
+    device = token();
+    context = token();
+    queue = token();
+}
+EmulatedOpenCLDevice::~EmulatedOpenCLDevice() = default;
+uint64_t EmulatedOpenCLDevice::token() {
+    uint64_t tok = next_token_;
+    next_token_ += 0x10;
+    return tok;
+}
+std::pair<uint64_t, int> EmulatedOpenCLDevice::create_buffer(
+    uint64_t size, uint64_t flags,
+    const std::vector<uint8_t>* host_bytes) {
+    if (size == 0) return {0, cl::kInvalidValue};
+    auto mem = std::make_shared<gpu_impl::Mem>();
+    mem->data.assign((size_t)size, 0);
+    mem->flags = flags;
+    if (host_bytes) {
+        size_t n = std::min<size_t>(host_bytes->size(), (size_t)size);
+        std::memcpy(mem->data.data(), host_bytes->data(), n);
+    }
+    uint64_t tok = token();
+    impl_->objects[tok].mem = mem;
+    return {tok, cl::kSuccess};
+}
+std::vector<uint8_t>* EmulatedOpenCLDevice::buffer_data(uint64_t tok) {
+    auto it = impl_->objects.find(tok);
+    if (it == impl_->objects.end() || !it->second.mem) return nullptr;
+    return &it->second.mem->data;
+}
+const std::vector<uint8_t>* EmulatedOpenCLDevice::buffer_data(
+    uint64_t tok) const {
+    auto it = impl_->objects.find(tok);
+    if (it == impl_->objects.end() || !it->second.mem) return nullptr;
+    return &it->second.mem->data;
+}
+int EmulatedOpenCLDevice::release(uint64_t tok) {
+    return impl_->objects.erase(tok) ? cl::kSuccess : cl::kInvalidValue;
+}
+std::pair<uint64_t, int> EmulatedOpenCLDevice::create_program(
+    const std::string& source) {
+    auto prog = std::make_shared<gpu_impl::Program>();
+    prog->source = source;
+    uint64_t tok = token();
+    impl_->objects[tok].program = prog;
+    return {tok, cl::kSuccess};
+}
+int EmulatedOpenCLDevice::build_program(uint64_t tok) {
+    auto it = impl_->objects.find(tok);
+    if (it == impl_->objects.end() || !it->second.program)
+        return cl::kInvalidProgram;
+    auto prog = it->second.program;
+    try {
+        prog->kernels =
+            gpu_impl::compile_kernel_source(prog->source).first;
+    } catch (const UnsupportedKernel& exc) {
+        prog->built = false;
+        prog->build_log =
+            "emulated OpenCL device: kernel outside executed "
+            "subset: " +
+            std::string(exc.what());
+        build_failures.push_back(prog->build_log);
+        return cl::kBuildProgramFailure;
+    }
+    prog->built = true;
+    prog->build_log = "emulated OpenCL device: build ok (subset)";
+    return cl::kSuccess;
+}
+std::string EmulatedOpenCLDevice::build_log(uint64_t tok) const {
+    auto it = impl_->objects.find(tok);
+    if (it == impl_->objects.end() || !it->second.program) return "";
+    return it->second.program->build_log;
+}
+std::pair<uint64_t, int> EmulatedOpenCLDevice::create_kernel(
+    uint64_t program_token, const std::string& name) {
+    auto it = impl_->objects.find(program_token);
+    if (it == impl_->objects.end() || !it->second.program)
+        return {0, cl::kInvalidProgram};
+    auto prog = it->second.program;
+    if (!prog->built) return {0, cl::kInvalidProgramExecutable};
+    auto kit = prog->kernels.find(name);
+    if (kit == prog->kernels.end()) return {0, cl::kInvalidKernelName};
+    auto kernel = std::make_shared<gpu_impl::Kernel>();
+    kernel->program = prog;
+    kernel->name = name;
+    kernel->defn = kit->second;
+    uint64_t tok = token();
+    impl_->objects[tok].kernel = kernel;
+    GpuRegisteredKernel record;
+    record.name = name;
+    record.source_sha256 = gpu_impl::sha256_hex(prog->source);
+    record.source_bytes = prog->source.size();
+    for (const auto& p : kit->second->params)
+        record.params.push_back({p.type, p.ptr, p.name});
+    registered_kernels.push_back(record);
+    return {tok, cl::kSuccess};
+}
+int EmulatedOpenCLDevice::set_kernel_arg(uint64_t kernel_token,
+                                         uint32_t index, uint64_t size,
+                                         const uint8_t* raw,
+                                         size_t raw_size) {
+    auto it = impl_->objects.find(kernel_token);
+    if (it == impl_->objects.end() || !it->second.kernel)
+        return cl::kInvalidKernel;
+    auto kernel = it->second.kernel;
+    const auto& params = kernel->defn->params;
+    if (index >= params.size()) return cl::kInvalidArgIndex;
+    const auto& param = params[index];
+    gpu_impl::KernelArg arg;
+    if (param.ptr) {
+        if (size != 8 || raw_size < 8) return cl::kInvalidArgSize;
+        uint64_t mem_token;
+        std::memcpy(&mem_token, raw, 8);
+        if (!buffer_data(mem_token)) return cl::kInvalidMemObject;
+        arg.kind = "mem";
+        arg.mem_token = mem_token;
+        kernel->args[(int)index] = arg;
+        return cl::kSuccess;
+    }
+    if (param.type == "float") {
+        if (size != 4 || raw_size < 4) return cl::kInvalidArgSize;
+        float f;
+        std::memcpy(&f, raw, 4);
+        arg.kind = "float";
+        arg.f = f;
+    } else if (param.type == "int" || param.type == "uint" ||
+               param.type == "long" || param.type == "size_t") {
+        if ((size != 4 && size != 8) || raw_size < size)
+            return cl::kInvalidArgSize;
+        if (size == 4) {
+            int32_t v;
+            std::memcpy(&v, raw, 4);
+            arg.i = v;
+        } else {
+            int64_t v;
+            std::memcpy(&v, raw, 8);
+            arg.i = v;
+        }
+        arg.kind = param.type;
+    } else {
+        return cl::kInvalidArgValue;
+    }
+    kernel->args[(int)index] = arg;
+    return cl::kSuccess;
+}
+int EmulatedOpenCLDevice::enqueue_ndrange(
+    uint64_t kernel_token, const std::vector<uint64_t>& global_size,
+    const std::optional<std::vector<uint64_t>>& global_offset,
+    const std::optional<std::vector<uint64_t>>& local_size) {
+    auto it = impl_->objects.find(kernel_token);
+    if (it == impl_->objects.end() || !it->second.kernel)
+        return cl::kInvalidKernel;
+    auto kernel = it->second.kernel;
+    const auto& params = kernel->defn->params;
+    if (kernel->args.size() != params.size())
+        return cl::kInvalidKernelArgs;
+    size_t dims = global_size.size();
+    if (dims < 1 || dims > 3 ||
+        std::any_of(global_size.begin(), global_size.end(),
+                    [](uint64_t s) { return s == 0; }))
+        return cl::kInvalidGlobalWorkSize;
+    __int128 total128 = 1;
+    for (uint64_t s : global_size) total128 *= s;
+    if (total128 > gpu_impl::kMaxWorkItems)
+        return cl::kOutOfResources;
+    uint64_t total = (uint64_t)total128;
+    std::vector<uint64_t> offset =
+        global_offset ? *global_offset : std::vector<uint64_t>(dims, 0);
+    std::vector<gpu_impl::KernelArg> args;
+    std::map<uint64_t, gpu_impl::Mem*> mem_by_token;
+    for (size_t i = 0; i < params.size(); ++i) {
+        const auto& arg = kernel->args.at((int)i);
+        args.push_back(arg);
+        if (params[i].ptr) {
+            auto mit = impl_->objects.find(arg.mem_token);
+            mem_by_token[arg.mem_token] =
+                mit != impl_->objects.end() && mit->second.mem
+                    ? mit->second.mem.get()
+                    : nullptr;
+        }
+    }
+    GpuDispatch record;
+    record.kernel = kernel->name;
+    record.global_size = global_size;
+    record.global_offset = offset;
+    record.local_size = local_size;
+    record.work_items = total;
+    record.executed = false;
+    try {
+        for (uint64_t n = 0; n < total; ++n) {
+            std::vector<uint64_t> gid;
+            uint64_t rem = n;
+            for (size_t d = 0; d < dims; ++d) {
+                gid.push_back(offset[d] + rem % global_size[d]);
+                rem /= global_size[d];
+            }
+            gpu_impl::WorkItem(kernel->defn, args, mem_by_token, gid,
+                               global_size, local_size)
+                .run();
+        }
+    } catch (const KernelExecutionError& exc) {
+        record.error = exc.what();
+        dispatches.push_back(record);
+        throw;
+    } catch (const UnsupportedKernel& exc) {
+        record.error = exc.what();
+        dispatches.push_back(record);
+        throw;
+    }
+    record.executed = true;
+    dispatches.push_back(record);
+    return cl::kSuccess;
+}
+EmulatedDeviceReport EmulatedOpenCLDevice::report() const {
+    EmulatedDeviceReport r;
+    r.framework = "OPENCL";
+    r.emulated = true;
+    r.real_gpu = false;
+    r.imports_installed = imports_installed;
+    r.registered_kernels = registered_kernels;
+    r.dispatches = dispatches;
+    r.build_failures = build_failures;
+    r.live_objects = impl_->objects.size();
+    return r;
+}
+void EmulatedOpenCLDevice::install(PeRuntime& runtime) {
+    // Register cl* imports on a PeRuntime (before or after load;
+    // register_import patches the IAT either way).  The keepalive
+    // shared_ptr (when the device is shared-owned, as the host
+    // holds it) mirrors Python closures keeping the device alive.
+    std::shared_ptr<EmulatedOpenCLDevice> keep;
+    try {
+        keep = shared_from_this();
+    } catch (const std::bad_weak_ptr&) {
+    }
+    PeRuntime* rt = &runtime;
+    auto guest_cstr = [rt](uint64_t addr, size_t limit = 1 << 20) {
+        // Chunked: guest memory is sparse, a single 1 MiB read
+        // faults on the first unmapped page past the string.
+        std::string out;
+        if (!addr) return out;
+        while (out.size() < limit) {
+            std::vector<uint8_t> chunk;
+            try {
+                chunk = rt->cpu.read(addr + out.size(), 256);
+            } catch (const GuestMemoryError&) {
+                break;
+            }
+            auto nul = std::find(chunk.begin(), chunk.end(), 0);
+            out.append((const char*)chunk.data(),
+                       nul == chunk.end() ? chunk.size()
+                                          : (size_t)(nul - chunk.begin()));
+            if (nul != chunk.end()) break;
+        }
+        return out;
+    };
+    auto write_err = [rt](uint64_t err_ptr, int code) {
+        if (err_ptr)
+            rt->cpu.write_raw_int(err_ptr, (uint32_t)code, 4);
+    };
+    auto ret_code = [](int code, bool& has) -> int64_t {
+        has = true;
+        return (int64_t)(uint32_t)code;
+    };
+    std::map<std::string, X86::HostFn> table;
+    auto on = [&](const std::string& names, X86::HostFn fn) {
+        size_t start = 0;
+        while (start < names.size()) {
+            size_t sp = names.find(' ', start);
+            table[names.substr(start, sp - start)] = fn;
+            if (sp == std::string::npos) break;
+            start = sp + 1;
+        }
+    };
+    on("clGetPlatformIDs",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           // (num_entries, platforms*, num_platforms*)
+           if (c.arg(0) && c.arg(1))
+               rt->cpu.write_raw_int(c.arg(1), platform, 8);
+           if (c.arg(2)) rt->cpu.write_raw_int(c.arg(2), 1, 4);
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clGetDeviceIDs",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           // (platform, type, num_entries, devices*, num_devices*)
+           if (c.arg(2) && c.arg(3))
+               rt->cpu.write_raw_int(c.arg(3), device, 8);
+           if (c.arg(4)) rt->cpu.write_raw_int(c.arg(4), 1, 4);
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clCreateContext clCreateContextFromType",
+       [this, keep, write_err](X86& c, bool& h) -> int64_t {
+           // errcode_ret is arg 4 for FromType (Python combined
+           // handler; mirrored).
+           write_err(c.arg(4), cl::kSuccess);
+           h = true;
+           return (int64_t)context;
+       });
+    on("clCreateCommandQueue",
+       [this, keep, write_err](X86& c, bool& h) -> int64_t {
+           // (context, device, properties, errcode_ret*)
+           write_err(c.arg(3), cl::kSuccess);
+           h = true;
+           return (int64_t)queue;
+       });
+    on("clCreateCommandQueueWithProperties",
+       [this, keep, write_err](X86& c, bool& h) -> int64_t {
+           // (context, device, properties*, errcode_ret*)
+           write_err(c.arg(3), cl::kSuccess);
+           h = true;
+           return (int64_t)queue;
+       });
+    on("clCreateProgramWithSource",
+       [this, keep, rt, guest_cstr, write_err](X86& c, bool& h)
+           -> int64_t {
+           // (context, count, strings**, lengths*, errcode*)
+           uint64_t count = c.arg(1);
+           uint64_t strings_pp = c.arg(2), lengths_p = c.arg(3);
+           std::string source;
+           for (uint64_t i = 0; i < std::min<uint64_t>(count, 64);
+                ++i) {
+               uint64_t ptr =
+                   rt->cpu.read_raw_int(strings_pp + 8 * i, 8);
+               uint64_t length = lengths_p
+                   ? rt->cpu.read_raw_int(lengths_p + 8 * i, 8)
+                   : 0;
+               if (length) {
+                   auto bytes = rt->cpu.read(ptr, (size_t)length);
+                   source.append((const char*)bytes.data(),
+                                 bytes.size());
+               } else {
+                   source += guest_cstr(ptr);
+               }
+           }
+           auto [tok, code] = create_program(source);
+           write_err(c.arg(4), code);
+           h = true;
+           return (int64_t)tok;
+       });
+    on("clBuildProgram",
+       [this, keep, ret_code](X86& c, bool& h) -> int64_t {
+           return ret_code(build_program(c.arg(0)), h);
+       });
+    on("clGetProgramBuildInfo",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           // (program, device, param, size, value*, size_ret*)
+           std::string log = build_log(c.arg(0));
+           bool known = impl_->objects.count(c.arg(0)) &&
+                        impl_->objects[c.arg(0)].program != nullptr;
+           std::string raw = log + '\0';
+           if (c.arg(4) && c.arg(3))
+               rt->cpu.write_raw(
+                   c.arg(4), (const uint8_t*)raw.data(),
+                   std::min<size_t>(raw.size(), (size_t)c.arg(3)));
+           if (c.arg(5))
+               rt->cpu.write_raw_int(c.arg(5), raw.size(), 8);
+           return ret_code(known ? cl::kSuccess : cl::kInvalidProgram,
+                           h);
+       });
+    on("clCreateKernel",
+       [this, keep, guest_cstr, write_err](X86& c, bool& h)
+           -> int64_t {
+           auto [tok, code] = create_kernel(c.arg(0),
+                                            guest_cstr(c.arg(1)));
+           write_err(c.arg(2), code);
+           h = true;
+           return (int64_t)tok;
+       });
+    on("clCreateKernelsInProgram",
+       [keep, ret_code](X86&, bool& h) -> int64_t {
+           return ret_code(cl::kInvalidValue, h);
+       });
+    on("clSetKernelArg",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           // (kernel, index, size, value*)
+           uint64_t size = c.arg(2);
+           std::vector<uint8_t> raw;
+           if (c.arg(3) && size)
+               raw = rt->cpu.read(c.arg(3), (size_t)size);
+           return ret_code(
+               set_kernel_arg(c.arg(0), (uint32_t)c.arg(1), size,
+                              raw.data(), raw.size()),
+               h);
+       });
+    on("clCreateBuffer",
+       [this, keep, rt, write_err](X86& c, bool& h) -> int64_t {
+           // (context, flags, size, host_ptr, errcode*)
+           uint64_t size = c.arg(2), host_ptr = c.arg(3);
+           std::vector<uint8_t> host;
+           const std::vector<uint8_t>* host_p = nullptr;
+           if (host_ptr) {
+               host = rt->cpu.read(host_ptr, (size_t)size);
+               host_p = &host;
+           }
+           auto [tok, code] = create_buffer(size, c.arg(1), host_p);
+           write_err(c.arg(4), code);
+           h = true;
+           return (int64_t)tok;
+       });
+    on("clEnqueueNDRangeKernel",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           // (queue, kernel, work_dim, global_offset*,
+           //  global_size*, local_size*, num_events, wait*, event*)
+           uint32_t dims = (uint32_t)c.arg(2);
+           auto sizes = [&](uint64_t ptr)
+               -> std::optional<std::vector<uint64_t>> {
+               if (!ptr) return std::nullopt;
+               std::vector<uint64_t> out;
+               for (uint32_t i = 0; i < dims; ++i)
+                   out.push_back(rt->cpu.read_raw_int(ptr + 8 * i, 8));
+               return out;
+           };
+           int code;
+           try {
+               auto global = sizes(c.arg(4));
+               code = enqueue_ndrange(
+                   c.arg(1), global ? *global : std::vector<uint64_t>{},
+                   sizes(c.arg(3)), sizes(c.arg(5)));
+           } catch (const KernelExecutionError&) {
+               // A real device would not fault the host call for
+               // kernel UB; surface it as a dispatch error so the
+               // guest sees failure instead of wrong pixels.
+               code = cl::kOutOfResources;
+           } catch (const UnsupportedKernel&) {
+               code = cl::kOutOfResources;
+           }
+           if (c.arg(8))
+               rt->cpu.write_raw_int(c.arg(8), token(), 8);
+           return ret_code(code, h);
+       });
+    on("clEnqueueReadBuffer",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           auto* buf = buffer_data(c.arg(1));
+           if (!buf) return ret_code(cl::kInvalidMemObject, h);
+           uint64_t offset = c.arg(3), size = c.arg(4), ptr = c.arg(5);
+           if (offset + size > buf->size())
+               return ret_code(cl::kInvalidValue, h);
+           rt->cpu.write_raw(ptr, buf->data() + offset, (size_t)size);
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clEnqueueWriteBuffer",
+       [this, keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           auto* buf = buffer_data(c.arg(1));
+           if (!buf) return ret_code(cl::kInvalidMemObject, h);
+           uint64_t offset = c.arg(3), size = c.arg(4), ptr = c.arg(5);
+           if (offset + size > buf->size())
+               return ret_code(cl::kInvalidValue, h);
+           auto bytes = rt->cpu.read(ptr, (size_t)size);
+           std::memcpy(buf->data() + offset, bytes.data(),
+                       bytes.size());
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clEnqueueCopyBuffer",
+       [this, keep, ret_code](X86& c, bool& h) -> int64_t {
+           auto* src = buffer_data(c.arg(1));
+           auto* dst = buffer_data(c.arg(2));
+           if (!src || !dst) return ret_code(cl::kInvalidMemObject, h);
+           uint64_t so = c.arg(3), doff = c.arg(4), size = c.arg(5);
+           if (so + size > src->size() || doff + size > dst->size())
+               return ret_code(cl::kInvalidValue, h);
+           std::memcpy(dst->data() + doff, src->data() + so,
+                       (size_t)size);
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clFinish clFlush clWaitForEvents",
+       [keep, ret_code](X86&, bool& h) -> int64_t {
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clReleaseMemObject clReleaseKernel clReleaseProgram "
+       "clReleaseCommandQueue clReleaseContext clReleaseEvent "
+       "clReleaseDevice",
+       [this, keep, ret_code](X86& c, bool& h) -> int64_t {
+           uint64_t tok = c.arg(0);
+           if (tok == context || tok == queue || tok == device ||
+               tok == platform)
+               return ret_code(cl::kSuccess, h);  // device-owned
+           return ret_code(release(tok), h);
+       });
+    on("clRetainMemObject clRetainKernel clRetainProgram "
+       "clRetainCommandQueue clRetainContext clRetainEvent",
+       [keep, ret_code](X86&, bool& h) -> int64_t {
+           return ret_code(cl::kSuccess, h);
+       });
+    on("clGetDeviceInfo clGetPlatformInfo",
+       [keep, rt, ret_code](X86& c, bool& h) -> int64_t {
+           // (device/platform, param, size, value*, size_ret*)
+           static const char kName[] =
+               "Emulated OpenCL Device (hostemu subset)";
+           size_t raw_size = sizeof(kName);  // includes NUL
+           if (c.arg(3) && c.arg(2))
+               rt->cpu.write_raw(
+                   c.arg(3), (const uint8_t*)kName,
+                   std::min<size_t>(raw_size, (size_t)c.arg(2)));
+           if (c.arg(4)) rt->cpu.write_raw_int(c.arg(4), raw_size, 8);
+           return ret_code(cl::kSuccess, h);
+       });
+    for (auto& kv : table) runtime.register_import(kv.first, kv.second);
+    imports_installed = true;
 }
 
 // ---- WinAPI / CRT stubs (mirrors pe_runtime._build_stubs) ----
@@ -3067,7 +5264,8 @@ const std::map<std::string, int>& cmd_map() {
         // GPU selectors verified 2026-12-29 (pf_abi.py PF_CMD):
         // SMART_RENDER_GPU=31, GPU_DEVICE_SETUP=32,
         // GPU_DEVICE_SETDOWN=33 -- not 26/27/28 as earlier
-        // revisions modelled.  send() refuses to send them.
+        // revisions modelled.  send() refuses them in the
+        // default NONE mode; opt-in OPENCL sends them.
         {"SMART_RENDER_GPU", pf::kCmdSmartRenderGpu},
         {"GPU_DEVICE_SETUP", pf::kCmdGpuDeviceSetup},
         {"GPU_DEVICE_SETDOWN", pf::kCmdGpuDeviceSetdown}};
@@ -3085,8 +5283,39 @@ std::string GuestParam::type_name() const {
     return "TYPE_" + std::to_string(param_type);
 }
 
-NativeAeHost::NativeAeHost(PeRuntime& runtime, uint64_t effect_main_addr)
+NativeAeHost::NativeAeHost(
+    PeRuntime& runtime, uint64_t effect_main_addr,
+    const std::string& gpu_framework_arg,
+    std::shared_ptr<EmulatedOpenCLDevice> gpu_device_arg)
     : rt(runtime), effect_main(effect_main_addr) {
+    // GPU mode is opt-in.  Default "NONE" is the documented
+    // CPU-fallback contract: no device offered, GPU selectors
+    // never sent, GPU suite not served.  "OPENCL" offers an
+    // emulated device (not a real GPU): the guest's
+    // GPU_DEVICE_SETUP / kernel registration / SMART_RENDER_GPU
+    // path really runs, dispatch executes the documented
+    // OpenCL-C subset on the host CPU.  Offering CUDA/Metal/
+    // DirectX would fake a device whose kernels we cannot
+    // intercept, so those frameworks are refused here rather
+    // than silently downgraded (mirrors native_host.py).
+    if (gpu_framework_arg != "NONE" && gpu_framework_arg != "OPENCL" &&
+        gpu_framework_arg != "METAL" && gpu_framework_arg != "CUDA" &&
+        gpu_framework_arg != "DIRECTX")
+        throw std::invalid_argument("unknown gpu_framework '" +
+                                    gpu_framework_arg + "'");
+    if (gpu_framework_arg != "NONE" && gpu_framework_arg != "OPENCL")
+        throw std::invalid_argument(
+            "gpu_framework=" + gpu_framework_arg +
+            ": no emulated device for this framework (kernels are "
+            "not interceptable here); offer OPENCL or NONE (CPU "
+            "fallback)");
+    gpu_framework = gpu_framework_arg;
+    gpu_device = gpu_device_arg;
+    if (gpu_framework == "OPENCL") {
+        if (!gpu_device)
+            gpu_device = std::make_shared<EmulatedOpenCLDevice>();
+        if (!gpu_device->imports_installed) gpu_device->install(rt);
+    }
     GuestParam input;
     input.name = "Input";
     input.param_type = 0;
@@ -3169,16 +5398,17 @@ void NativeAeHost::build_callbacks() {
         if (it == suites_.end())
             for (auto& kv : suites_)
                 if (kv.first.first == name) { it = suites_.find(kv.first); break; }
+        if (name == pf::kGpuDeviceSuiteName)
+            gpu_suite_requests.push_back(name + " v" +
+                                         std::to_string(version));
         if (it == suites_.end()) {
+            // In NONE mode the GPU suite is deliberately not
+            // served: handing the guest CPU pointers as if they
+            // were CUDA/OpenCL/Metal device memory would be a
+            // fake; it must fall back to CPU.  With an emulated
+            // OPENCL device offered the suite is registered in
+            // register_suites().
             missing_suites.push_back(name + " v" + std::to_string(version));
-            if (name == pf::kGpuDeviceSuiteName)
-                // GPU suite is deliberately not served: handing the
-                // guest CPU pointers as if they were CUDA/OpenCL/
-                // Metal device memory would be a fake.  The guest
-                // must fall back to CPU (documented behaviour when
-                // no GPU device is accepted).
-                gpu_suite_requests.push_back(
-                    name + " v" + std::to_string(version));
             rt.cpu.write_raw_int(out_pp, 0, 8);
             return (int64_t)1;
         }
@@ -3458,6 +5688,151 @@ void NativeAeHost::register_suites() {
                              "PF Effect Custom UI Suite", "PF Path Data Suite",
                              "PF Path Query Suite", "PF Color Param Suite"})
         reg({{name, 1}, {name, 2}}, stubs(name, 12));
+    if (gpu_framework != "NONE") {
+        // PF GPU Device Suite v1, 15 entries in public-binding
+        // order (pf_abi.PF_GPU_DEVICE_SUITE_FIELDS).  Only served
+        // when an emulated device is offered; in NONE mode
+        // AcquireSuite fails and is recorded, as before.
+        auto bind = [this](int64_t (NativeAeHost::*fn)(X86&, bool&)) {
+            return [this, fn](X86& c, bool& h) {
+                return (this->*fn)(c, h);
+            };
+        };
+        reg({{pf::kGpuDeviceSuiteName, pf::kGpuDeviceSuiteVersion}},
+            {bind(&NativeAeHost::gpu_get_device_count),
+             bind(&NativeAeHost::gpu_get_device_info),
+             bind(&NativeAeHost::gpu_exclusive_access),
+             bind(&NativeAeHost::gpu_exclusive_access),
+             bind(&NativeAeHost::gpu_alloc_device_memory),
+             bind(&NativeAeHost::gpu_free_device_memory),
+             bind(&NativeAeHost::gpu_purge_memory),
+             bind(&NativeAeHost::gpu_alloc_host_memory),
+             bind(&NativeAeHost::gpu_free_host_memory),
+             bind(&NativeAeHost::gpu_purge_memory),
+             bind(&NativeAeHost::gpu_create_world),
+             bind(&NativeAeHost::gpu_dispose_world),
+             bind(&NativeAeHost::gpu_world_data),
+             bind(&NativeAeHost::gpu_world_size),
+             bind(&NativeAeHost::gpu_world_device_index)});
+    }
+}
+// GPU device suite handlers (only when an emulated device is
+// offered; mirror native_host.py _gpu_*).  PF_Err codes: 0 none,
+// 4 out of memory, 516 bad callback param.
+int64_t NativeAeHost::gpu_get_device_count(X86& c, bool& h) {
+    if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), 1, 4);
+    h = true;
+    return 0;
+}
+int64_t NativeAeHost::gpu_get_device_info(X86& c, bool& h) {
+    uint64_t info_p = c.arg(2);
+    h = true;
+    if (!info_p) return 516;
+    std::vector<uint8_t> zeros(pf::kGpuDeviceInfoSize, 0);
+    rt.cpu.write_raw(info_p, zeros.data(), zeros.size());
+    rt.cpu.write_raw_int(info_p + pf::kGpuInfoFramework,
+                         (uint32_t)pf::kGpuFrameworkOpenCl, 4);
+    rt.cpu.write_raw_int(info_p + pf::kGpuInfoCompatible, 1, 1);
+    rt.cpu.write_raw_int(info_p + pf::kGpuInfoPlatform,
+                         gpu_device->platform, 8);
+    rt.cpu.write_raw_int(info_p + pf::kGpuInfoDevice, gpu_device->device,
+                         8);
+    rt.cpu.write_raw_int(info_p + pf::kGpuInfoContext,
+                         gpu_device->context, 8);
+    rt.cpu.write_raw_int(info_p + pf::kGpuInfoQueue, gpu_device->queue,
+                         8);
+    return 0;
+}
+int64_t NativeAeHost::gpu_exclusive_access(X86&, bool& h) {
+    // Full GPU plugins already hold exclusive access during
+    // SMART_RENDER_GPU; explicit acquire/release is a no-op on
+    // the single emulated device, recorded for measurement.
+    suite_calls.push_back("GPUDevice.exclusive_access");
+    h = true;
+    return 0;
+}
+int64_t NativeAeHost::gpu_alloc_device_memory(X86& c, bool& h) {
+    uint64_t size = c.arg(2), out_pp = c.arg(3);
+    auto [tok, code] = gpu_device->create_buffer(size);
+    if (out_pp) rt.cpu.write_raw_int(out_pp, tok, 8);
+    h = true;
+    return code == 0 ? 0 : 4;
+}
+int64_t NativeAeHost::gpu_free_device_memory(X86& c, bool& h) {
+    gpu_device->release(c.arg(2));
+    h = true;
+    return 0;
+}
+int64_t NativeAeHost::gpu_purge_memory(X86& c, bool& h) {
+    // Nothing is cached host-side to purge; report 0 honestly.
+    if (c.arg(3)) rt.cpu.write_raw_int(c.arg(3), 0, 8);
+    h = true;
+    return 0;
+}
+int64_t NativeAeHost::gpu_alloc_host_memory(X86& c, bool& h) {
+    // Pinned host memory is guest-addressable CPU memory here.
+    uint64_t size = c.arg(2), out_pp = c.arg(3);
+    uint64_t addr = rt.alloc(std::max<uint64_t>(size, 1));
+    if (out_pp) rt.cpu.write_raw_int(out_pp, addr, 8);
+    h = true;
+    return 0;
+}
+int64_t NativeAeHost::gpu_free_host_memory(X86& c, bool& h) {
+    rt.free_mem(c.arg(2));
+    h = true;
+    return 0;
+}
+int64_t NativeAeHost::gpu_create_world(X86& c, bool& h) {
+    // (effect_ref, device_index, width, height, par, field,
+    //  pixel_format, clear, worldPP)
+    int width = s32(c.arg(2)), height = s32(c.arg(3));
+    uint32_t pixel_format = (uint32_t)c.arg(6);
+    uint64_t world_pp = c.arg(8);
+    gpu_world_pixel_formats.push_back(pixel_format);
+    h = true;
+    if (width <= 0 || height <= 0 || !world_pp) return 516;
+    int rowbytes = width * 16;
+    auto [tok, code] =
+        gpu_device->create_buffer((uint64_t)rowbytes * height);
+    if (code != 0) return 4;
+    uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
+    // GPU world: data=NULL, metadata valid, BGRA128 lanes.
+    write_layer_def(world, 0, width, height, rowbytes, 3);
+    gpu_worlds[world] = {tok, width, height, rowbytes, true};
+    rt.cpu.write_raw_int(world_pp, world, 8);
+    return 0;
+}
+int64_t NativeAeHost::gpu_dispose_world(X86& c, bool& h) {
+    uint64_t world = c.arg(1);
+    auto it = gpu_worlds.find(world);
+    h = true;
+    if (it == gpu_worlds.end() || !it->second.owned)
+        // Guests may only dispose worlds they created.
+        return 516;
+    gpu_device->release(it->second.mem);
+    gpu_worlds.erase(it);
+    return 0;
+}
+int64_t NativeAeHost::gpu_world_data(X86& c, bool& h) {
+    auto it = gpu_worlds.find(c.arg(1));
+    h = true;
+    if (it == gpu_worlds.end() || !c.arg(2)) return 516;
+    rt.cpu.write_raw_int(c.arg(2), it->second.mem, 8);
+    return 0;
+}
+int64_t NativeAeHost::gpu_world_size(X86& c, bool& h) {
+    auto it = gpu_worlds.find(c.arg(1));
+    h = true;
+    if (it == gpu_worlds.end() || !c.arg(2)) return 516;
+    rt.cpu.write_raw_int(
+        c.arg(2), (uint64_t)it->second.rowbytes * it->second.height, 8);
+    return 0;
+}
+int64_t NativeAeHost::gpu_world_device_index(X86& c, bool& h) {
+    h = true;
+    if (!gpu_worlds.count(c.arg(1)) || !c.arg(2)) return 516;
+    rt.cpu.write_raw_int(c.arg(2), 0, 4);
+    return 0;
 }
 GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
     GuestParam p;
@@ -3666,9 +6041,10 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
                          uint64_t extra) {
     auto it = cmd_map().find(cmd_name);
     if (it == cmd_map().end()) throw std::runtime_error("unknown PF cmd " + cmd_name);
-    if (cmd_name == "GPU_DEVICE_SETUP" ||
-        cmd_name == "GPU_DEVICE_SETDOWN" ||
-        cmd_name == "SMART_RENDER_GPU")
+    if ((cmd_name == "GPU_DEVICE_SETUP" ||
+         cmd_name == "GPU_DEVICE_SETDOWN" ||
+         cmd_name == "SMART_RENDER_GPU") &&
+        gpu_framework == "NONE")
         throw std::runtime_error(
             cmd_name + ": this host offers no GPU device "
             "(what_gpu=NONE); GPU selectors are never sent and "
@@ -3721,29 +6097,94 @@ PfOut NativeAeHost::global_setup() {
     return o;
 }
 GpuFallbackReport NativeAeHost::gpu_fallback_report() const {
-    // Explicit CPU-fallback contract for GPU-capable guests,
-    // mirroring native_host.NativeAEHost.gpu_fallback_report():
-    // what_gpu is always PF_GPU_Framework_NONE, gpu_data NULL, the
-    // GPU selectors are never sent, and the GPU device suite is
-    // not served (recorded in missing_suites).  That is the
-    // documented opt-out outcome -- if the effect rejects the GPU
-    // device it gets called for CPU render.  Executing real
-    // kernels would require a device the guest binary itself can
-    // dispatch to; none exists inside the interpreter, and
-    // pretending otherwise would corrupt output, so it is not
-    // faked.
+    // GPU contract report, both modes, mirroring
+    // native_host.NativeAEHost.gpu_fallback_report().  Public
+    // SDK guide handshake: (1) SUPPORTS_GPU_RENDER_F32 in
+    // GLOBAL_SETUP/PiPL, (2) guest accepts a framework in
+    // GPU_DEVICE_SETUP by setting that flag again, (3)
+    // GPU_RENDER_POSSIBLE in every SMART_PRE_RENDER; then frames
+    // arrive as SMART_RENDER_GPU with GPU-resident worlds
+    // (data == NULL, buffers via GetGPUWorldData).
+    //
+    // Default mode (gpu_framework "NONE"): no device is
+    // offered, what_gpu is always NONE, gpu_data NULL, GPU
+    // selectors are never sent, and the GPU device suite is not
+    // served (recorded in missing_suites) -- the documented
+    // opt-out outcome, so a conforming guest renders on CPU.
+    //
+    // Emulated mode (gpu_framework "OPENCL"): an emulated
+    // OpenCL device (NOT a real GPU) is offered; setup/setdown
+    // selectors are sent, the GPU suite is served, and a guest
+    // that accepts + claims GPU_RENDER_POSSIBLE renders through
+    // SMART_RENDER_GPU with its own OpenCL kernels intercepted
+    // and executed in the documented subset on the host CPU.  A
+    // guest that declines, or whose kernels are outside the
+    // subset (clBuildProgram fails), renders on CPU.  CUDA/
+    // Metal/DirectX kernels are not interceptable here and are
+    // never faked.
     GpuFallbackReport r;
     r.declared_gpu_render_f32 = gpu_declared_f32;
     r.declared_directx = gpu_declared_directx;
-    r.offered_framework = "NONE";
+    r.offered_framework = gpu_framework;
+    r.gpu_setup_done = gpu_setup_done;
+    r.gpu_accepted = gpu_accepted;
     for (auto& c : call_log)
         if (c == "GPU_DEVICE_SETUP" || c == "GPU_DEVICE_SETDOWN" ||
             c == "SMART_RENDER_GPU")
             r.gpu_selectors_sent.push_back(c);
     r.gpu_render_possible_claims = gpu_render_possible_claims;
     r.gpu_suite_requests = gpu_suite_requests;
-    r.render_path = "cpu";
+    r.gpu_world_pixel_formats = gpu_world_pixel_formats;
+    if (gpu_device) r.emulated_device = gpu_device->report();
+    r.render_path = last_render_path;
     return r;
+}
+GpuFallbackReport NativeAeHost::gpu_device_setup() {
+    if (gpu_framework == "NONE")
+        throw std::runtime_error(
+            "GPU_DEVICE_SETUP: this host offers no GPU device "
+            "(what_gpu=NONE); the guest renders on CPU");
+    if (gpu_setup_done) return gpu_fallback_report();
+    uint64_t setup_input = rt.alloc(16);
+    rt.cpu.write_raw_int(setup_input, (uint32_t)pf::kGpuFrameworkOpenCl,
+                         4);
+    rt.cpu.write_raw_int(setup_input + 4, 0, 4);  // device_index
+    uint64_t setup_output = rt.alloc(16);
+    std::vector<uint8_t> zeros(16, 0);
+    rt.cpu.write_raw(setup_output, zeros.data(), zeros.size());
+    uint64_t extra = rt.alloc(16);
+    rt.cpu.write_raw_int(extra, setup_input, 8);
+    rt.cpu.write_raw_int(extra + 8, setup_output, 8);
+    PfOut setup_out = send("GPU_DEVICE_SETUP", 0, extra);
+    gpu_setup_done = true;
+    gpu_data = rt.cpu.read_raw_int(setup_output, 8);
+    gpu_accepted =
+        setup_out.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
+    if (!gpu_accepted) gpu_data = 0;
+    return gpu_fallback_report();
+}
+GpuFallbackReport NativeAeHost::gpu_device_setdown() {
+    if (!gpu_setup_done) return gpu_fallback_report();
+    uint64_t extra = rt.alloc(16);
+    std::vector<uint8_t> zeros(16, 0);
+    rt.cpu.write_raw(extra, zeros.data(), zeros.size());
+    // GPU_SETDOWN_INPUT: gpu_data +0, what_gpu +8, device_index +12.
+    rt.cpu.write_raw_int(extra, gpu_data, 8);
+    rt.cpu.write_raw_int(extra + 8, (uint32_t)pf::kGpuFrameworkOpenCl,
+                         4);
+    rt.cpu.write_raw_int(extra + 12, 0, 4);
+    try {
+        send("GPU_DEVICE_SETDOWN", 0, extra);
+    } catch (...) {
+        gpu_setup_done = false;
+        gpu_accepted = false;
+        gpu_data = 0;
+        throw;
+    }
+    gpu_setup_done = false;
+    gpu_accepted = false;
+    gpu_data = 0;
+    return gpu_fallback_report();
 }
 const std::vector<GuestParam>& NativeAeHost::params_setup() {
     send("PARAMS_SETUP");
@@ -3793,9 +6234,27 @@ std::vector<uint8_t> NativeAeHost::smart_render_raw(
     uint64_t out_data = rt.alloc(rowbytes * h);
     rt.cpu.write(in_data, data,
                  std::min<size_t>(size, (size_t)rowbytes * h));
+    // Emulated-GPU mode: offer the device before pre-render if
+    // the guest declared GPU F32 and setup has not run yet.
+    // Decline / build failure leaves gpu_accepted false and this
+    // frame renders on CPU (mirrors native_host.py).
+    if (gpu_framework != "NONE" && !gpu_setup_done && gpu_declared_f32)
+        gpu_device_setup();
+    bool gpu_offered = gpu_framework != "NONE" && gpu_accepted;
+    // Route state shared with the checkout callbacks below (they
+    // outlive this frame in the trampoline table, so it is
+    // shared-owned, not stack-captured).
+    struct Route {
+        bool gpu = false;
+        uint64_t in_mem = 0, out_mem = 0;
+        std::vector<uint64_t> worlds;
+    };
+    auto route = std::make_shared<Route>();
     has_input_ = true;
-    in_data_ptr_ = in_data;
-    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = world_flags;
+    in_data_ptr_ = gpu_offered ? 0 : in_data;
+    in_w_ = w; in_h_ = h;
+    in_rb_ = gpu_offered ? w * 16 : rowbytes;
+    in_flags_ = gpu_offered ? 3 : world_flags;
     auto w32 = [this](uint64_t a, int32_t v) {
         rt.cpu.write_raw_int(a, (uint32_t)v, 4);
     };
@@ -3831,23 +6290,31 @@ std::vector<uint8_t> NativeAeHost::smart_render_raw(
         }
         hd = true; return (int64_t)0;
     };
-    auto checkout_pixels = [this, in_data, w, h, rowbytes, world_flags](
-                               X86& c, bool& hd) {
-        if (c.arg(2)) {
-            uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
-            write_layer_def(world, in_data, w, h, rowbytes, world_flags);
-            rt.cpu.write_raw_int(c.arg(2), world, 8);
+    auto checkout_world = [this, route, w, h, rowbytes](
+                              uint64_t world_pp, uint64_t cpu_data,
+                              uint64_t mem_token, int flags) {
+        if (!world_pp) return;
+        uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
+        if (route->gpu) {
+            // GPU world: data=NULL, rowbytes=width*16 (BGRA128),
+            // buffer reachable only via GetGPUWorldData.
+            write_layer_def(world, 0, w, h, w * 16, 3);
+            gpu_worlds[world] = {mem_token, w, h, w * 16, false};
+            route->worlds.push_back(world);
+        } else {
+            write_layer_def(world, cpu_data, w, h, rowbytes, flags);
         }
+        rt.cpu.write_raw_int(world_pp, world, 8);
+    };
+    auto checkout_pixels = [checkout_world, route, in_data,
+                            world_flags](X86& c, bool& hd) {
+        checkout_world(c.arg(2), in_data, route->in_mem, world_flags);
         hd = true; return (int64_t)0;
     };
-    auto checkout_output = [this, out_data, w, h, rowbytes, world_flags](
-                               X86& c, bool& hd) {
-        if (c.arg(1)) {
-            uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
-            write_layer_def(world, out_data, w, h, rowbytes,
-                            world_flags | 2);
-            rt.cpu.write_raw_int(c.arg(1), world, 8);
-        }
+    auto checkout_output = [checkout_world, route, out_data,
+                            world_flags](X86& c, bool& hd) {
+        checkout_world(c.arg(1), out_data, route->out_mem,
+                       world_flags | 2);
         hd = true; return (int64_t)0;
     };
     uint64_t pre_cb = table({checkout_layer, stub("pre.GuidMixInPtr")},
@@ -3859,13 +6326,14 @@ std::vector<uint8_t> NativeAeHost::smart_render_raw(
     uint64_t pre_extra = rt.alloc(24);
     write_request(pre_input);
     rt.cpu.write_raw_int(pre_input + 44, (uint32_t)bitdepth, 2);
-    // PF_PreRenderInput GPU tail: gpu_data=NULL, what_gpu=NONE,
-    // device_index=0 -- no GPU device is offered, so the guest
-    // must not claim GPU_RENDER_POSSIBLE for this frame and the
-    // render below is the CPU SMART_RENDER (never
-    // SMART_RENDER_GPU).  A claim anyway is recorded, not honoured.
-    rt.cpu.write_raw_int(pre_input + 48, 0, 8);
-    w32(pre_input + 56, pf::kGpuFrameworkNone);
+    // PF_PreRenderInput GPU tail.  NONE mode: gpu_data=NULL,
+    // what_gpu=NONE -- the guest must not claim
+    // GPU_RENDER_POSSIBLE and the frame renders on CPU; a claim
+    // anyway is recorded, not honoured.  Emulated mode with an
+    // accepted device: what_gpu=OPENCL + the guest's gpu_data.
+    rt.cpu.write_raw_int(pre_input + 48, gpu_offered ? gpu_data : 0, 8);
+    w32(pre_input + 56,
+        gpu_offered ? pf::kGpuFrameworkOpenCl : pf::kGpuFrameworkNone);
     w32(pre_input + 60, 0);
     std::vector<uint8_t> zeros(64, 0);
     rt.cpu.write(pre_output, zeros.data(), 64);
@@ -3888,30 +6356,84 @@ std::vector<uint8_t> NativeAeHost::smart_render_raw(
     }
     smart_pre_flags =
         (int16_t)rt.cpu.read_raw_int(pre_output + 34, 2);
-    if (smart_pre_flags & pf::kRenderOutputGpuRenderPossible)
-        gpu_render_possible_claims++;
+    // GPU_RENDER_POSSIBLE claimed while what_gpu=NONE is a guest
+    // contract violation; count it and still render on CPU.
+    // With an accepted emulated device the claim routes this
+    // frame to SMART_RENDER_GPU (float frames only -- GPU
+    // rendering is F32).
+    bool gpu_claimed =
+        smart_pre_flags & pf::kRenderOutputGpuRenderPossible;
+    if (gpu_claimed && !gpu_offered) gpu_render_possible_claims++;
+    route->gpu = gpu_offered && gpu_claimed && bitdepth == 32;
+    if (route->gpu) {
+        // Upload: CPU ARGB float -> device BGRA128 lanes.
+        std::vector<uint8_t> argb((size_t)rowbytes * h, 0);
+        std::memcpy(argb.data(), data,
+                    std::min<size_t>(size, argb.size()));
+        std::vector<uint8_t> bgra(argb.size());
+        for (size_t i = 0; i + 16 <= argb.size(); i += 16) {
+            // (a,r,g,b) -> (b,g,r,a), 4-byte lanes.
+            std::memcpy(&bgra[i], &argb[i + 12], 4);
+            std::memcpy(&bgra[i + 4], &argb[i + 8], 4);
+            std::memcpy(&bgra[i + 8], &argb[i + 4], 4);
+            std::memcpy(&bgra[i + 12], &argb[i], 4);
+        }
+        route->in_mem =
+            gpu_device->create_buffer(bgra.size(), 0, &bgra).first;
+        route->out_mem =
+            gpu_device->create_buffer((uint64_t)w * h * 16).first;
+    }
+    in_data_ptr_ = route->gpu ? 0 : in_data;
+    in_rb_ = route->gpu ? w * 16 : rowbytes;
+    in_flags_ = route->gpu ? 3 : world_flags;
     uint64_t pre_render_data = rt.cpu.read_raw_int(pre_output + 40, 8);
     uint64_t delete_func = rt.cpu.read_raw_int(pre_output + 48, 8);
     uint64_t smart_input = rt.alloc(128), smart_extra = rt.alloc(16);
     write_request(smart_input);
     rt.cpu.write_raw_int(smart_input + 44, (uint32_t)bitdepth, 2);
     rt.cpu.write_raw_int(smart_input + 48, pre_render_data, 8);
-    // PF_SmartRenderInput GPU tail, same NONE contract as above.
-    rt.cpu.write_raw_int(smart_input + 56, 0, 8);
-    w32(smart_input + 64, pf::kGpuFrameworkNone);
+    // PF_SmartRenderInput GPU tail: same contract as pre-render.
+    rt.cpu.write_raw_int(smart_input + 56, route->gpu ? gpu_data : 0, 8);
+    w32(smart_input + 64,
+        route->gpu ? pf::kGpuFrameworkOpenCl : pf::kGpuFrameworkNone);
     w32(smart_input + 68, 0);
     rt.cpu.write_raw_int(smart_extra, smart_input, 8);
     rt.cpu.write_raw_int(smart_extra + 8, smart_cb, 8);
+    last_render_path = route->gpu ? "gpu-emulated-opencl" : "cpu";
     try {
-        send("SMART_RENDER", 0, smart_extra);
+        send(route->gpu ? "SMART_RENDER_GPU" : "SMART_RENDER", 0,
+             smart_extra);
     } catch (...) {
+        for (uint64_t world : route->worlds) gpu_worlds.erase(world);
         has_input_ = false;
         throw;
     }
+    for (uint64_t world : route->worlds) gpu_worlds.erase(world);
     if (delete_func && pre_render_data) {
         try { rt.call_guest(delete_func, {pre_render_data}); } catch (...) {}
     }
     has_input_ = false;
+    if (route->gpu) {
+        // Download: device BGRA128 -> CPU ARGB float bytes.
+        const std::vector<uint8_t>* dev =
+            gpu_device->buffer_data(route->out_mem);
+        std::vector<uint8_t> bgra((size_t)w * h * 16, 0);
+        if (dev)
+            std::memcpy(bgra.data(), dev->data(),
+                        std::min(bgra.size(), dev->size()));
+        std::vector<uint8_t> argb(bgra.size());
+        for (size_t i = 0; i + 16 <= bgra.size(); i += 16) {
+            std::memcpy(&argb[i], &bgra[i + 12], 4);
+            std::memcpy(&argb[i + 4], &bgra[i + 8], 4);
+            std::memcpy(&argb[i + 8], &bgra[i + 4], 4);
+            std::memcpy(&argb[i + 12], &bgra[i], 4);
+        }
+        gpu_device->release(route->in_mem);
+        gpu_device->release(route->out_mem);
+        rt.free_mem(in_data);
+        rt.free_mem(out_data);
+        return argb;
+    }
     auto raw = rt.cpu.read(out_data, rowbytes * h);
     rt.free_mem(in_data);
     rt.free_mem(out_data);
@@ -3984,6 +6506,9 @@ std::vector<uint8_t> NativeAeHost::render8(
     return legacy_render_raw(pixels.data(), pixels.size(), w, h, 4, 0);
 }
 void NativeAeHost::shutdown() {
+    if (gpu_setup_done) {
+        try { gpu_device_setdown(); } catch (...) {}
+    }
     for (const char* cmd : {"SEQUENCE_SETDOWN", "GLOBAL_SETDOWN"}) {
         try { send(cmd); } catch (...) {}
     }

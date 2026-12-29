@@ -303,5 +303,10 @@ BGRA128 월드)로 라우팅해 게스트 커널을 문서화된 OpenCL-C 서브
 CUDA/Metal/DirectX 제안은 커널 인터셉트 경계가 없어 거부한다.
 설계/경계/수치는 `editor/docs/AE_GPU_KERNEL_PATH.md`, 검증은
 `gpu_kernel_sample_plugin.c` 실제 PE + `test_gpu_kernel.py` 11개
-(CPU/GPU 출력 비트 동일, 64x64 패리티). 실제 서드파티 GPU
-플러그인 실측과 C++ 네이티브 이식은 not-run.
+(CPU/GPU 출력 비트 동일, 64x64 패리티). C++ 네이티브 호스트에도
+같은 계약을 이식했다(2026-12-29 슬라이스 F:
+`native/pe_pf.h/.cpp`의 `EmulatedOpenCLDevice` +
+`NativeAeHost(gpu_framework="OPENCL")`, 기본 NONE 불변;
+`native/test_gpu_native.py` 5개 + `hostemu_cli gpu-selftest` 11개,
+C++/Python × CPU/GPU 4경로 64x64 비트 동일). 실제 서드파티 GPU
+플러그인 실측과 앱(JNI/Kotlin) 활성화는 not-run.

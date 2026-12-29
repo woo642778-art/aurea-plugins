@@ -733,3 +733,48 @@ matchName 대체 없음. 후보 플러그인 실측은 승인 대기 그대로.
   RN-SAE는 기존처럼 넓은 형태에서 허용(하드웨어 #UD 형태
   포함) — directed만 화이트리스트 강제. 슬라이스 A~D 전부
   로컬 미푸시(main 98e79855 이후).
+
+## 슬라이스 A~D 푸시 + 잔여 E~H (2026-12-29 오후)
+
+사용자 지시 "로컬 슬라이스 A~D 푸시하고 계속 작업해줘" (15:52).
+푸시 먼저: 승인 1회, 28개 파일, main 헤드 `f89280f3` 검증 완료
+(슬라이스 A~D: C++ SEH, FP16/GFNI, GPU 커널 경로, directed
+rounding, CPUID/XSAVE). 워크플로 무변경, 서드파티 바이너리
+미포함. 이후 슬라이스 E~H는 로컬 미푸시(두 번째 푸시 안 함).
+
+- E SME2/SVE2 (Python ARM64): LUTI2/4 전 형태, ZA FMLA/FMLS
+  3형태(.h/.s/.d, Fraction 정확 연산 fused 단일 반올림),
+  SVE2 crypto(AESE/D/MC/IMC, PMULLB/T, RAX1, EOR3/BCAX/XAR,
+  SM4E/KEY; S-box는 GF 역원+affine 생성). ID 레지스터 정정
+  (SMFR0 SMEver 비트56, 과광고 없음), outer-product 오디코드
+  제한 수정. AES/SM4 KAT, LUTI 124조합, 미지원 16종 보고 확인.
+  잔여: bit-permute, 멀티벡터 AES, ZA ADD/BFMLA/SDOT 등,
+  LUTI6, FP8, NEON crypto.
+- F C++ GPU 이식: gpu_device.py 에뮬레이션 OpenCL 경로를
+  pe_pf.h/.cpp에 이식(기본 NONE CPU 폴백 불변, opt-in OPENCL,
+  real_gpu=false). 자체 샘플 PE C++ CPU/GPU·Python 4경로 출력
+  비트 동일(2x2·64x64), 셀렉터 순서·missing 0·셋다운 후 객체
+  0, 빌드 실패 시 CPU 폴백. 64x64 C++ 0.010~0.019초.
+  패치 0043 재생성(6,550줄). 앱 JNI/Kotlin은 기본 NONE이라
+  앱에서 OPENCL 제안은 아직 꺼져 있음(별도 결정).
+- G EVEX 변환 잔여: udq/qq/uqq 변환 18종 Python+C++ 양쪽
+  (24종 테이블 통합, 기존 오디코드 2건 수정), ER 화이트리스트
+  확장, RN-SAE를 ER∪sae-only로 강제(비트 동일 인코딩 사유
+  명시). 골든 287→302케이스 비트 일치, SUPPORTED 155.
+  패치 0036 내장 x86_64.cpp 사본 통합 시 재생성.
+- H 협업: HMAC 방 토큰(스코프·만료·사칭 차단·rate limit),
+  TLS(≥1.2, 상호 TLS, 지문 핀닝, 순수 파이썬 EC P-256 X.509
+  자체서명 생성기), SceneCRDT(LWW+OR-Set+RGA 순서+인과
+  버퍼링+안티엔트로피), STUN RFC 5389. residual 테스트
+  48개 중 47 통과·1 스킵(실UDP EPERM 실측). 한계: 베어러
+  토큰, TLS 릴레이 종료(E2E 아님), ICE/TURN 없음, 톰스톤 GC
+  없음, Python 레퍼런스 코어 수준.
+- 통합 검증(실측): 패치 0001~0044 깨끗한 v5.7.1(50f3bc2
+  git archive) 순서 적용 44/44, 적용본 x86_64.cpp·pe_pf.cpp
+  소스와 바이트 동일. verify_all 빠른 등급 31스위트/524테스트
+  전부 통과, 새 실패 0(신규 테스트는 스위트 카운터 밖:
+  hostemu discover 214, residual 47+1스킵).
+- **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
+  빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티 GPU
+  플러그인, 후보 플러그인 실측(승인 대기), 실하드웨어 대조.
+  CI 블로커(워크플로 교체는 사용자 몫) 유지.

@@ -59,10 +59,14 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   inter/utils/SPBasicSuite + Handle/ParamUtils/Iterate/World/
   PixelData/ANSI/AEGP Memory/AEGP Utility suite 서빙, TLS
   템플릿 셋업(인덱스 할당+템플릿 복사+`_tls_index` 셀), SmartFX
-  32bpc/8bpc 렌더, GPU CPU-폴백 계약(Python
-  `gpu_fallback_report()`와 동일: 셀렉터 31/32/33은 절대 보내지
-  않고 `send()`가 거부, what_gpu=NONE, GPU Device Suite 미서빙+
-  기록). 모르는 임포트/suite는 `missing_imports`/
+  32bpc/8bpc 렌더, GPU 계약(Python `gpu_fallback_report()`와
+  동일: 기본값은 CPU 폴백 — 셀렉터 31/32/33을 보내지 않고
+  `send()`가 거부, what_gpu=NONE, GPU Device Suite 미서빙+기록.
+  opt-in `gpu_framework="OPENCL"`이면 에뮬레이션 OpenCL 디바이스
+  (`../gpu_device.py` 이식, 실제 GPU 아님)를 제안해 커널 등록
+  인터셉트+서브셋 실행, GPU suite 서빙, SMART_RENDER_GPU
+  라우팅까지 수행; CUDA/Metal/DirectX 제안은 거부). 모르는
+  임포트/suite는 `missing_imports`/
   `missing_suites`에 기록한다 — 지어내지 않는다.
   SEH/C++ 예외 언와인딩(`../seh.py` 이식, 2026-12-29): .pdata
   RUNTIME_FUNCTION/.xdata UNWIND_INFO 파싱(언와인드 코드·체인·
@@ -224,7 +228,11 @@ AcquireSuite 실패→게스트 C++ 예외. (3) TLS 템플릿 셋업 누락으�
   0x7E00이며, 실하드웨어 기본 NaN은 0xFE00으로 알려져 있어
   (Intel 포럼/SDE 보고) 하드웨어 대조 시 차이가 날 수 있다.
   BITALG/VP2INTERSECT/AMX 등은 양쪽 다 unsupported로 보고.
-  GPU 커널 실행 미구현(CPU 폴백 계약).
+  GPU는 에뮬레이션 OpenCL 디바이스까지 구현(기본 CPU 폴백,
+  opt-in OPENCL; 자체 샘플 PE CPU/GPU·Python 4경로 비트 동일,
+  `test_gpu_native.py` 5개 + `gpu-selftest` 11개). 실제 GPU
+  하드웨어·서드파티 GPU 플러그인 실측·앱(JNI/Kotlin) 활성화는
+  not-run.
 - Kotlin 컴파일·JUnit, Android/iOS 빌드(IPA), 디바이스 실행
   not-run. iOS 링크 설정은 패치 0042 + 로컬 CMake까지 준비됐고,
   실제 iOS 빌드에서 AmEngine 링크·심볼 해소 확인이 남았다.

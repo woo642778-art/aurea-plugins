@@ -1,16 +1,26 @@
 // hostemu_cli -- golden-test / benchmark driver for the native port.
 //   hostemu_cli case        : read case protocol on stdin (see golden_test.py)
 //   hostemu_cli pe <file> <w> <h> <gain> <invert> <channels>
+//                  [load_base_hex|-] [gpu_framework] [fail-build]
+//                           : load PE, drive PF lifecycle, render w*h
+//                             float pixels, print JSON report + timing.
+//                             gpu_framework defaults to NONE (CPU
+//                             fallback); OPENCL offers the emulated
+//                             OpenCL device (not a real GPU);
+//                             fail-build forces clBuildProgram
+//                             failure (guest decline path).
+//   hostemu_cli gpu-selftest: emulated OpenCL device executor
+//                             checks (mirrors test_gpu_kernel.py
+//                             TestKernelExecutor), JSON result
 //   hostemu_cli call <file> <export[:arg]>...   (SEH golden driver:
 //     load PE, call each export in order, JSON results; an unhandled
 //     guest exception is reported as {"unhandled":"<code hex>"})
 //   hostemu_cli image      : synthetic-image SEH driver on stdin
 //     (IMAGE/TRAMP/PDATA/VEC/VECREMOVE/FILTER/CALL/CELL lines; see
 //     golden_test.py TestSehSynthetic)
-//                           : load PE, drive PF lifecycle, render w*h
-//                             float pixels, print JSON-ish report + timing
 #include "pe_pf.h"
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -34,6 +44,33 @@ std::string hexs(const uint8_t* p, size_t n) {
     }
     return s;
 }
+std::string json_escape(const std::string& s) {
+    std::string out;
+    for (char c : s) {
+        if (c == '"' || c == '\\') { out += '\\'; out += c; }
+        else if ((unsigned char)c < 0x20) {
+            char buf[8];
+            snprintf(buf, sizeof(buf), "\\u%04x", (unsigned char)c);
+            out += buf;
+        } else out += c;
+    }
+    return out;
+}
+void print_string_list(const std::vector<std::string>& v) {
+    printf("[");
+    for (size_t i = 0; i < v.size(); ++i)
+        printf("%s\"%s\"", i ? "," : "", json_escape(v[i]).c_str());
+    printf("]");
+}
+// Forces clBuildProgram failure so the guest declines the
+// emulated device and renders on CPU (decline path; mirrors the
+// FailingDevice subclass in test_gpu_kernel.py).
+struct FailingDevice : EmulatedOpenCLDevice {
+    int build_program(uint64_t) override {
+        build_failures.push_back("forced failure (test)");
+        return cl::kBuildProgramFailure;
+    }
+};
 int run_case() {
     X86 cpu;
     const uint64_t kHalt = 0x7F3000000000ull;
@@ -152,7 +189,8 @@ int run_case() {
     return 0;
 }
 int run_pe(int argc, char** argv) {
-    // pe <file> <w> <h> <gain> <invert> <channels> [load_base_hex]
+    // pe <file> <w> <h> <gain> <invert> <channels>
+    //    [load_base_hex|-] [gpu_framework] [fail-build]
     std::ifstream f(argv[2], std::ios::binary);
     std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
                               std::istreambuf_iterator<char>());
@@ -161,12 +199,17 @@ int run_pe(int argc, char** argv) {
     int invert = atoi(argv[6]), channels = atoi(argv[7]);
     PeRuntime rt;
     std::optional<uint64_t> base;
-    if (argc > 8) base = std::stoull(argv[8], nullptr, 16);
+    if (argc > 8 && std::string(argv[8]) != "-")
+        base = std::stoull(argv[8], nullptr, 16);
+    std::string gpu_framework = argc > 9 ? argv[9] : "NONE";
+    bool fail_build = argc > 10 && std::string(argv[10]) == "fail-build";
     auto t0 = std::chrono::steady_clock::now();
     PeReport rep = rt.load_pe(data, base);
     auto em = rt.resolve_export("EffectMain");
     if (!em) { printf("{\"error\":\"no EffectMain\"}\n"); return 1; }
-    NativeAeHost host(rt, *em);
+    std::shared_ptr<EmulatedOpenCLDevice> device;
+    if (fail_build) device = std::make_shared<FailingDevice>();
+    NativeAeHost host(rt, *em, gpu_framework, device);
     std::string about = host.about();
     PfOut gs = host.global_setup();
     auto params = host.params_setup(); 
@@ -214,9 +257,283 @@ int run_pe(int argc, char** argv) {
         printf("%s\"%s\"", first ? "" : ",", c.c_str());
         first = false;
     }
-    printf("]}\n");
+    // GPU contract report (pre-shutdown: accepted/setup state),
+    // then shutdown so setdown + live-object count are visible.
+    GpuFallbackReport gpu = host.gpu_fallback_report();
     host.shutdown();
+    GpuFallbackReport gpu_after = host.gpu_fallback_report();
+    printf("],\"gpu_framework\":\"%s\",\"render_path\":\"%s\","
+           "\"gpu_accepted\":%s,\"gpu_setup_done\":%s,"
+           "\"gpu_render_possible_claims\":%d,"
+           "\"gpu_selectors_sent\":",
+           gpu.offered_framework.c_str(), gpu.render_path.c_str(),
+           gpu.gpu_accepted ? "true" : "false",
+           gpu.gpu_setup_done ? "true" : "false",
+           gpu.gpu_render_possible_claims);
+    print_string_list(gpu.gpu_selectors_sent);
+    printf(",\"gpu_suite_requests\":");
+    print_string_list(gpu.gpu_suite_requests);
+    printf(",\"call_log\":");
+    print_string_list(host.call_log);
+    printf(",\"missing_import_names\":");
+    print_string_list(rt.missing_imports);
+    printf(",\"missing_suite_names\":");
+    print_string_list(host.missing_suites);
+    printf(",\"pixels_hex\":\"%s\"",
+           hexs((const uint8_t*)out.data(), out.size() * 4).c_str());
+    if (gpu.emulated_device) {
+        const EmulatedDeviceReport& dev = *gpu.emulated_device;
+        printf(",\"emulated_device\":{\"framework\":\"%s\","
+               "\"emulated\":%s,\"real_gpu\":%s,"
+               "\"imports_installed\":%s,\"registered_kernels\":[",
+               dev.framework.c_str(), dev.emulated ? "true" : "false",
+               dev.real_gpu ? "true" : "false",
+               dev.imports_installed ? "true" : "false");
+        for (size_t i = 0; i < dev.registered_kernels.size(); ++i) {
+            const auto& k = dev.registered_kernels[i];
+            printf("%s{\"name\":\"%s\",\"source_sha256\":\"%s\","
+                   "\"source_bytes\":%zu,\"params\":[",
+                   i ? "," : "", json_escape(k.name).c_str(),
+                   k.source_sha256.c_str(), k.source_bytes);
+            for (size_t j = 0; j < k.params.size(); ++j)
+                printf("%s[\"%s\",%s,\"%s\"]", j ? "," : "",
+                       json_escape(k.params[j].type).c_str(),
+                       k.params[j].ptr ? "true" : "false",
+                       json_escape(k.params[j].name).c_str());
+            printf("]}");
+        }
+        printf("],\"dispatches\":[");
+        for (size_t i = 0; i < dev.dispatches.size(); ++i) {
+            const auto& d = dev.dispatches[i];
+            printf("%s{\"kernel\":\"%s\",\"global_size\":[",
+                   i ? "," : "", json_escape(d.kernel).c_str());
+            for (size_t j = 0; j < d.global_size.size(); ++j)
+                printf("%s%llu", j ? "," : "",
+                       (unsigned long long)d.global_size[j]);
+            printf("],\"work_items\":%llu,\"executed\":%s,\"error\":",
+                   (unsigned long long)d.work_items,
+                   d.executed ? "true" : "false");
+            if (d.error)
+                printf("\"%s\"", json_escape(*d.error).c_str());
+            else
+                printf("null");
+            printf("}");
+        }
+        printf("],\"build_failures\":");
+        print_string_list(dev.build_failures);
+        printf(",\"live_objects\":%zu,\"live_objects_after_shutdown\":%zu}",
+               dev.live_objects,
+               gpu_after.emulated_device
+                   ? gpu_after.emulated_device->live_objects
+                   : 0);
+    } else {
+        printf(",\"emulated_device\":null");
+    }
+    printf("}\n");
     return 0;
+}
+
+int run_gpu_selftest() {
+    // Emulated OpenCL device executor checks, mirroring
+    // test_gpu_kernel.py TestKernelExecutor (same kernels and
+    // expected values) against the C++ device directly.
+    std::vector<std::string> failures;
+    int passed = 0;
+    auto check = [&](const char* name, bool ok) {
+        if (ok) ++passed;
+        else failures.push_back(name);
+    };
+    auto run_kernel = [](const std::string& source,
+                         const std::string& name,
+                         std::vector<std::vector<uint8_t>>& buffers,
+                         const std::vector<std::pair<std::string, double>>&
+                             scalars,
+                         const std::vector<uint64_t>& global_size,
+                         EmulatedOpenCLDevice& dev) {
+        auto [prog, code] = dev.create_program(source);
+        if (code != 0 || dev.build_program(prog) != 0) return false;
+        auto [kernel, kcode] = dev.create_kernel(prog, name);
+        if (kcode != 0) return false;
+        int index = 0;
+        std::vector<uint64_t> toks;
+        for (auto& buf : buffers) {
+            auto [tok, bcode] = dev.create_buffer(buf.size(), 0, &buf);
+            if (bcode != 0) return false;
+            if (dev.set_kernel_arg(kernel, index++, 8,
+                                   (const uint8_t*)&tok, 8) != 0)
+                return false;
+            toks.push_back(tok);
+        }
+        for (const auto& [kind, value] : scalars) {
+            if (kind == "float") {
+                float f = (float)value;
+                if (dev.set_kernel_arg(kernel, index++, 4,
+                                       (const uint8_t*)&f, 4) != 0)
+                    return false;
+            } else {
+                int32_t v = (int32_t)value;
+                if (dev.set_kernel_arg(kernel, index++, 4,
+                                       (const uint8_t*)&v, 4) != 0)
+                    return false;
+            }
+        }
+        if (dev.enqueue_ndrange(kernel, global_size) != 0) return false;
+        for (size_t i = 0; i < buffers.size(); ++i)
+            buffers[i] = *dev.buffer_data(toks[i]);
+        return true;
+    };
+    auto floats = [](const std::vector<uint8_t>& bytes) {
+        std::vector<float> out(bytes.size() / 4);
+        std::memcpy(out.data(), bytes.data(), bytes.size());
+        return out;
+    };
+    auto bytes_of = [](const std::vector<float>& v) {
+        std::vector<uint8_t> out(v.size() * 4);
+        std::memcpy(out.data(), v.data(), out.size());
+        return out;
+    };
+    auto near = [](float a, double b) {
+        return std::fabs(a - b) < 1e-6;
+    };
+    {  // invert_gain 2-D
+        EmulatedOpenCLDevice dev;
+        std::vector<std::vector<uint8_t>> bufs = {
+            bytes_of({0.1f, 0.2f, 0.3f, 1.0f, 0.5f, 0.5f, 0.5f, 0.25f}),
+            std::vector<uint8_t>(32, 0)};
+        bool ok = run_kernel(
+            "__kernel void k(__global const float4 *s,"
+            " __global float4 *d, int w, float g) {"
+            " int i = get_global_id(1) * w + get_global_id(0);"
+            " float4 p = s[i];"
+            " d[i] = (float4)((1.0f-p.x)*g, (1.0f-p.y)*g,"
+            "                 (1.0f-p.z)*g, p.w); }",
+            "k", bufs, {{"int", 2}, {"float", 2.0}}, {2, 1}, dev);
+        auto out = floats(bufs[1]);
+        check("invert_gain_2d",
+              ok && near(out[0], 1.8) && near(out[3], 1.0) &&
+                  near(out[4], 1.0) && near(out[7], 0.25));
+    }
+    {  // loop / clamp guard / #define blur
+        EmulatedOpenCLDevice dev;
+        std::vector<std::vector<uint8_t>> bufs = {
+            bytes_of({0, 0, 0, 1, 0.3f, 0.3f, 0.3f, 1, 0.6f, 0.6f,
+                      0.6f, 1, 0.9f, 0.9f, 0.9f, 1}),
+            std::vector<uint8_t>(64, 0)};
+        bool ok = run_kernel(
+            "#define TAPS 3\n"
+            "__kernel void blur(__global const float4 *s,"
+            " __global float4 *d, int w) {"
+            " int x = get_global_id(0);"
+            " if (x >= w) return;"
+            " float4 acc = (float4)(0.0f);"
+            " for (int t = -1; t < TAPS - 1; t++) {"
+            "   int cx = min(max(x + t, 0), w - 1);"
+            "   acc += s[cx];"
+            " }"
+            " d[x] = acc / 3.0f; }",
+            "blur", bufs, {{"int", 4}}, {4}, dev);
+        auto out = floats(bufs[1]);
+        check("loop_clamp_guard_define",
+              ok && near(out[0], 0.1) && near(out[4], 0.3) &&
+                  near(out[12], 0.8) && near(out[3], 1.0));
+    }
+    {  // swizzle / ternary / int division
+        EmulatedOpenCLDevice dev;
+        std::vector<std::vector<uint8_t>> bufs = {
+            bytes_of({0.2f, 0.4f, 0.6f, 1.0f}),
+            std::vector<uint8_t>(16, 0)};
+        bool ok = run_kernel(
+            "__kernel void k(__global const float4 *s,"
+            " __global float4 *d) {"
+            " float4 p = s[0];"
+            " float m = p.x > p.z ? p.x : p.z;"
+            " int q = -7 / 2;"
+            " d[0] = (float4)(p.z, p.y, p.x, m + (float)q * 0.0f); }",
+            "k", bufs, {}, {1}, dev);
+        auto out = floats(bufs[1]);
+        check("swizzle_ternary_int_division",
+              ok && near(out[0], 0.6) && near(out[1], 0.4) &&
+                  near(out[2], 0.2) && near(out[3], 0.6));
+    }
+    {  // unsupported constructs fail the build, with a log
+        const std::pair<const char*, const char*> cases[] = {
+            {"barrier", "__kernel void k(__global float4 *a)"
+                        " { barrier(0); }"},
+            {"local", "__kernel void k(__local float4 *a) { }"},
+            {"image", "__kernel void k(__read_only image2d_t im)"
+                      " { }"},
+            {"helper", "float h(float x) { return x; }"
+                       "__kernel void k(__global float4 *a)"
+                       " { a[0] = (float4)(h(1.0f)); }"},
+            {"double", "__kernel void k(__global float4 *a)"
+                       " { double x = 1.0; }"},
+            {"atomic", "__kernel void k(__global int *a)"
+                       " { atomic_add(a, 1); }"},
+        };
+        for (const auto& [label, source] : cases) {
+            EmulatedOpenCLDevice dev;
+            auto [prog, code] = dev.create_program(source);
+            bool ok = code == 0 &&
+                      dev.build_program(prog) ==
+                          cl::kBuildProgramFailure &&
+                      dev.build_log(prog).find(
+                          "outside executed subset") !=
+                          std::string::npos &&
+                      dev.build_failures.size() == 1;
+            check((std::string("unsupported_") + label).c_str(), ok);
+        }
+    }
+    {  // out-of-bounds dispatch raises and is recorded
+        EmulatedOpenCLDevice dev;
+        auto [prog, code] = dev.create_program(
+            "__kernel void k(__global float4 *a)"
+            " { a[get_global_id(0) + 10] = (float4)(1.0f); }");
+        bool ok = code == 0 && dev.build_program(prog) == 0;
+        auto [kernel, kcode] = dev.create_kernel(prog, "k");
+        auto [tok, bcode] = dev.create_buffer(16);
+        ok = ok && kcode == 0 && bcode == 0 &&
+             dev.set_kernel_arg(kernel, 0, 8, (const uint8_t*)&tok,
+                                8) == 0;
+        bool threw = false;
+        try {
+            dev.enqueue_ndrange(kernel, {1});
+        } catch (const KernelExecutionError&) {
+            threw = true;
+        }
+        ok = ok && threw && !dev.dispatches.empty() &&
+             !dev.dispatches.back().executed &&
+             dev.dispatches.back().error &&
+             dev.dispatches.back().error->find("out of bounds") !=
+                 std::string::npos;
+        check("out_of_bounds_dispatch", ok);
+    }
+    {  // argument validation codes
+        EmulatedOpenCLDevice dev;
+        auto [prog, code] = dev.create_program(
+            "__kernel void k(__global float4 *a, float g) { }");
+        bool ok = code == 0 && dev.build_program(prog) == 0;
+        auto [kernel, kcode] = dev.create_kernel(prog, "k");
+        ok = ok && kcode == 0;
+        auto [bad_tok, bad_code] = dev.create_kernel(prog, "nope");
+        (void)bad_tok;
+        uint8_t raw8[8] = {};
+        uint64_t bad_mem = 0x1234;
+        ok = ok && bad_code == cl::kInvalidKernelName &&
+             dev.set_kernel_arg(kernel, 5, 8, raw8, 8) ==
+                 cl::kInvalidArgIndex &&
+             dev.set_kernel_arg(kernel, 1, 8, raw8, 8) ==
+                 cl::kInvalidArgSize &&
+             dev.set_kernel_arg(kernel, 0, 8,
+                                (const uint8_t*)&bad_mem, 8) ==
+                 cl::kInvalidMemObject &&
+             dev.enqueue_ndrange(kernel, {1}) ==
+                 cl::kInvalidKernelArgs;
+        check("arg_validation_codes", ok);
+    }
+    printf("{\"passed\":%d,\"failed\":", passed);
+    print_string_list(failures);
+    printf("}\n");
+    return failures.empty() ? 0 : 1;
 }
 
 int run_call(int argc, char** argv) {
@@ -367,6 +684,8 @@ int main(int argc, char** argv) {
         if (argc >= 8 && std::string(argv[1]) == "pe") return run_pe(argc, argv);
         if (argc >= 4 && std::string(argv[1]) == "call") return run_call(argc, argv);
         if (argc >= 2 && std::string(argv[1]) == "image") return run_image();
+        if (argc >= 2 && std::string(argv[1]) == "gpu-selftest")
+            return run_gpu_selftest();
     } catch (const GuestMemoryError& e) {
         printf("{\"error\":\"mem %llx\"}\n", (unsigned long long)e.va);
         return 1;
@@ -378,6 +697,6 @@ int main(int argc, char** argv) {
         printf("{\"error\":\"%s\"}\n", e.what());
         return 1;
     }
-    fprintf(stderr, "usage: hostemu_cli case|pe|call|image ...\n");
+    fprintf(stderr, "usage: hostemu_cli case|pe|call|image|gpu-selftest ...\n");
     return 2;
 }

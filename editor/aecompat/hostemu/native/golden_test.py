@@ -814,6 +814,109 @@ CASES = [
     # both interpreters must report it, not execute it
     ("er_vminps_rd_rejected",
      ".byte 0x62, 0xf1, 0x74, 0x38, 0x5d, 0xc2\n ret", {}),
+    # EVEX unsigned/qq converts (udq/uqq/qq <-> ps/pd), exact
+    # rounding, ER/SAE, masking, broadcast, disp8 scaling
+    ("cvt_udq_ps_pd",
+     "vcvtudq2ps zmm0, zmm1\n vcvtudq2pd zmm3, ymm1\n"
+     " vcvtudq2ps ymm4, ymm1\n vcvtudq2pd ymm5, xmm1\n ret",
+     {"zmm": {1: struct.pack(
+         "<16I", *([2 ** 24 + 1, 2 ** 32 - 1, 0, 3] * 4))}}),
+    ("cvt_ps_pd_udq",
+     "vcvtps2udq zmm0, zmm1\n vcvttps2udq zmm3, zmm1\n"
+     " vcvtpd2udq ymm4, zmm2\n vcvttpd2udq ymm5, zmm2\n ret",
+     {"zmm": {1: f32x16(*([-0.5, -0.6, 1.5, float("nan"),
+                           2.0 ** 32 - 256.0, 2.0 ** 32, -1.0,
+                           0.0] * 2)),
+              2: f64x8(*([-0.5, 2.0 ** 32 - 1.0, 2.0 ** 32,
+                          float("inf")] * 2))}}),
+    ("cvt_qq_ps_pd",
+     "vcvtqq2ps ymm0, zmm1\n vcvtqq2pd zmm3, zmm1\n"
+     " vcvtqq2ps xmm4, ymm1\n vcvtqq2pd ymm5, ymm1\n ret",
+     {"zmm": {1: struct.pack(
+         "<8q", *([2 ** 53 + 1, -2 ** 63, 2 ** 63 - 1,
+                   -(2 ** 24 + 1)] * 2))}}),
+    ("cvt_ps_pd_qq",
+     "vcvtps2qq zmm0, ymm1\n vcvttps2qq zmm3, ymm1\n"
+     " vcvtpd2qq zmm4, zmm2\n vcvttpd2qq zmm5, zmm2\n ret",
+     {"zmm": {1: f32x16(*([1.5, -2.5, float("nan"), 2.0 ** 63,
+                           -(2.0 ** 63), 0.5, -0.5, 1e30] * 2)),
+              2: f64x8(*([2.0 ** 63 - 1024.0, 2.0 ** 63,
+                          -(2.0 ** 63), -0.1] * 2))}}),
+    ("cvt_uqq_family",
+     "vcvtuqq2ps ymm0, zmm1\n vcvtuqq2pd zmm3, zmm1\n"
+     " vcvtps2uqq zmm4, ymm2\n vcvttps2uqq zmm5, ymm2\n"
+     " vcvtpd2uqq zmm6, zmm7\n vcvttpd2uqq zmm8, zmm7\n ret",
+     {"zmm": {1: u64x8(*([2 ** 64 - 1, 2 ** 53 + 1, 0,
+                          2 ** 63] * 2)),
+              2: f32x16(*([-0.5, -0.6, 1.5, float("nan"),
+                           -1.0, 2.0 ** 64, 0.0, -0.0] * 2)),
+              7: f64x8(*([-0.1, 2.0 ** 64 - 2048.0, 2.0 ** 64,
+                          float("-inf")] * 2))}}),
+    ("cvt_er_udq_qq_a",
+     "vcvtudq2ps zmm0, zmm1, {ru-sae}\n"
+     " vcvtps2udq zmm3, zmm2, {rd-sae}\n"
+     " vcvtpd2udq ymm4, zmm7, {rz-sae}\n"
+     " vcvtqq2ps ymm5, zmm6, {rd-sae}\n"
+     " vcvtqq2pd zmm8, zmm6, {ru-sae}\n ret",
+     {"zmm": {1: struct.pack("<16I", *([2 ** 24 + 1, 7] * 8)),
+              2: f32x16(*([1.9, -0.1] * 8)),
+              7: f64x8(*([-1.9, 2.5] * 4)),
+              6: struct.pack("<8q", *([2 ** 53 + 1,
+                                       -(2 ** 53 + 1)] * 4))}}),
+    ("cvt_er_udq_qq_b",
+     "vcvtps2qq zmm0, ymm1, {ru-sae}\n"
+     " vcvtpd2qq zmm3, zmm2, {rd-sae}\n"
+     " vcvtuqq2pd zmm4, zmm5, {rz-sae}\n"
+     " vcvtps2uqq zmm6, ymm1, {rd-sae}\n"
+     " vcvtpd2uqq zmm7, zmm2, {ru-sae}\n"
+     " vcvtuqq2ps ymm8, zmm5, {rn-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.1, -1.1] * 8)),
+              2: f64x8(*([1.1, -0.1] * 4)),
+              5: u64x8(*([2 ** 53 + 1, 2 ** 64 - 1] * 4))}}),
+    ("cvt_sae_trunc_minmax",
+     "vcvttps2udq zmm0, zmm1, {sae}\n"
+     " vcvttpd2qq zmm3, zmm2, {sae}\n"
+     " vcvttps2uqq zmm4, ymm1, {sae}\n"
+     " vminps zmm5, zmm1, zmm1, {sae}\n"
+     " vcvtps2pd zmm6, ymm1, {sae}\n ret",
+     {"zmm": {1: f32x16(*([-0.9, 1.9] * 8)),
+              2: f64x8(*([-0.9, 1.9] * 4))}}),
+    ("cvt_mask_bcast_disp8",
+     "vcvtps2qq zmm0{k1}{z}, ymm1\n"
+     " vcvtqq2ps ymm3{k2}, zmm1\n"
+     " vcvtudq2ps zmm4, dword ptr [rbx]{1to16}\n"
+     " vcvtps2uqq zmm5, dword ptr [rbx + 4]{1to8}\n"
+     " .byte 0x62,0xf1,0x7e,0x48,0x7a,0x73,0x02\n"
+     " .byte 0x62,0xf1,0x7e,0x48,0xe6,0x7b,0x03\n ret",
+     {"regs": {3: DATA}, "k": {1: 0b01010101, 2: 0b1010},
+      "zmm": {0: bytes([0xAA] * 64), 3: bytes([0xBB] * 64),
+              1: f32x16(1.5, -2.5, 3.5, -4.5, 5.5, -6.5, 7.5,
+                        -8.5, *([0.5] * 8))},
+      "mem": {DATA: struct.pack("<I", 2 ** 24 + 1),
+              DATA + 4: struct.pack("<f", -2.5),
+              DATA + 64: struct.pack("<8I", *([2 ** 32 - 1] * 8)),
+              DATA + 96: struct.pack("<8i", *([-7] * 8))}}),
+    ("cvt_fp16_qq_w_er",
+     "vcvtqq2ph xmm0, zmm1, {rd-sae}\n"
+     " vcvtph2qq zmm3, xmm2, {ru-sae}\n"
+     " vcvtph2uqq zmm4, xmm2, {rd-sae}\n"
+     " vcvtuqq2ph xmm5, zmm1, {rz-sae}\n"
+     " vcvtph2w zmm6, zmm2, {rd-sae}\n"
+     " vcvtuw2ph zmm7, zmm2, {ru-sae}\n ret",
+     {"zmm": {1: struct.pack("<8q", *([2049, -2049] * 4)),
+              2: h16(*([hb(1.9), hb(-0.1)] * 16))}}),
+    # {sae} on forms without rounding/sae control: both
+    # interpreters must report it, not execute it
+    ("sae_vpaddd_rejected",
+     ".byte 0x62,0xf1,0x7d,0x18,0xfe,0xc2\n ret", {}),
+    ("sae_vrcp14ps_rejected",
+     ".byte 0x62,0xf1,0x7c,0x18,0x53,0xc1\n ret", {}),
+    ("sae_vcvtudq2pd_rejected",
+     ".byte 0x62,0xf1,0x7e,0x18,0x7a,0xc1\n ret", {}),
+    ("sae_vcvtsi2ss_rejected",
+     ".byte 0x62,0xf1,0x7e,0x18,0x2a,0xc1\n ret", {}),
+    ("sae_vrcpph_rejected",
+     ".byte 0x62,0xf6,0x7d,0x18,0x4c,0xc1\n ret", {}),
     # RIP-relative + immediate: the displacement base is the end of
     # the whole instruction, immediate included.  Code loads at
     # 0x10000, DATA=0x20000, so disp = 0x10000 - insn_len.  The

@@ -120,8 +120,12 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     predicate-as-counter, whilelt/le/lo/ls/gt/ge/hi/hs pn (vlx2/
     vlx4) and ptrue pn, multi-vector add (b/h/w/d x2/x4, single
     vector operand) and fmul (h/s/d x2/x4, single vector operand),
-    ldr/str zt0 (512-bit lookup-table state preserved; LUTI2/4
-    themselves are not implemented).  PN internal representation:
+    ldr/str/zero zt0 and LUTI2/LUTI4 (single/pair/quad destination,
+    .b/.h/.s elements, segment index modulo the architectural
+    segment count), and ZA-targeting multi-vector FMLA/FMLS
+    (multiple+single, multiple+multiple and multiple+indexed
+    forms, .h/.s/.d, VGx2/VGx4, fused single rounding via exact
+    rational arithmetic).  PN internal representation:
     p[8..15] hold an extended byte-lane mask over up to four
     vectors (bit i = byte lane i of the multi-vector stream),
     NOT the architectural predicate-as-counter bit encoding;
@@ -130,11 +134,22 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     behaviour, but the memory image of a stored PN register
     differs from hardware.
 
+  SVE2 crypto at VL=128: AESE/AESD/AESMC/AESIMC and PMULLB/PMULLT
+    (.h/.d/.q destination elements; FEAT_SVE_AES/PMULL128),
+    RAX1 (FEAT_SVE_SHA3), EOR3/BCAX/XAR (SVE2 ternary logical /
+    SHA3 helpers), SM4E/SM4EKEY (FEAT_SVE_SM4).  ID_AA64ZFR0_EL1
+    advertises AES=1/SHA3=1/SM4=1; ID_AA64SMFR0_EL1 advertises
+    SMEver=1 (SME2) only -- F16F16/F64F64 stay 0 because the full
+    ZA FP16/FP64 instruction set is not implemented, even though
+    the FMLA/FMLS .h/.d forms above execute.
+
 NOT implemented (raise UnsupportedInstruction with pc + encoding):
-  the rest of SVE/SME (SVE2 crypto/bit-permute, SME2 LUTI2/4,
-  multi-vector mova/FMLA/clamp, FP8 dot products, streaming-mode
-  VL changes -- VL/SVL are fixed at 128 bits here), NEON crypto
-  (AES/SHA1/SHA256), exceptions
+  the rest of SVE/SME (SVE2 bit-permute, multi-vector AES
+  AESEMC/AESDIMC, SME2 multi-vector mova/clamp and ZA
+  ADD/FADD/BFMLA/FMLAL/SDOT multi-vector forms, LUTI6, strided
+  SME2p1 LUTI and LUTv2 quad-.b LUTI4, FP8 dot products,
+  streaming-mode VL changes -- VL/SVL are fixed at 128 bits
+  here), NEON crypto (AES/SHA1/SHA256), exceptions
   (svc/brk/hlt), FPCR/FPSR rounding modes (round-to-nearest-even
   only), denormal flushing control, precise FP exception flags,
   and system registers other than the ones listed above.
@@ -145,6 +160,7 @@ from __future__ import annotations
 
 import math
 import struct
+from fractions import Fraction
 
 MASK64 = 0xFFFFFFFFFFFFFFFF
 MASK32 = 0xFFFFFFFF
@@ -184,6 +200,10 @@ SUPPORTED = (
     "sve ld1 gather / st1 scatter (scalar+vec, vec+imm, ldff1=ld1)",
     "sme2 multi-vector ld1/st1 x2/x4 + pn while/ptrue (vl128)",
     "sme2 multi-vector add/fmul single-operand x2/x4, ldr/str zt0",
+    "sme2 luti2/luti4 single/pair/quad .b/.h/.s, zero zt0",
+    "sme2 za fmla/fmls multi+single/multi/indexed .h/.s/.d vgx2/vgx4",
+    "sve2 crypto aese/aesd/aesmc/aesimc/pmullb/pmullt",
+    "sve2 crypto rax1/eor3/bcax/xar, sm4e/sm4ekey",
 )
 
 COND_NAMES = ("eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc",
@@ -212,6 +232,223 @@ def _ror(value, shift, bits):
     value &= mask
     return ((value >> shift) | (value << (bits - shift))) & mask \
         if shift else value
+
+
+def _rol(value, shift, bits):
+    shift %= bits
+    mask = (1 << bits) - 1
+    value &= mask
+    return ((value << shift) | (value >> (bits - shift))) & mask \
+        if shift else value
+
+
+# ---- SVE2 crypto primitives (derived from the public AES / SM4
+# ---- definitions; S-boxes are computed, not transcribed tables) --
+def _gf256_mul(a, b, poly):
+    result = 0
+    while b:
+        if b & 1:
+            result ^= a
+        a <<= 1
+        if a & 0x100:
+            a ^= poly
+        b >>= 1
+    return result & 0xFF
+
+
+def _gf256_inv(a, poly):
+    if a == 0:
+        return 0
+    result, base, exp = 1, a, 254
+    while exp:
+        if exp & 1:
+            result = _gf256_mul(result, base, poly)
+        base = _gf256_mul(base, base, poly)
+        exp >>= 1
+    return result
+
+
+def _aes_sbox_value(x):
+    inv = _gf256_inv(x, 0x11B)
+    return inv ^ _rol(inv, 1, 8) ^ _rol(inv, 2, 8) \
+        ^ _rol(inv, 3, 8) ^ _rol(inv, 4, 8) ^ 0x63
+
+
+_AES_SBOX = tuple(_aes_sbox_value(x) for x in range(256))
+_AES_INV_SBOX = tuple(_AES_SBOX.index(x) for x in range(256))
+
+
+def _sm4_sbox_value(x):
+    # S(x) = A(inv(A(x))) with A the affine map below (constant
+    # 0xD3) and inv in GF(2^8) modulo x^8+x^7+x^6+x^5+x^4+x^2+1.
+    def affine(v):
+        return v ^ _rol(v, 1, 8) ^ _rol(v, 3, 8) ^ _rol(v, 6, 8) \
+            ^ _rol(v, 7, 8) ^ 0xD3
+    return affine(_gf256_inv(affine(x), 0x1F5))
+
+
+_SM4_SBOX = tuple(_sm4_sbox_value(x) for x in range(256))
+
+
+def _aes_shift_rows(state, inverse):
+    # state byte col*4+row (AES column-major layout in the register)
+    out = bytearray(16)
+    for col in range(4):
+        for row in range(4):
+            src_col = (col - row) % 4 if inverse else (col + row) % 4
+            out[col * 4 + row] = state[src_col * 4 + row]
+    return bytes(out)
+
+
+def _aes_mix_columns(state, inverse):
+    matrix = ((14, 11, 13, 9), (9, 14, 11, 13),
+              (13, 9, 14, 11), (11, 13, 9, 14)) if inverse else \
+        ((2, 3, 1, 1), (1, 2, 3, 1), (1, 1, 2, 3), (3, 1, 1, 2))
+    out = bytearray(16)
+    for col in range(4):
+        column = state[col * 4:col * 4 + 4]
+        for row in range(4):
+            value = 0
+            for k in range(4):
+                value ^= _gf256_mul(column[k], matrix[row][k], 0x11B)
+            out[col * 4 + row] = value
+    return bytes(out)
+
+
+def _sm4_four_rounds(lanes, keys, key_schedule):
+    """Four SM4 rounds (or key-schedule steps) on 32-bit lanes
+    [oldest, ..., newest]; keys are the round keys / CK constants
+    in order.  Matches the SM4E/SM4EKEY architectural operation."""
+    state = list(lanes)
+    for key in keys:
+        intval = state[3] ^ state[2] ^ state[1] ^ key
+        intval = sum(_SM4_SBOX[(intval >> (8 * i)) & 0xFF] << (8 * i)
+                     for i in range(4))
+        if key_schedule:                       # L' transform
+            intval ^= _rol(intval, 13, 32) ^ _rol(intval, 23, 32)
+        else:                                  # L transform
+            intval ^= _rol(intval, 2, 32) ^ _rol(intval, 10, 32) \
+                ^ _rol(intval, 18, 32) ^ _rol(intval, 24, 32)
+        state = state[1:] + [(intval ^ state[0]) & MASK32]
+    return state
+
+
+def _poly_mul(a, b):
+    """Carryless (GF(2) polynomial) multiplication."""
+    result = 0
+    while b:
+        if b & 1:
+            result ^= a
+        a <<= 1
+        b >>= 1
+    return result
+
+
+# ---- exact fused multiply-add on raw FP element bits --------------
+_FP_FORMATS = {16: (5, 10), 32: (8, 23), 64: (11, 52)}
+
+
+def _fp_bits_parts(bits_val, esize):
+    exp_bits, mant_bits = _FP_FORMATS[esize]
+    sign = (bits_val >> (esize - 1)) & 1
+    exp = (bits_val >> mant_bits) & ((1 << exp_bits) - 1)
+    mant = bits_val & ((1 << mant_bits) - 1)
+    return sign, exp, mant
+
+
+def _fp_bits_to_fraction(bits_val, esize):
+    """Exact value of a finite FP element as a Fraction (the caller
+    handles NaN/infinity/zero signs separately)."""
+    exp_bits, mant_bits = _FP_FORMATS[esize]
+    sign, exp, mant = _fp_bits_parts(bits_val, esize)
+    bias = (1 << (exp_bits - 1)) - 1
+    if exp == 0:                               # subnormal / zero
+        value = Fraction(mant, 1 << (bias - 1 + mant_bits))
+    else:
+        value = Fraction((1 << mant_bits) | mant, 1 << mant_bits) \
+            * Fraction(2) ** (exp - bias)
+    return -value if sign else value
+
+
+def _round_fraction_to_int(value):
+    """Round a non-negative Fraction to an integer, ties to even."""
+    floor = value.numerator // value.denominator
+    rem = value - floor
+    if rem > Fraction(1, 2) or (rem == Fraction(1, 2) and floor & 1):
+        floor += 1
+    return floor
+
+
+def _fraction_to_fp_bits(value, esize, zero_sign=0):
+    """Round an exact Fraction to FP element bits (round-to-nearest
+    even, subnormals included, overflow to infinity)."""
+    exp_bits, mant_bits = _FP_FORMATS[esize]
+    bias = (1 << (exp_bits - 1)) - 1
+    sign = 1 if value < 0 else zero_sign
+    sign_bit = sign << (esize - 1)
+    if value == 0:
+        return sign_bit
+    magnitude = abs(value)
+    # exponent e with 1 <= magnitude / 2^e < 2
+    e = magnitude.numerator.bit_length() \
+        - magnitude.denominator.bit_length()
+    if Fraction(2) ** e > magnitude:
+        e -= 1
+    elif Fraction(2) ** (e + 1) <= magnitude:
+        e += 1
+    emin = 1 - bias
+    if e < emin:                               # subnormal result
+        quantum = Fraction(2) ** (emin - mant_bits)
+        mant = _round_fraction_to_int(magnitude / quantum)
+        if mant >= (1 << mant_bits):           # rounded to min normal
+            return sign_bit | (1 << mant_bits)
+        return sign_bit | mant
+    scaled = magnitude / Fraction(2) ** (e - mant_bits)
+    mant = _round_fraction_to_int(scaled)
+    if mant >= (1 << (mant_bits + 1)):         # significand carry
+        mant >>= 1
+        e += 1
+    if e > bias:                               # overflow
+        return sign_bit | (((1 << exp_bits) - 1) << mant_bits)
+    return sign_bit | ((e + bias) << mant_bits) \
+        | (mant & ((1 << mant_bits) - 1))
+
+
+def _fma_bits(acc_bits, a_bits, b_bits, esize, subtract):
+    """Fused acc +/- a*b on raw element bits with a single
+    round-to-nearest-even rounding (exact rational arithmetic).
+    NaN results are the canonical quiet NaN, matching the rest of
+    this interpreter's FP behaviour."""
+    exp_bits, mant_bits = _FP_FORMATS[esize]
+    exp_max = (1 << exp_bits) - 1
+    parts = [_fp_bits_parts(v, esize)
+             for v in (acc_bits, a_bits, b_bits)]
+    if any(exp == exp_max and mant for _, exp, mant in parts):
+        return (exp_max << mant_bits) | (1 << (mant_bits - 1))
+    acc_sign, acc_exp, _ = parts[0]
+    prod_sign = parts[1][0] ^ parts[2][0] ^ (1 if subtract else 0)
+    prod_inf = any(exp == exp_max for _, exp, _ in parts[1:])
+    prod_zero = any(exp == 0 and mant == 0
+                    for _, exp, mant in parts[1:])
+    if prod_inf and prod_zero:
+        return (exp_max << mant_bits) | (1 << (mant_bits - 1))
+    if acc_exp == exp_max:                     # acc is infinity
+        if prod_inf and prod_sign != acc_sign:
+            return (exp_max << mant_bits) | (1 << (mant_bits - 1))
+        return acc_bits
+    if prod_inf:
+        return (prod_sign << (esize - 1)) | (exp_max << mant_bits)
+    acc = _fp_bits_to_fraction(acc_bits, esize)
+    product = _fp_bits_to_fraction(a_bits, esize) \
+        * _fp_bits_to_fraction(b_bits, esize)
+    total = acc - product if subtract else acc + product
+    if total == 0:
+        # exact cancellation rounds to +0; a sum of two zeros keeps
+        # the sign only when both signs agree
+        if acc == 0 and product == 0 and acc_sign == prod_sign:
+            return acc_sign << (esize - 1)
+        return 0
+    return _fraction_to_fp_bits(total, esize)
 
 
 def decode_bitmask_imm(sf, n_bit, immr, imms):
@@ -317,8 +554,8 @@ class ARM64CPU:
         self.za = bytearray(256)
         self.streaming_mode = False
         self.za_enabled = False
-        # SME2 ZT0 lookup-table register (512 bits); ldr/str zt0
-        # preserve it, LUTI2/4 execution is not implemented.
+        # SME2 ZT0 lookup-table register (512 bits): sixteen
+        # 32-bit entries read by LUTI2/LUTI4.
         self.zt = bytearray(64)
 
     # -- register helpers -------------------------------------------------
@@ -890,7 +1127,7 @@ class ARM64CPU:
 
         # ---- SVE / SME (fixed VL/SVL = 128 bits) --------------------------
         top_byte = (w >> 24) & 0xFF
-        if top_byte in (0x04, 0x05, 0x24, 0x25, 0x64, 0x65,
+        if top_byte in (0x04, 0x05, 0x24, 0x25, 0x45, 0x64, 0x65,
                         0x80, 0x81, 0x84, 0x85, 0xA0, 0xA1, 0xA4, 0xA5,
                         0xC0, 0xC1, 0xC4, 0xC5, 0xE1, 0xE4, 0xE5):
             if self._sve_sme(pc, w):
@@ -987,9 +1224,14 @@ class ARM64CPU:
                     # SME field bits27-24 = 1 (SVL fixed at 128)
                     value = 1 << 24
                 elif name == "ID_AA64ZFR0_EL1":
-                    value = 1               # SVE2-ish minimal
+                    # SVEver=1 (SVE2), AES=1 (single-vector AES +
+                    # PMULL128), SHA3=1 (RAX1), SM4=1; BitPerm=0
+                    value = 1 | (1 << 4) | (1 << 32) | (1 << 40)
                 elif name == "ID_AA64SMFR0_EL1":
-                    value = 1               # SME minimal
+                    # SMEver=1 (SME2 subset); F16F16/F64F64/LUTv2=0
+                    # (full ZA FP16/FP64 set not implemented -- see
+                    # module docstring)
+                    value = 1 << 56
                 elif name == "ZCR_EL1":
                     value = 0               # LEN=0 -> VL 128
                 elif name == "SVCR":
@@ -1237,6 +1479,23 @@ class ARM64CPU:
                    else old[i] for i in range(128 // es)]
             self.z[rd] = self._pack_lanes(out, es, 128)
 
+        # ---------------- SVE2 crypto ----------------
+        if top == 0x45:
+            return self._sve2_crypto(pc, w)
+        if top == 0x04 and self._sve2_crypto(pc, w):
+            return True
+        # ---------------- SME2 LUTI / ZA FMLA ----------------
+        # Routed before the generic SME decode: LUTI shares the
+        # 0xC0 space with MOVA, and indexed FMLA encodings overlap
+        # the multi-vector arithmetic class bits.
+        if top == 0xC0 and ((w >> 21) & 7) in (4, 6) \
+                and ((w >> 18) & 7) in (2, 3, 6, 7):
+            return self._sme2_luti(pc, w)
+        if w == 0xC0480001:                    # zero {zt0}
+            self.zt = bytearray(64)
+            return True
+        if top == 0xC1 and self._sme2_za_fmla(pc, w):
+            return True
         # ---------------- SME2 multi-vector / ZT ----------------
         if top == 0xA0 and ((w >> 21) & 7) in (2, 3):
             return self._sme2_multi_ldst(pc, w)
@@ -2089,6 +2348,299 @@ class ARM64CPU:
             return True
         return False
 
+    def _sve2_crypto(self, pc, w):
+        """SVE2 crypto at VL=128 (encodings assembler-verified).
+
+        0x45 space: field bits15-10 selects the operation group.
+          56/57 with bits23-16 = 0x20: AESMC/AESIMC (Zn field 0)
+          56/57 with bits23-16 = 0x22: AESE/AESD, Zm in bits9-5
+          56    with bits23-16 = 0x23: SM4E, Zm in bits9-5
+          60, bits23-21 = 001: SM4EKEY, Zm bits20-16, Zn bits9-5
+          61, bits23-21 = 001: RAX1, Zm bits20-16, Zn bits9-5
+          26/27, bit21 = 0: PMULLB/PMULLT, size bits23-22 in
+            {00: .q from .d, 01: .h from .b, 11: .d from .s},
+            Zm bits20-16, Zn bits9-5 (size 10 is reserved)
+        0x04 space (ternary logical / SHA3 helpers):
+          bits15-10 = 14, bits23-21 = 001: EOR3
+          bits15-10 = 14, bits23-21 = 011: BCAX
+            (Zm bits20-16, Zk bits9-5, destructive Zdn bits4-0)
+          bits15-10 = 13, bits23-16 in [160,191] or [224,255]:
+            XAR, Zm bits9-5, rotate-right amount 224-field for
+            field < 192 else 256-field (1..64)
+        Anything else (e.g. SVE2 bit-permute in the 0x45 space)
+        returns False and is reported unsupported by the caller.
+        """
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        top = (w >> 24) & 0xFF
+        field = (w >> 10) & 0x3F
+        if top == 0x04:
+            if field == 14 and ((w >> 21) & 7) in (1, 3):
+                if (w >> 21) & 7 == 1:         # eor3
+                    self.z[rd] = (self.z[rd] ^ self.z[rm]
+                                  ^ self.z[rn]) & MASK128
+                else:                          # bcax
+                    self.z[rd] = (self.z[rd]
+                                  ^ (self.z[rm] & ~self.z[rn])) \
+                        & MASK128
+                return True
+            if field == 13:
+                imm_field = (w >> 16) & 0xFF
+                if 224 <= imm_field <= 255:
+                    rot = 256 - imm_field
+                elif 160 <= imm_field <= 191:
+                    rot = 224 - imm_field
+                else:
+                    return False
+                lanes = [(_ror(a ^ b, rot, 64))
+                         for a, b in zip(
+                             self._lanes(self.z[rd], 64, 128),
+                             self._lanes(self.z[rn], 64, 128))]
+                self.z[rd] = self._pack_lanes(lanes, 64, 128)
+                return True
+            return False
+        if top != 0x45:
+            return False
+        if field in (56, 57):
+            inverse = field == 57
+            tag = (w >> 16) & 0xFF
+            state = (self.z[rd] & MASK128).to_bytes(16, "little")
+            if tag == 0x20 and rn == 0:        # aesmc / aesimc
+                result = _aes_mix_columns(state, inverse)
+            elif tag == 0x22:                  # aese / aesd
+                key = (self.z[rn] & MASK128).to_bytes(16, "little")
+                xored = bytes(a ^ b for a, b in zip(state, key))
+                shifted = _aes_shift_rows(xored, inverse)
+                table = _AES_INV_SBOX if inverse else _AES_SBOX
+                result = bytes(table[b] for b in shifted)
+            elif tag == 0x23 and not inverse:  # sm4e
+                lanes = _sm4_four_rounds(
+                    self._lanes(self.z[rd], 32, 128),
+                    self._lanes(self.z[rn], 32, 128), False)
+                self.z[rd] = self._pack_lanes(lanes, 32, 128)
+                return True
+            else:
+                return False
+            self.z[rd] = int.from_bytes(result, "little")
+            return True
+        if field in (60, 61) and ((w >> 21) & 7) == 1:
+            if field == 60:                    # sm4ekey
+                lanes = _sm4_four_rounds(
+                    self._lanes(self.z[rn], 32, 128),
+                    self._lanes(self.z[rm], 32, 128), True)
+                self.z[rd] = self._pack_lanes(lanes, 32, 128)
+            else:                              # rax1
+                lanes = [a ^ _rol(b, 1, 64) for a, b in zip(
+                    self._lanes(self.z[rn], 64, 128),
+                    self._lanes(self.z[rm], 64, 128))]
+                self.z[rd] = self._pack_lanes(lanes, 64, 128)
+            return True
+        if field in (26, 27) and ((w >> 21) & 1) == 0:
+            size = (w >> 22) & 3
+            esize = {0: 128, 1: 16, 3: 64}.get(size)
+            if esize is None:
+                return False
+            src_esize = esize // 2
+            offset = 1 if field == 27 else 0  # pmullt: odd elements
+            a = self._lanes(self.z[rn], src_esize, 128)
+            b = self._lanes(self.z[rm], src_esize, 128)
+            out = [_poly_mul(a[2 * i + offset], b[2 * i + offset])
+                   for i in range(128 // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        return False
+
+    def _sme2_luti(self, pc, w):
+        """SME2 LUTI2/LUTI4 reading the ZT0 table, at SVL=128.
+
+        Encoding (assembler-verified): top byte 0xC0; bits23-21 =
+        110 single destination / 100 pair-or-quad; bits20-18 = 010
+        LUTI4 / 011 LUTI2 (110/111 are the SME2p1 strided forms,
+        not implemented); size bits13-12 = 00 .b / 01 .h / 10 .s
+        (11 reserved); bits11-10 = 00; Zn bits9-5 (packed indices),
+        Zd bits4-0 (destination base, aligned to the group size).
+        The segment/count field is bits17-14: single LUTI4 has
+        bit17 set with the segment in bits16-14, single LUTI2 has
+        the segment in bits17-14; in the pair/quad space an odd
+        field is a pair (segment above bit14) and a field == 2
+        (mod 4) is a quad (segment above bit15), while a field
+        == 0 (mod 4) is LUTI6/other and is rejected.  The segment
+        actually used is imm modulo esize/(isize*nreg), per the
+        architectural operation; each destination element takes
+        the low esize bits of the indexed 32-bit ZT0 entry.
+        """
+        if ((w >> 10) & 3) != 0:
+            return False
+        kind = (w >> 18) & 7
+        if kind not in (2, 3):
+            return False
+        isize = 4 if kind == 2 else 2
+        size = (w >> 12) & 3
+        if size == 3:
+            return False
+        esize = 8 << size
+        group = (w >> 21) & 7
+        seg_field = (w >> 14) & 0xF
+        if group == 6:                         # single destination
+            nreg = 1
+            if isize == 4:
+                if not seg_field & 8:
+                    return False
+                imm = seg_field & 7
+            else:
+                imm = seg_field
+        elif group == 4:                       # pair / quad
+            if seg_field & 1:
+                nreg, imm = 2, seg_field >> 1
+            elif seg_field & 2:
+                nreg, imm = 4, seg_field >> 2
+            else:
+                return False                   # LUTI6 / other
+        else:
+            return False
+        zd, zn = w & 31, (w >> 5) & 31
+        if zd % nreg or zd + nreg > 32:
+            return False
+        segments = esize // (isize * nreg)
+        if segments < 1:
+            return False                   # e.g. quad .b LUTI4 (LUTv2)
+        segment = imm % segments
+        elements = 128 // esize
+        indexes = self.z[zn] & MASK128       # snapshot: Zd may = Zn
+        table = [int.from_bytes(self.zt[4 * i:4 * i + 4], "little")
+                 for i in range(16)]
+        for r in range(nreg):
+            base = (segment * nreg + r) * elements
+            out = []
+            for e in range(elements):
+                index = (indexes >> ((base + e) * isize)) \
+                    & ((1 << isize) - 1)
+                out.append(table[index] & ((1 << esize) - 1))
+            self.z[zd + r] = self._pack_lanes(out, esize, 128)
+        return True
+
+    def _sme2_za_fmla(self, pc, w):
+        """SME2 ZA-targeting multi-vector FMLA/FMLS at SVL=128.
+
+        Three forms (encodings assembler-verified; Rv selects
+        W8-W11, off3 bits2-0, S is the subtract bit):
+          multiple+single: bit23=0, bit21=1, bit20 = VGx4,
+            Zm bits19-16, bit15=0, Rv bits14-13, bits12-10 = 110
+            (.s/.d by sz bit22, S bit3, bit4=0) or 111 (.h,
+            sz=0), Zn bits9-5 (group wraps modulo 32).
+          multiple+multiple: bit23=1, bit21=1, bits12-10 = 110
+            (.s/.d, S bit3, bit4=0) or 100 (.h, sz=0, bit3=1,
+            S bit4); VGx2 has bits16-15=00, Zm bits20-17 and
+            Zn bits9-6 (both scaled by 2, bit5=0), VGx4 has
+            bits16-15=10, bit17=0, Zm bits20-18 and Zn bits9-7
+            (both scaled by 4, bits6-5=00).
+          multiple+indexed: bit20=1, bit15 = VGx4, S bit4,
+            Zm bits19-16, Rv bits14-13, Zn scaled as above;
+            .h: bits23-21=000, bit12=1, index bits11-10:bit3;
+            .s: bits23-21=010, bit12=0, index bits11-10, bit3=0;
+            .d: bits23-21=110, bits12-11=00, index bit10, bit3=0.
+        Neighbouring ZA operations (ADD/BFMLA/SDOT/FADD multi-
+        vector forms) differ in the fixed bits checked here and
+        fall through to UnsupportedInstruction.  The ZA operand
+        is nreg single-vector groups: group r is ZA byte row
+        ((Wv + off3) mod (16/nreg)) + r*(16/nreg).  Accumulation
+        is fused with a single rounding (see _fma_bits).
+        """
+        if (w >> 24) & 0xFF != 0xC1:
+            return False
+        rv = 8 + ((w >> 13) & 3)
+        offset = w & 7
+        form = None
+        if ((w >> 23) & 1) == 0 and ((w >> 21) & 1) \
+                and ((w >> 15) & 1) == 0 and ((w >> 4) & 1) == 0 \
+                and ((w >> 10) & 7) in (6, 7):
+            # multiple + single vector
+            if ((w >> 10) & 7) == 7:
+                if (w >> 22) & 1:
+                    return False               # BFMLA .h, not FMLA
+                esize = 16
+            else:
+                esize = 64 if (w >> 22) & 1 else 32
+            nreg = 4 if (w >> 20) & 1 else 2
+            n = (w >> 5) & 31
+            m = (w >> 16) & 0xF
+            subtract = (w >> 3) & 1
+            form = "single"
+        elif ((w >> 23) & 1) and ((w >> 21) & 1) \
+                and ((w >> 10) & 7) in (4, 6):
+            # multiple + multiple vectors
+            if ((w >> 10) & 7) == 4:
+                if (w >> 22) & 1 or not ((w >> 3) & 1):
+                    return False               # BFMLA .h / reserved
+                esize, subtract = 16, (w >> 4) & 1
+            else:
+                if (w >> 4) & 1:
+                    return False               # ADD ZA, not FMLA
+                esize = 64 if (w >> 22) & 1 else 32
+                subtract = (w >> 3) & 1
+            if ((w >> 15) & 3) == 0:           # VGx2
+                if (w >> 5) & 1:
+                    return False
+                nreg = 2
+                n = ((w >> 6) & 0xF) * 2
+                m = ((w >> 17) & 0xF) * 2
+            elif ((w >> 15) & 3) == 2 and not ((w >> 17) & 1):
+                if (w >> 5) & 3:
+                    return False
+                nreg = 4
+                n = ((w >> 7) & 7) * 4
+                m = ((w >> 18) & 7) * 4
+            else:
+                return False
+            form = "multiple"
+        elif ((w >> 20) & 1) and ((w >> 5) & 1) == 0:
+            # multiple + indexed element
+            tag = (w >> 21) & 7
+            if tag == 0 and ((w >> 12) & 1):
+                esize = 16
+                index = (((w >> 10) & 3) << 1) | ((w >> 3) & 1)
+            elif tag == 2 and not ((w >> 12) & 1) \
+                    and not ((w >> 3) & 1):
+                esize, index = 32, (w >> 10) & 3
+            elif tag == 6 and ((w >> 10) & 7) in (0, 1) \
+                    and not ((w >> 3) & 1):
+                esize, index = 64, (w >> 10) & 1
+            else:
+                return False
+            subtract = (w >> 4) & 1
+            m = (w >> 16) & 0xF
+            if (w >> 15) & 1:                  # VGx4
+                if (w >> 5) & 3:
+                    return False
+                nreg, n = 4, ((w >> 7) & 7) * 4
+            else:                              # VGx2
+                nreg, n = 2, ((w >> 6) & 0xF) * 2
+            form = "indexed"
+        else:
+            return False
+        elements = 128 // esize
+        vstride = 16 // nreg
+        vec = (self.get_w(rv) + offset) % vstride
+        for r in range(nreg):
+            row = vec + r * vstride
+            acc = self._lanes(
+                int.from_bytes(self.za[row * 16:(row + 1) * 16],
+                               "little"), esize, 128)
+            a = self._lanes(self.z[(n + r) % 32], esize, 128)
+            if form == "single":
+                b = self._lanes(self.z[m], esize, 128)
+            elif form == "multiple":
+                b = self._lanes(self.z[(m + r) % 32], esize, 128)
+            else:
+                b = [self._lanes(self.z[m], esize, 128)[index]] \
+                    * elements
+            out = [_fma_bits(acc[e], a[e], b[e], esize,
+                             bool(subtract))
+                   for e in range(elements)]
+            packed = self._pack_lanes(out, esize, 128)
+            self.za[row * 16:(row + 1) * 16] = \
+                packed.to_bytes(16, "little")
+        return True
+
     def _sve_ldst(self, pc, w):
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         pg = (w >> 10) & 7
@@ -2221,7 +2773,10 @@ class ARM64CPU:
         # bits9-5=1... actually Pn is bits9-5? sample fmopa
         # za0.s, p0/m, p1/m: w=80812000, bits12-10=0, bits9-5=0,
         # bit4=0 (add) / 1 (sub).  Zn=rn, Zm=rm, tile=rd&3.
-        if ((w >> 21) & 1) == 0 or top in (0xA0, 0xA1):
+        # Only the FMOPA/BFMOPA (0x80/0x81) and integer MOPA
+        # (0xA0/0xA1) top bytes are outer products here; other
+        # 0xC0/0xC1 SME2 encodings must not be misdecoded as one.
+        if top in (0x80, 0x81, 0xA0, 0xA1):
             # dest .s/.d in bit22 (verified 8081 vs 80c1)
             dest_esize = 64 if (w >> 22) & 1 else 32
             tile = rd & (128 // dest_esize - 1)

@@ -89,8 +89,7 @@ Coverage (see SUPPORTED for the enumerated list):
 NOT supported (raise UnsupportedOpcode with byte+RIP, or Trap):
   AVX-512 subsets beyond the above (BITALG, VP2INTERSECT, AMX,
   AVX10 conversions),
-  EVEX converts outside the implemented subset (vcvtudq2ps/
-  vcvtps2udq/vcvtpd2udq and qq-element converts are not decoded),
+  EVEX converts outside the implemented subset,
   XSAVE/XRSTOR state beyond fxsave/fxrstor xmm area, far
   call/jmp/ret, IN/OUT, privileged ops, MMX register file as such
   (MMX encodings execute on the low 64 bits of the xmm register),
@@ -194,6 +193,8 @@ SUPPORTED = (
     "EVEX vpermps/d/q/pd vpermt2ps/pd/d/q vpermi2ps/pd/d/q vpermb/w",
     "EVEX valignd/q vshufps/pd vunpckl/h vpternlogd/q vblendmps/pd/d/q",
     "EVEX vcvtps2pd/pd2ps/dq2ps/ps2dq/tps2dq vcvtsi2ss/sd cvttss2si",
+    "EVEX vcvt(t)ps/pd2udq vcvtudq2ps/pd vcvt(t)ps/pd2(u)qq "
+    "vcvt(u)qq2ps/pd (exact, ER/SAE, mask, broadcast)",
     "EVEX vextractf32x4/i32x4/f64x2/i64x2 vinsertf32x4/i32x4/...",
     "EVEX vpshufb/vpmulld/vpmin/max/vpabs/vpsllv/srlv/srav/vpsllw..q imm",
     "EVEX vpmovb2m/w2m/d2m/q2m vpmovm2b/w/d/q vpopcntd/q vplzcntd/q",
@@ -2907,6 +2908,27 @@ class X86Min:
         return int(exact)
 
     @staticmethod
+    def _fp_to_int_bits(val, mode, trunc, lane, signed):
+        """One packed FP->integer convert lane as raw bits, exact:
+        the finite value (a Python float holding a binary32/64
+        exactly) is rounded once under mode (or truncated), and an
+        out-of-range / NaN / infinite result is the integer
+        indefinite 0x8000... at the lane width, signed and unsigned
+        alike.  Small negatives that round/truncate to zero are in
+        range for unsigned lanes (e.g. -0.5 RNE -> 0, -0.9 trunc
+        -> 0); directed results below zero are not."""
+        if math.isnan(val) or math.isinf(val):
+            return 1 << (lane - 1)
+        r = X86Min._round_to_int_mode(val, 3 if trunc else mode)
+        if signed:
+            lo, hi = -(1 << (lane - 1)), (1 << (lane - 1)) - 1
+        else:
+            lo, hi = 0, (1 << lane) - 1
+        if not lo <= r <= hi:
+            return 1 << (lane - 1)
+        return r & ((1 << lane) - 1)
+
+    @staticmethod
     def _fma_lane(a, b, c, pd, negate_prod=False, subtract=False,
                   mode=0):
         """Single-rounding fused multiply-add: exact Fraction product+sum,
@@ -4380,6 +4402,13 @@ class X86Min:
             return 16                               # insert/extract x4/x2
         if map_ == 0x0F and op == 0x5A and pp == 0:
             return width // 16                      # vcvtps2pd half input
+        if map_ == 0x0F and ((op == 0xE6 and pp == 2 and not w)
+                             or (op == 0x7A and pp == 2 and not w)
+                             or (op in (0x78, 0x79, 0x7A, 0x7B)
+                                 and pp == 1 and not w)):
+            # half-width source: vcvtdq2pd / vcvtudq2pd /
+            # vcvt(t)ps2qq / vcvt(t)ps2uqq (LL = dest width)
+            return width // 16
         if map_ == 0x38 and 0x10 <= op <= 0x35 and (op & 0x0F) <= 5:
             # pmovsx/zx (66, op>=0x20): memory holds the narrow source;
             # pmov down-convert (F3): memory holds the narrow result.
@@ -4497,14 +4526,24 @@ class X86Min:
             # only on instructions with rounding control; on any
             # other form the encoding is #UD on hardware, reported
             # here as UnsupportedOpcode instead of silently
-            # executing with RN.  RN-SAE (LL == 0) stays accepted
-            # on the wider set it was accepted on before.
+            # executing with RN.  LL == 0 is {rn-sae} on those
+            # forms and plain {sae} on the sae-only forms (trunc
+            # converts, min/max, getexp, comi, exact widening
+            # converts); the encoding is identical, so the LL == 0
+            # whitelist is ER-allowed union sae-only, enforced the
+            # same way -- {sae} anywhere else is #UD too.
             if ll != 0 and not self._evex_er_allowed(
                     map_, op, pp, w, u_bit):
                 raise UnsupportedOpcode(
                     op, start,
                     "EVEX directed embedded rounding on form "
                     "without rounding control")
+            if ll == 0 and not self._evex_sae_allowed(
+                    map_, op, pp, w, u_bit):
+                raise UnsupportedOpcode(
+                    op, start,
+                    "EVEX {sae} on form without rounding/sae "
+                    "control")
             er_mode = ll
             width = 128 if self._evex_is_scalar(map_, op, pp, u_bit) \
                 else 512
@@ -4553,17 +4592,18 @@ class X86Min:
     @staticmethod
     def _evex_er_allowed(map_, op, pp, w, u_bit):
         """Forms with EVEX rounding control ({rd/ru/rz-sae}) among
-        the implemented subset.  Width-changing converts use LL
-        for the vector length, so they cannot carry ER; min/max,
-        compares, rcp/rsqrt14, getexp/getmant/reduce/fpclass and
-        truncating converts are {sae}-only on hardware."""
+        the implemented subset, assembler-verified (clang).  The
+        512-bit operand (source or dest) is what frees LL for the
+        rounding mode; exact widening converts whose LL is the
+        dest length (vcvtdq2pd/vcvtudq2pd) and truncating
+        converts cannot carry directed rounding."""
         if u_bit:                             # AVX512-FP16
             if map_ == 0x0F:
                 if op in (0x51, 0x58, 0x59, 0x5C, 0x5E) \
                         and pp in (0, 2) and not w:
                     return True               # arith/sqrt ph+sh
-                # vcvtsi2sh/vcvtusi2sh are {sae}-only (assembler-
-                # verified), as are the ps/pd si2ss/sd forms below
+                # vcvtsi2sh/vcvtusi2sh take neither ER nor {sae}
+                # (assembler-verified), like ps/pd si2ss/sd below
                 if op == 0x2D and pp == 2:
                     return True               # vcvtsh2si
                 if op == 0x79 and pp == 2:
@@ -4576,14 +4616,18 @@ class X86Min:
                     return True               # vcvtps2phx (src 512)
                 if op == 0x5A and pp == 1 and w:
                     return True               # vcvtpd2ph (src 512)
-                if op == 0x5B and pp == 0 and not w:
-                    return True               # vcvtdq2ph (qq: sae)
+                if op == 0x5B and pp == 0:
+                    return True               # vcvtqq2ph/vcvtdq2ph
                 if op == 0x5B and pp == 1 and not w:
                     return True               # vcvtph2dq
-                if op == 0x7A and pp == 3 and not w:
-                    return True               # vcvtudq2ph (uqq: sae)
-                if op == 0x79 and pp == 0 and not w:
-                    return True               # vcvtph2udq (uqq: sae)
+                if op == 0x7A and pp == 3:
+                    return True               # vcvtuqq2ph/vcvtudq2ph
+                if op == 0x79 and pp in (0, 1) and not w:
+                    return True               # vcvtph2udq/vcvtph2uqq
+                if op == 0x7B and pp == 1 and not w:
+                    return True               # vcvtph2qq
+                if op == 0x7D and not w:
+                    return True               # vcvtph2(u)w/(u)w2ph
                 return False
             if map_ == 0x38:
                 if pp in (2, 3) and op in (0x56, 0x57, 0xD6, 0xD7) \
@@ -4603,10 +4647,20 @@ class X86Min:
                 return True                   # vcvtsd2ss
             if op == 0x5A and pp == 1:
                 return True                   # vcvtpd2ps (src 512)
-            if op == 0xE6 and pp == 3:
+            if op == 0xE6 and pp == 3 and w:
                 return True                   # vcvtpd2dq (src 512)
-            if op == 0x5B and pp in (0, 1):
-                return True                   # vcvtdq2ps/vcvtps2dq
+            if op == 0xE6 and pp == 2 and w:
+                return True                   # vcvtqq2pd
+            if op == 0x5B and pp == 0:
+                return True                   # vcvtdq2ps/vcvtqq2ps
+            if op == 0x5B and pp == 1 and not w:
+                return True                   # vcvtps2dq
+            if op == 0x7A and (pp == 3 or (pp == 2 and w)):
+                return True   # vcvtudq2ps/vcvtuqq2ps/vcvtuqq2pd
+            if op == 0x79 and pp in (0, 1):
+                return True   # vcvtps/pd2udq, vcvtps/pd2uqq
+            if op == 0x7B and pp == 1:
+                return True                   # vcvtps2qq/vcvtpd2qq
             if op == 0x2D and pp in (2, 3):
                 return True                   # vcvtss/sd2si
             return False
@@ -4615,6 +4669,66 @@ class X86Min:
                 return True                   # FMA ps/pd/ss/sd
             if op == 0x2C and pp == 1:
                 return True                   # vscalefps/pd
+            return False
+        return False
+
+    @staticmethod
+    def _evex_sae_allowed(map_, op, pp, w, u_bit):
+        """Forms accepting LL == 0 with b == 1: {rn-sae} on the
+        rounding-control forms above, plain {sae} on the sae-only
+        forms below (assembler-verified).  Everything else with
+        that encoding is #UD on hardware."""
+        if X86Min._evex_er_allowed(map_, op, pp, w, u_bit):
+            return True
+        if u_bit:                             # AVX512-FP16
+            if map_ == 0x0F:
+                if op in (0x5D, 0x5F) and pp in (0, 2) and not w:
+                    return True               # vmin/maxph/sh
+                if op in (0x2E, 0x2F) and pp == 0 and not w:
+                    return True               # v(u)comish
+                if op == 0x5A and pp in (0, 2) and not w:
+                    return True               # vcvtph2pd/vcvtsh2sd
+                if op == 0x5B and pp == 2 and not w:
+                    return True               # vcvttph2dq
+                if op == 0x7A and pp == 1 and not w:
+                    return True               # vcvttph2qq
+                if op == 0x78 and pp in (0, 1) and not w:
+                    return True               # vcvttph2udq/uqq
+                if op == 0x7C and pp in (0, 1) and not w:
+                    return True               # vcvttph2(u)w
+                if op == 0x2C and pp == 2:
+                    return True               # vcvttsh2si
+                if op == 0x78 and pp == 2:
+                    return True               # vcvttsh2usi
+                return False
+            if map_ == 0x38:
+                if op in (0x42, 0x43) and pp == 1 and not w:
+                    return True               # vgetexpph/sh
+                if op == 0x13 and pp in (0, 1) and not w:
+                    return True               # vcvtph2psx/vcvtsh2ss
+                return False
+            return False
+        if map_ == 0x0F:
+            if op in (0x5D, 0x5F):
+                return True                   # vmin/max ps/pd/ss/sd
+            if op in (0x2E, 0x2F) and pp in (0, 1):
+                return True                   # v(u)comiss/sd
+            if op == 0x5A and pp in (0, 2):
+                return True                   # vcvtps2pd/vcvtss2sd
+            if op == 0x5B and pp == 2 and not w:
+                return True                   # vcvttps2dq
+            if op == 0xE6 and pp == 1 and w:
+                return True                   # vcvttpd2dq
+            if op == 0x78 and pp in (0, 1):
+                return True   # vcvttps/pd2udq, vcvttps/pd2uqq
+            if op == 0x7A and pp == 1:
+                return True                   # vcvttps2qq/vcvttpd2qq
+            if op == 0x2C and pp in (2, 3):
+                return True                   # vcvttss/sd2si
+            return False
+        if map_ == 0x38:
+            if op == 0x42 and pp == 1:
+                return True                   # vgetexpps/pd
             return False
         return False
 
@@ -5484,7 +5598,8 @@ class X86Min:
                 self.zf = True
                 self.pf = self.cf = False
             return True
-        if 0x51 <= op <= 0x5F or op == 0xE6:
+        if 0x51 <= op <= 0x5F or op in (0xE6, 0x78, 0x79, 0x7A,
+                                        0x7B):
             return self._evex_fp(ctx, op, fp_lanes)
         if op in (0x14, 0x15) and prefix in (0, 0x66):   # vunpckl/h
             fpd = prefix == 0x66
@@ -5648,36 +5763,75 @@ class X86Min:
             return self._evex_packed_int(ctx, op, lane_op)
         return False
 
+    # Packed integer<->FP converts (map 0F), keyed (op, pp, W):
+    # (kind, src_lane, dst_lane, signed, trunc, width_role).
+    # kind i2f: integer lanes -> FP lanes (dst 32=ps, 64=pd);
+    # kind f2i: FP lanes (src 32=ps, 64=pd) -> integer lanes.
+    # width_role: LL width is both operands ("same"), the dest
+    # ("dest_double": source half as wide) or the source
+    # ("dest_half": dest half as wide).  Encodings clang-verified;
+    # combinations absent here are #UD / outside the subset.
+    _EVEX_CONVERTS = {
+        (0x5B, 0, 0): ("i2f", 32, 32, True, False, "same"),
+        (0x5B, 0, 1): ("i2f", 64, 32, True, False, "dest_half"),
+        (0xE6, 2, 0): ("i2f", 32, 64, True, False, "dest_double"),
+        (0xE6, 2, 1): ("i2f", 64, 64, True, False, "same"),
+        (0x7A, 3, 0): ("i2f", 32, 32, False, False, "same"),
+        (0x7A, 2, 0): ("i2f", 32, 64, False, False, "dest_double"),
+        (0x7A, 3, 1): ("i2f", 64, 32, False, False, "dest_half"),
+        (0x7A, 2, 1): ("i2f", 64, 64, False, False, "same"),
+        (0x5B, 1, 0): ("f2i", 32, 32, True, False, "same"),
+        (0x5B, 2, 0): ("f2i", 32, 32, True, True, "same"),
+        (0xE6, 3, 1): ("f2i", 64, 32, True, False, "dest_half"),
+        (0xE6, 1, 1): ("f2i", 64, 32, True, True, "dest_half"),
+        (0x79, 0, 0): ("f2i", 32, 32, False, False, "same"),
+        (0x78, 0, 0): ("f2i", 32, 32, False, True, "same"),
+        (0x79, 0, 1): ("f2i", 64, 32, False, False, "dest_half"),
+        (0x78, 0, 1): ("f2i", 64, 32, False, True, "dest_half"),
+        (0x7B, 1, 0): ("f2i", 32, 64, True, False, "dest_double"),
+        (0x7A, 1, 0): ("f2i", 32, 64, True, True, "dest_double"),
+        (0x7B, 1, 1): ("f2i", 64, 64, True, False, "same"),
+        (0x7A, 1, 1): ("f2i", 64, 64, True, True, "same"),
+        (0x79, 1, 0): ("f2i", 32, 64, False, False, "dest_double"),
+        (0x78, 1, 0): ("f2i", 32, 64, False, True, "dest_double"),
+        (0x79, 1, 1): ("f2i", 64, 64, False, False, "same"),
+        (0x78, 1, 1): ("f2i", 64, 64, False, True, "same"),
+    }
+
+    def _evex_convert(self, ctx, op):
+        """vcvt(t)(u)dq/qq<->ps/pd family: exact single rounding
+        (Fraction) under the embedded-rounding mode (RN when no
+        ER/SAE), writemask per dest lane, embedded broadcast of
+        the source element.  False for absent (op, pp, W)."""
+        from fractions import Fraction
+        spec = self._EVEX_CONVERTS.get((op, ctx["pp"], ctx["w"]))
+        if spec is None:
+            return False
+        kind, src_lane, dst_lane, signed, trunc, role = spec
+        width, er = ctx["width"], ctx.get("er") or 0
+        src_width = width // 2 if role == "dest_double" else width
+        dst_width = width // 2 if role == "dest_half" else width
+        if kind == "i2f":
+            ints = self._lanes(self._evex_src2(ctx, src_width),
+                               src_width, src_lane, signed=signed)
+            exp_bits, frac_bits = (11, 52) if dst_lane == 64 \
+                else (8, 23)
+            out = [self._round_fraction_to_bits(
+                Fraction(v), exp_bits, frac_bits, er) for v in ints]
+        else:
+            vals = self._fp_unpack(self._evex_src2(ctx, src_width),
+                                   src_width, src_lane == 64)
+            out = [self._fp_to_int_bits(v, er, trunc, dst_lane,
+                                        signed) for v in vals]
+        self._evex_set_dest(
+            ctx, self._pack_lanes(out, dst_lane, dst_width),
+            dst_lane, width=dst_width)
+        return True
+
     def _evex_fp(self, ctx, op, fp_lanes):
         prefix, width, w = ctx["prefix"], ctx["width"], ctx["w"]
-        if op == 0xE6:
-            # vcvtdq2pd (F3, src half width) / vcvttpd2dq (66) /
-            # vcvtpd2dq (F2, rounding control incl. ER at src 512)
-            er = ctx.get("er") or 0
-            if prefix == 0xF3:
-                ints = self._lanes(self._evex_src2(ctx, width // 2),
-                                   width // 2, 32, signed=True)
-                self._evex_set_dest(
-                    ctx, self._fp_pack([float(i) for i in ints],
-                                       width, True), 64)
-                return True
-            if prefix in (0x66, 0xF2):
-                vals = fp_lanes(self._evex_src2(ctx), True)
-                ints = []
-                for val in vals:
-                    if math.isnan(val) or math.isinf(val):
-                        ints.append(-2**31)
-                    else:
-                        r = int(val) if prefix == 0x66 else \
-                            self._round_to_int_mode(val, er)
-                        ints.append(r if -2**31 <= r < 2**31
-                                    else -2**31)
-                out_w = width // 2
-                self._evex_set_dest(
-                    ctx, self._pack_lanes(ints, 32, out_w), 32,
-                    width=out_w)
-                return True
-            return False
+        if op in (0x5B, 0xE6, 0x78, 0x79, 0x7A, 0x7B):
+            return self._evex_convert(ctx, op)
         if op in (0x54, 0x55, 0x56, 0x57):        # vand/andn/or/xor ps/pd
             if prefix not in (0, 0x66):
                 return False
@@ -5719,35 +5873,6 @@ class X86Min:
                         Fraction(val), er,
                         neg_zero=math.copysign(1.0, val) < 0)
                 self._evex_scalar_dest(ctx, self._f32_bits(val), False)
-            return True
-        if op == 0x5B:                            # cvtdq2ps/ps2dq/tps2dq
-            er = ctx.get("er") or 0
-            if prefix == 0:
-                ints = self._lanes(self._evex_src2(ctx), width, 32,
-                                   signed=True)
-                if er:
-                    from fractions import Fraction
-                    vals = [self._fraction_to_f32(Fraction(i), er)
-                            for i in ints]
-                else:
-                    vals = [float(i) for i in ints]
-                self._evex_set_dest(
-                    ctx, self._fp_pack(vals, width, False), 32)
-            elif prefix in (0x66, 0xF3):
-                vals = fp_lanes(self._evex_src2(ctx), False)
-                ints = []
-                for val in vals:
-                    if math.isnan(val) or math.isinf(val):
-                        ints.append(-2**31)
-                    else:
-                        r = int(val) if prefix == 0xF3 else \
-                            self._round_to_int_mode(val, er)
-                        ints.append(r if -2**31 <= r < 2**31
-                                    else -2**31)
-                self._evex_set_dest(
-                    ctx, self._pack_lanes(ints, 32, width), 32)
-            else:
-                return False
             return True
         if op in (0x52, 0x53):                    # vrsqrt14/vrcp14 ps/ss
             if prefix not in (0, 0xF3):
