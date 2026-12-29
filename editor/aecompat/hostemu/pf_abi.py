@@ -272,6 +272,50 @@ PF_RENDER_OUTPUT_FLAG = {
 # serve it: AcquireSuite fails and the request is recorded in
 # missing_suites -- never faked with CPU pointers.
 PF_GPU_DEVICE_SUITE = ("PF GPU Device Suite", 1)
+# PF_GPUDeviceSuite1 field order: public after-effects-sys bindings
+# (docs.rs, 15 fields, verified 2026-12-29).  The host serves this
+# suite only when an emulated GPU device is explicitly offered
+# (native_host gpu_framework="OPENCL"); by default AcquireSuite
+# still fails and is recorded -- see gpu_fallback_report.
+PF_GPU_DEVICE_SUITE_FIELDS = [
+    "GetDeviceCount", "GetDeviceInfo",
+    "AcquireExclusiveDeviceAccess", "ReleaseExclusiveDeviceAccess",
+    "AllocateDeviceMemory", "FreeDeviceMemory", "PurgeDeviceMemory",
+    "AllocateHostMemory", "FreeHostMemory", "PurgeHostMemory",
+    "CreateGPUWorld", "DisposeGPUWorld", "GetGPUWorldData",
+    "GetGPUWorldSize", "GetGPUWorldDeviceIndex",
+]
+# PF_GPUDeviceInfo field order from public community SDK docs
+# (emlcpfx.github.io ae-sdk-docs, 2026-12-29): framework, compatible
+# flag, then platform/device/context/queue + offscreen GL handles.
+# devicePV/contextPV/command_queuePV are framework-typed opaque
+# handles (CUdevice/cl_device_id/MTLDevice/ID3D12Device, ...).
+GPU_DEVICE_INFO = _layout([
+    ("device_framework", "i32"),
+    ("compatibleB", "u8"),
+    ("platformPV", "ptr"),
+    ("devicePV", "ptr"),
+    ("contextPV", "ptr"),
+    ("command_queuePV", "ptr"),
+    ("offscreen_opengl_contextPV", "ptr"),
+    ("offscreen_opengl_devicePV", "ptr"),
+])
+# GPU world pixel format: PF_PixelFormat_GPU_BGRA128, float32 BGRA
+# lanes (x=Blue,y=Green,z=Red,w=Alpha) -- the opposite channel order
+# from CPU PF_PixelFloat ARGB.  FOURCC spelling '@CDA' is from the
+# same community docs and is NOT verified against an SDK header, so
+# the host records the format a guest passes to CreateGPUWorld
+# instead of rejecting on this constant alone.
+PF_PIXEL_FORMAT_GPU_BGRA128 = 0x41444340   # '@CDA' little-endian
+# PF_GPUDeviceSetupExtra{input*,output*}; input{what_gpu,
+# device_index}; output{gpu_data}.  Setdown extra wraps its input
+# by value: {gpu_data, what_gpu, device_index} (public SDK guide
+# command-selector page, 2026-12-29).
+GPU_SETUP_INPUT = _layout([("what_gpu", "i32"),
+                           ("device_index", "u32")])
+GPU_SETDOWN_INPUT = _layout([("gpu_data", "ptr"),
+                             ("what_gpu", "i32"),
+                             ("device_index", "u32")])
 PF_PARAM_TYPE = {
     0: "LAYER", 1: "SLIDER", 2: "FIXED", 3: "ANGLE", 4: "CHECKBOX",
     5: "COLOR", 6: "POINT", 7: "POPUP", 8: "CUSTOM", 9: "NO_DATA",

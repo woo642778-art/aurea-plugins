@@ -209,6 +209,58 @@ def build_gpu_sample(out_dir):
     return os.path.join(out_dir, "gpu_sample.aex")
 
 
+OPENCL_STUBS = """
+__declspec(dllexport) void *clCreateProgramWithSource(void*a,unsigned b,const char**c,const unsigned long long*d,int*e){(void)a;(void)b;(void)c;(void)d;(void)e;return 0;}
+__declspec(dllexport) int clBuildProgram(void*a,unsigned b,const void**c,const char*d,void*e,void*f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 0;}
+__declspec(dllexport) void *clCreateKernel(void*a,const char*b,int*c){(void)a;(void)b;(void)c;return 0;}
+__declspec(dllexport) int clSetKernelArg(void*a,unsigned b,unsigned long long c,const void*d){(void)a;(void)b;(void)c;(void)d;return 0;}
+__declspec(dllexport) int clEnqueueNDRangeKernel(void*a,void*b,unsigned c,const unsigned long long*d,const unsigned long long*e,const unsigned long long*f,unsigned g,const void*h,void*i){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g;(void)h;(void)i;return 0;}
+__declspec(dllexport) int clFinish(void*a){(void)a;return 0;}
+__declspec(dllexport) int clReleaseKernel(void*a){(void)a;return 0;}
+__declspec(dllexport) int clReleaseProgram(void*a){(void)a;return 0;}
+int DllMain(void*h,unsigned long r,void*v){(void)h;(void)r;(void)v;return 1;}
+"""
+
+
+def build_gpu_kernel_sample(out_dir):
+    """Build gpu_kernel_sample_plugin.c (OpenCL kernel dispatch
+    sample) into gpu_kernel_sample.aex with an OpenCL.dll import.
+    Returns path or None when clang/ld.lld unavailable (not-run)."""
+    clang = shutil.which("clang")
+    lld = shutil.which("ld.lld")
+    if not clang or not lld:
+        print("build_gpu_kernel_sample: clang/ld.lld unavailable "
+              f"(clang={clang}, ld.lld={lld}) -- not-run")
+        return None
+    os.makedirs(os.path.join(out_dir, "shim"), exist_ok=True)
+    for name, body in SHIM.items():
+        with open(os.path.join(out_dir, "shim", name), "w") as f:
+            f.write(body)
+    for name, body in (("ucrt_stubs.c", UCRT_STUBS),
+                       ("kernel_stubs.c", KERNEL_STUBS),
+                       ("opencl_stubs.c", OPENCL_STUBS)):
+        with open(os.path.join(out_dir, name), "w") as f:
+            f.write(body)
+    cc = [clang, "--target=x86_64-pc-windows-msvc", "-O2",
+          "-fno-stack-protector"]
+    link = [lld, "-flavor", "link", "/dll", "/nodefaultlib",
+            "/entry:DllMain"]
+    for src, dll in (("ucrt_stubs.c", "ucrtbase"),
+                     ("kernel_stubs.c", "KERNEL32"),
+                     ("opencl_stubs.c", "OpenCL")):
+        obj = src.replace(".c", ".obj")
+        _run(cc + ["-c", src, "-o", obj], out_dir)
+        _run(link + [f"/out:{dll}.dll", f"/implib:{dll}.lib", obj],
+             out_dir)
+    _run(cc + ["-nostdinc", "-Ishim", "-DAE_SAMPLE_PE_DLL", f"-I{HERE}",
+               "-c", os.path.join(HERE, "gpu_kernel_sample_plugin.c"),
+               "-o", "gpu_kernel_sample.obj"], out_dir)
+    _run(link + ["/export:EffectMain", "/out:gpu_kernel_sample.aex",
+                 "gpu_kernel_sample.obj", "ucrtbase.lib",
+                 "KERNEL32.lib", "OpenCL.lib"], out_dir)
+    return os.path.join(out_dir, "gpu_kernel_sample.aex")
+
+
 VCRUNTIME_STUBS = """
 __declspec(dllexport) int __C_specific_handler(void*a,void*b,void*c,void*d)
 {(void)a;(void)b;(void)c;(void)d;return 1;}

@@ -1742,7 +1742,7 @@ diff --git a/shared/cpp/ae_hostemu/x86_64.cpp b/shared/cpp/ae_hostemu/x86_64.cpp
 new file mode 100644
 --- /dev/null
 +++ b/shared/cpp/ae_hostemu/x86_64.cpp
-@@ -0,0 +1,5716 @@
+@@ -0,0 +1,7773 @@
 +// x86_64.cpp -- see x86_64.h.  Port of ../x86_min.py semantics.
 +#include "x86_64.h"
 +#include <algorithm>
@@ -1814,13 +1814,15 @@ new file mode 100644
 +const X86::Page& X86::page(uint64_t va, uint8_t perm) const {
 +    auto it = pages_.find(va & ~(kPage - 1));
 +    if (it == pages_.end() || (perm && !(it->second.perms & perm)))
-+        throw GuestMemoryError(va);
++        throw GuestMemoryError(va, perm == 1 ? 'r' : perm == 2 ? 'w'
++                                        : perm == 4 ? 'x' : 0);
 +    return it->second;
 +}
 +X86::Page& X86::page_mut(uint64_t va, uint8_t perm) {
 +    auto it = pages_.find(va & ~(kPage - 1));
 +    if (it == pages_.end() || (perm && !(it->second.perms & perm)))
-+        throw GuestMemoryError(va);
++        throw GuestMemoryError(va, perm == 1 ? 'r' : perm == 2 ? 'w'
++                                        : perm == 4 ? 'x' : 0);
 +    return it->second;
 +}
 +void X86::read(uint64_t va, uint8_t* out, size_t size) const {
@@ -2757,28 +2759,58 @@ new file mode 100644
 +        set_reg(idx, r, size, false);
 +        return;
 +    }
-+    if (op2 == 0xA2) {  // cpuid stub (identical to Python)
++    if (op2 == 0xA2) {  // cpuid (identical table to Python _CPUID:
++        // advertised bits are exactly the implemented subset)
 +        uint64_t leaf = reg[0] & 0xFFFFFFFFull;
-+        if (leaf == 0) { reg[0]=7; reg[3]=0x756E6547; reg[2]=0x49656E69; reg[1]=0x6C65746E; }
-+        else if (leaf == 1) {
-+            reg[0]=0x000906E9; reg[3]=0x00020800;
-+            // SSE3, PCLMULQDQ, SSSE3, FMA, SSE4.1, SSE4.2, POPCNT,
-+            // AES-NI, OSXSAVE, AVX, F16C, RDRAND
-+            reg[1]=(1ull<<0)|(1ull<<1)|(1ull<<9)|(1ull<<12)|(1ull<<19)|(1ull<<20)|(1ull<<23)|(1ull<<25)|(1ull<<27)|(1ull<<28)|(1ull<<29)|(1ull<<30);
-+            reg[2]=(1ull<<0)|(1ull<<4)|(1ull<<5)|(1ull<<6)|(1ull<<8)|(1ull<<9)|(1ull<<11)|(1ull<<15)|(1ull<<23)|(1ull<<24)|(1ull<<25)|(1ull<<26)|(1ull<<28);
-+        } else if (leaf == 7) {
-+            if ((reg[1] & 0xFFFFFFFFull) == 0) {
-+                reg[0]=1;
-+                // BMI1, AVX2, BMI2, ERMS, AVX512F, AVX512DQ, RDSEED,
-+                // ADX, CLFLUSHOPT, SHA, AVX512BW, AVX512VL
-+                reg[3]=(1ull<<3)|(1ull<<5)|(1ull<<8)|(1ull<<9)|(1ull<<16)|(1ull<<17)|(1ull<<18)|(1ull<<19)|(1ull<<23)|(1ull<<29)|(1ull<<30)|(1ull<<31);
-+                reg[1]=(1ull<<9)|(1ull<<10);  // VAES, VPCLMULQDQ
-+                reg[2]=0;
-+            } else reg[0]=reg[3]=reg[1]=reg[2]=0;
++        uint64_t sub = reg[1] & 0xFFFFFFFFull;
++        uint64_t a = 0, b = 0, c_ = 0, d = 0;
++        if (leaf == 0) {
++            a = 7; b = 0x756E6547; d = 0x49656E69; c_ = 0x6C65746E;
++        } else if (leaf == 1) {
++            a = 0x000906E9; b = 0x00020800;
++            // SSE3 PCLMULQDQ SSSE3 FMA CMPXCHG16B SSE4.1 SSE4.2
++            // MOVBE POPCNT AES XSAVE OSXSAVE AVX F16C RDRAND
++            c_ = (1ull<<0)|(1ull<<1)|(1ull<<9)|(1ull<<12)|(1ull<<13)|
++                 (1ull<<19)|(1ull<<20)|(1ull<<22)|(1ull<<23)|
++                 (1ull<<25)|(1ull<<26)|(1ull<<27)|(1ull<<28)|
++                 (1ull<<29)|(1ull<<30);
++            // FPU TSC CX8 CMOV CLFSH MMX FXSR SSE SSE2 HTT
++            d = (1ull<<0)|(1ull<<4)|(1ull<<8)|(1ull<<15)|(1ull<<19)|
++                (1ull<<23)|(1ull<<24)|(1ull<<25)|(1ull<<26)|(1ull<<28);
++        } else if (leaf == 7 && sub == 0) {
++            a = 1;
++            // FSGSBASE BMI1 AVX2 BMI2 ERMS AVX512F/DQ RDSEED ADX
++            // IFMA CLFLUSHOPT CLWB CD SHA BW VL
++            b = (1ull<<0)|(1ull<<3)|(1ull<<5)|(1ull<<8)|(1ull<<9)|
++                (1ull<<16)|(1ull<<17)|(1ull<<18)|(1ull<<19)|
++                (1ull<<21)|(1ull<<23)|(1ull<<24)|(1ull<<28)|
++                (1ull<<29)|(1ull<<30)|(1ull<<31);
++            // VBMI VBMI2 GFNI VAES VPCLMULQDQ VNNI BITALG VPOPCNTDQ
++            c_ = (1ull<<1)|(1ull<<6)|(1ull<<8)|(1ull<<9)|(1ull<<10)|
++                 (1ull<<11)|(1ull<<12)|(1ull<<14);
++            d = 1ull << 23;                 // AVX512-FP16
++        } else if (leaf == 7 && sub == 1) {
++            a = (1ull<<4)|(1ull<<5);        // AVX-VNNI AVX512-BF16
++            d = 1ull << 4;                  // AVX-VNNI-INT8
++        } else if (leaf == 0xD && sub == 0) {
++            a = 0xE7; b = 2432; c_ = 2432;
++        } else if (leaf == 0xD && sub == 1) {
++            a = 1; b = 2432;                // XSAVEOPT
++        } else if (leaf == 0xD && sub == 2) {
++            a = 256; b = 576;
++        } else if (leaf == 0xD && sub == 3) {
++            a = 64; b = 832;
++        } else if (leaf == 0xD && sub == 4) {
++            a = 512; b = 896;
++        } else if (leaf == 0xD && sub == 5) {
++            a = 1024; b = 1408;
++        } else if (leaf == 0x80000000ull) {
++            a = 0x80000001ull;
++        } else if (leaf == 0x80000001ull) {
++            c_ = (1ull<<0)|(1ull<<5);       // LAHF/SAHF LZCNT
++            d = (1ull<<27)|(1ull<<29);      // RDTSCP LM
 +        }
-+        else if (leaf == 0x80000000ull) { reg[0]=0x80000001ull; reg[3]=reg[1]=reg[2]=0; }
-+        else if (leaf == 0x80000001ull) { reg[0]=reg[3]=reg[1]=0; reg[2]=(1ull<<29)|(1ull<<27); }
-+        else reg[0]=reg[3]=reg[1]=reg[2]=0;
++        reg[0] = a; reg[3] = b; reg[1] = c_; reg[2] = d;
 +        return;
 +    }
 +    if (op2 == 0x31) {  // rdtsc
@@ -2831,15 +2863,51 @@ new file mode 100644
 +            }
 +            return;
 +        }
-+        if (digit == 0 || digit == 4) {  // fxsave/xsave xmm area
-+            std::vector<uint8_t> area(512, 0);
-+            std::memcpy(area.data(), &fpu_cw, 2);
-+            std::memcpy(area.data() + 2, &fpu_sw, 2);
++        // Standard-format XSAVE area (2432 bytes): legacy 512 +
++        // header 64 + AVX 256 @576 + opmask 64 @832 + ZMM_Hi256
++        // 512 @896 + Hi16_ZMM 1024 @1408; mask = EDX:EAX & 0xE7.
++        // Mirror of Python _xsave_area/_xrstor_area.
++        auto xsave_area = [&](uint64_t mask) {
++            std::vector<uint8_t> area(2432, 0);
++            mask &= 0xE7;
++            if (mask & 1) {
++                std::memcpy(area.data(), &fpu_cw, 2);
++                std::memcpy(area.data() + 2, &fpu_sw, 2);
++            }
 +            std::memcpy(area.data() + 24, &mxcsr, 4);
-+            for (int i = 0; i < 16; ++i)
-+                std::memcpy(area.data() + 160 + i * 16, ymm[i].w, 16);
++            if (mask & 2)
++                for (int i = 0; i < 16; ++i)
++                    std::memcpy(area.data() + 160 + i * 16, ymm[i].w,
++                                16);
++            std::memcpy(area.data() + 512, &mask, 8);  // XSTATE_BV
++            if (mask & 4)
++                for (int i = 0; i < 16; ++i)
++                    std::memcpy(area.data() + 576 + i * 16,
++                                reinterpret_cast<const uint8_t*>(
++                                    ymm[i].w) + 16, 16);
++            if (mask & 0x20)
++                for (int i = 0; i < 8; ++i)
++                    std::memcpy(area.data() + 832 + i * 8, &k[i], 8);
++            if (mask & 0x40)
++                for (int i = 0; i < 16; ++i)
++                    std::memcpy(area.data() + 896 + i * 32,
++                                reinterpret_cast<const uint8_t*>(
++                                    zmm[i].w) + 32, 32);
++            if (mask & 0x80)
++                for (int i = 0; i < 16; ++i)
++                    std::memcpy(area.data() + 1408 + i * 64,
++                                zmm[16 + i].w, 64);
++            return area;
++        };
++        uint64_t xmask = (reg[0] & 0xFFFFFFFFull) |
++                         ((reg[2] & 0xFFFFFFFFull) << 32);
++        if (digit == 0) {             // fxsave (legacy 512)
++            auto area = xsave_area(0x3);
 +            write(rm.where, area.data(), 512);
-+        } else if (digit == 1 || digit == 5) {
++        } else if (digit == 4 || (digit == 6 && prefix != 0x66)) {
++            auto area = xsave_area(xmask);   // xsave / xsaveopt
++            write(rm.where, area.data(), area.size());
++        } else if (digit == 1) {      // fxrstor
 +            auto area = read(rm.where, 512);
 +            std::memcpy(&fpu_cw, area.data(), 2);
 +            std::memcpy(&fpu_sw, area.data() + 2, 2);
@@ -2847,7 +2915,80 @@ new file mode 100644
 +            for (int i = 0; i < 16; ++i) {
 +                ymm[i] = Vec256{};
 +                std::memcpy(ymm[i].w, area.data() + 160 + i * 16, 16);
++                std::memcpy(zmm[i].w, ymm[i].w, 16);
 +            }
++        } else if (digit == 5) {      // xrstor
++            auto area = read(rm.where, 2432);
++            uint64_t mask = xmask & 0xE7, bv;
++            std::memcpy(&bv, area.data() + 512, 8);
++            bv &= 0xE7;
++            if (mask & 1) {
++                if (bv & 1) {
++                    std::memcpy(&fpu_cw, area.data(), 2);
++                    std::memcpy(&fpu_sw, area.data() + 2, 2);
++                } else {
++                    fpu_cw = 0x037F;
++                    fpu_sw = 0;
++                }
++            }
++            if (mask & 2) {
++                if (bv & 2)
++                    std::memcpy(&mxcsr, area.data() + 24, 4);
++                else
++                    mxcsr = 0x1F80;
++                for (int i = 0; i < 16; ++i) {
++                    uint8_t* dst =
++                        reinterpret_cast<uint8_t*>(ymm[i].w);
++                    if (bv & 2)
++                        std::memcpy(dst, area.data() + 160 + i * 16,
++                                    16);
++                    else
++                        std::memset(dst, 0, 16);
++                    std::memcpy(zmm[i].w, dst, 16);
++                }
++            }
++            if (mask & 4)
++                for (int i = 0; i < 16; ++i) {
++                    uint8_t* dst =
++                        reinterpret_cast<uint8_t*>(ymm[i].w) + 16;
++                    if (bv & 4)
++                        std::memcpy(dst, area.data() + 576 + i * 16,
++                                    16);
++                    else
++                        std::memset(dst, 0, 16);
++                    std::memcpy(
++                        reinterpret_cast<uint8_t*>(zmm[i].w) + 16,
++                        dst, 16);
++                }
++            if (mask & 0x20)
++                for (int i = 0; i < 8; ++i)
++                    k[i] = (bv & 0x20)
++                               ? [&] {
++                                     uint64_t v;
++                                     std::memcpy(
++                                         &v, area.data() + 832 + i * 8,
++                                         8);
++                                     return v;
++                                 }()
++                               : 0;
++            if (mask & 0x40)
++                for (int i = 0; i < 16; ++i) {
++                    uint8_t* dst =
++                        reinterpret_cast<uint8_t*>(zmm[i].w) + 32;
++                    if (bv & 0x40)
++                        std::memcpy(dst, area.data() + 896 + i * 32,
++                                    32);
++                    else
++                        std::memset(dst, 0, 32);
++                }
++            if (mask & 0x80)
++                for (int i = 0; i < 16; ++i) {
++                    if (bv & 0x80)
++                        std::memcpy(zmm[16 + i].w,
++                                    area.data() + 1408 + i * 64, 64);
++                    else
++                        zmm[16 + i] = Vec512{};
++                }
 +        } else if (digit == 2) mxcsr = (uint32_t)read_int(rm.where, 4);
 +        else if (digit == 3) write_int(rm.where, mxcsr, 4);
 +        return;
@@ -2873,6 +3014,1033 @@ new file mode 100644
 +double ld(const Vec256& v, int i) { return f64_of(lane(v, i, 8)); }
 +int64_t clampi(int64_t v, int64_t lo, int64_t hi) {
 +    return v < lo ? lo : v > hi ? hi : v;
++}
++// ---- GFNI / binary16 helpers (Python _gf_* / _h_*) -------------------
++// GF(2^8) multiply, AES polynomial x^8+x^4+x^3+x+1 (0x11B).
++int gf_mul8(int a, int b) {
++    int r = 0;
++    while (b) {
++        if (b & 1) r ^= a;
++        a = ((a << 1) ^ (a & 0x80 ? 0x1B : 0)) & 0xFF;
++        b >>= 1;
++    }
++    return r;
++}
++int gf_inv8(int a) {
++    if (a == 0) return 0;
++    int r = 1, base = a, e = 254;
++    while (e) {
++        if (e & 1) r = gf_mul8(r, base);
++        base = gf_mul8(base, base);
++        e >>= 1;
++    }
++    return r;
++}
++// One GF2P8AFFINEQB/INVQB byte: optional GF inverse, then output
++// bit (7-i) = parity(matrix byte i & x), XOR imm8 (native-verified
++// orientation, as Python).
++int gf_affine_byte(int x, uint64_t matrix_qword, int imm, bool inverse) {
++    if (inverse) x = gf_inv8(x);
++    int out = 0;
++    for (int i = 0; i < 8; ++i) {
++        int row = (int)((matrix_qword >> (8 * i)) & 0xFF);
++        if (__builtin_parity((unsigned)(row & x))) out |= 1 << (7 - i);
++    }
++    return out ^ imm;
++}
++// kind: 0 mul, 1 affine, 2 affineinv.  src1 = input bytes, src2 =
++// multiplier bytes (mul) or per-qword matrix (affine).
++void gfni_exec_bytes(int kind, const uint8_t* src1, const uint8_t* src2,
++                     uint8_t* out, int width_bytes, int imm) {
++    for (int base = 0; base < width_bytes; base += 8) {
++        uint64_t matrix = 0;
++        std::memcpy(&matrix, src2 + base, 8);
++        for (int k = 0; k < 8; ++k) {
++            int x = src1[base + k];
++            out[base + k] = (uint8_t)(kind == 0
++                ? gf_mul8(x, src2[base + k])
++                : gf_affine_byte(x, matrix, imm, kind == 2));
++        }
++    }
++}
++
++
++// ---- exact directed rounding (EVEX embedded rounding) -------------
++// Minimal magnitude bigint (little-endian words) so directed
++// rounding of binary32/64 add/sub/mul/div/FMA/sqrt/converts is
++// exact on every host (no long double, no fesetround: the guest
++// rounding mode must not leak into host arithmetic).  Only the
++// directed path (mode != 0) uses this; RN keeps the hardware
++// fast path.  Mirrors Python _round_fraction_to_bits & friends.
++// mode: 0 RNE, 1 RD (toward -inf), 2 RU (toward +inf), 3 RZ.
++struct Big {
++    std::vector<uint64_t> w;          // trimmed, empty = 0
++    void trim() {
++        while (!w.empty() && w.back() == 0) w.pop_back();
++    }
++    bool zero() const { return w.empty(); }
++    int bitlen() const {
++        if (w.empty()) return 0;
++        return (int)(w.size() - 1) * 64 +
++               64 - __builtin_clzll(w.back());
++    }
++    bool bit(int i) const {
++        size_t wi = (size_t)i / 64;
++        return wi < w.size() && ((w[wi] >> (i % 64)) & 1);
++    }
++};
++Big big_u128(__uint128_t v) {
++    Big b;
++    if (v) {
++        b.w.push_back((uint64_t)v);
++        if (v >> 64) b.w.push_back((uint64_t)(v >> 64));
++    }
++    return b;
++}
++int big_cmp(const Big& a, const Big& b) {
++    if (a.w.size() != b.w.size())
++        return a.w.size() > b.w.size() ? 1 : -1;
++    for (size_t i = a.w.size(); i-- > 0;)
++        if (a.w[i] != b.w[i]) return a.w[i] > b.w[i] ? 1 : -1;
++    return 0;
++}
++Big big_shl(const Big& a, int s) {
++    if (a.zero() || s == 0) return a;
++    Big r;
++    r.w.assign((size_t)s / 64, 0);
++    int bs = s % 64;
++    uint64_t carry = 0;
++    for (uint64_t x : a.w) {
++        r.w.push_back(bs ? (x << bs) | carry : x);
++        carry = bs ? x >> (64 - bs) : 0;
++    }
++    if (carry) r.w.push_back(carry);
++    r.trim();
++    return r;
++}
++Big big_shr(const Big& a, int s) {
++    Big r;
++    size_t ws = (size_t)s / 64;
++    int bs = s % 64;
++    for (size_t i = ws; i < a.w.size(); ++i) {
++        uint64_t lo = a.w[i] >> bs;
++        uint64_t hi = bs && i + 1 < a.w.size()
++                          ? a.w[i + 1] << (64 - bs)
++                          : 0;
++        r.w.push_back(lo | hi);
++    }
++    r.trim();
++    return r;
++}
++Big big_add(const Big& a, const Big& b) {
++    Big r;
++    __uint128_t carry = 0;
++    size_t n = std::max(a.w.size(), b.w.size());
++    for (size_t i = 0; i < n; ++i) {
++        __uint128_t s = carry + (i < a.w.size() ? a.w[i] : 0) +
++                        (i < b.w.size() ? b.w[i] : 0);
++        r.w.push_back((uint64_t)s);
++        carry = s >> 64;
++    }
++    if (carry) r.w.push_back((uint64_t)carry);
++    r.trim();
++    return r;
++}
++Big big_sub(const Big& a, const Big& b) {   // requires a >= b
++    Big r;
++    __int128 borrow = 0;
++    for (size_t i = 0; i < a.w.size(); ++i) {
++        __int128 d = (__int128)a.w[i] - borrow -
++                     (i < b.w.size() ? (__int128)b.w[i] : 0);
++        r.w.push_back((uint64_t)d);
++        borrow = d < 0 ? 1 : 0;
++    }
++    r.trim();
++    return r;
++}
++// Quotient/remainder by binary long division (sizes here are at
++// most a few thousand bits and directed rounding is rare).
++void big_divmod(const Big& n, const Big& d, Big& q, Big& r) {
++    q = Big();
++    r = Big();
++    for (int i = n.bitlen() - 1; i >= 0; --i) {
++        r = big_shl(r, 1);
++        if (n.bit(i)) {
++            if (r.w.empty()) r.w.push_back(0);
++            r.w[0] |= 1;
++        }
++        if (big_cmp(r, d) >= 0) {
++            r = big_sub(r, d);
++            size_t wi = (size_t)i / 64;
++            if (q.w.size() <= wi) q.w.resize(wi + 1, 0);
++            q.w[wi] |= 1ull << (i % 64);
++        }
++    }
++    q.trim();
++    r.trim();
++}
++bool round_up_mag(bool sign, int mode, uint64_t q_lsb, int cmp2) {
++    // cmp2: dropped remainder vs half ulp (-1/0/+1), remainder > 0
++    if (mode == 0) return cmp2 > 0 || (cmp2 == 0 && (q_lsb & 1));
++    if (mode == 1) return sign;               // toward -inf
++    if (mode == 2) return !sign;              // toward +inf
++    return false;                             // toward zero
++}
++// Round exact sign * mag * 2^exp to the format; returns bits.
++uint64_t round_exact_bits(bool sign, const Big& mag, int exp,
++                          int exp_bits, int frac_bits, int mode,
++                          bool neg_zero) {
++    uint64_t sign_bit = 1ull << (exp_bits + frac_bits);
++    int bias = (1 << (exp_bits - 1)) - 1;
++    int emax = bias, emin = 1 - bias;
++    uint64_t inf_bits = (uint64_t)((1 << exp_bits) - 1) << frac_bits;
++    auto overflow = [&]() {
++        bool saturate = mode == 3 || (mode == 1 && !sign) ||
++                        (mode == 2 && sign);
++        return (sign ? sign_bit : 0) |
++               (saturate ? inf_bits - 1 : inf_bits);
++    };
++    if (mag.zero()) return neg_zero ? sign_bit : 0;
++    int e = mag.bitlen() - 1 + exp;
++    if (e > emax) return overflow();
++    int ulp_exp = e >= emin ? e - frac_bits : emin - frac_bits;
++    int shift = exp - ulp_exp;        // q = mag * 2^shift, rounded
++    Big q;
++    int cmp2 = -2;                    // -2 = exact
++    if (shift >= 0) {
++        q = big_shl(mag, shift);
++    } else {
++        int s = -shift;
++        q = big_shr(mag, s);
++        Big rem = big_sub(mag, big_shl(q, s));
++        if (!rem.zero()) {
++            Big twice = big_shl(rem, 1);
++            Big den = big_shl(big_u128(1), s);
++            cmp2 = big_cmp(twice, den);
++        }
++    }
++    if (cmp2 != -2 &&
++        round_up_mag(sign, mode, q.w.empty() ? 0 : q.w[0] & 1, cmp2)) {
++        q = big_add(q, big_u128(1));
++        if (e >= emin && q.bitlen() > frac_bits + 1) {
++            q = big_shr(q, 1);
++            if (++e > emax) return overflow();
++        }
++    }
++    uint64_t qv = q.w.empty() ? 0 : q.w[0];
++    if (e >= emin)
++        return (sign ? sign_bit : 0) |
++               ((uint64_t)(e + bias) << frac_bits) |
++               (qv & ((1ull << frac_bits) - 1));
++    return (sign ? sign_bit : 0) | qv;
++}
++// Round exact sign * (num/den) * 2^exp to the format.
++uint64_t round_rational_bits(bool sign, const Big& num,
++                             const Big& den, int exp, int exp_bits,
++                             int frac_bits, int mode, bool neg_zero) {
++    uint64_t sign_bit = 1ull << (exp_bits + frac_bits);
++    int bias = (1 << (exp_bits - 1)) - 1;
++    int emax = bias, emin = 1 - bias;
++    uint64_t inf_bits = (uint64_t)((1 << exp_bits) - 1) << frac_bits;
++    auto overflow = [&]() {
++        bool saturate = mode == 3 || (mode == 1 && !sign) ||
++                        (mode == 2 && sign);
++        return (sign ? sign_bit : 0) |
++               (saturate ? inf_bits - 1 : inf_bits);
++    };
++    if (num.zero()) return neg_zero ? sign_bit : 0;
++    // e with 2^e <= num/den * 2^exp < 2^(e+1)
++    int e = num.bitlen() - den.bitlen() + exp;
++    auto ge_pow2 = [&](int ee) {
++        int t = exp - ee;
++        if (t >= 0) return big_cmp(big_shl(num, t), den) >= 0;
++        return big_cmp(num, big_shl(den, -t)) >= 0;
++    };
++    while (!ge_pow2(e)) --e;
++    while (ge_pow2(e + 1)) ++e;
++    if (e > emax) return overflow();
++    int ulp_exp = e >= emin ? e - frac_bits : emin - frac_bits;
++    int t = exp - ulp_exp;
++    Big n2 = t >= 0 ? big_shl(num, t) : num;
++    Big d2 = t >= 0 ? den : big_shl(den, -t);
++    Big q, r;
++    big_divmod(n2, d2, q, r);
++    if (!r.zero() &&
++        round_up_mag(sign, mode, q.w.empty() ? 0 : q.w[0] & 1,
++                     big_cmp(big_shl(r, 1), d2))) {
++        q = big_add(q, big_u128(1));
++        if (e >= emin && q.bitlen() > frac_bits + 1) {
++            q = big_shr(q, 1);
++            if (++e > emax) return overflow();
++        }
++    }
++    uint64_t qv = q.w.empty() ? 0 : q.w[0];
++    if (e >= emin)
++        return (sign ? sign_bit : 0) |
++               ((uint64_t)(e + bias) << frac_bits) |
++               (qv & ((1ull << frac_bits) - 1));
++    return (sign ? sign_bit : 0) | qv;
++}
++struct FpParts {
++    bool sign;
++    uint64_t mant;                    // integer mantissa
++    int exp;                          // value = mant * 2^exp
++    bool inf, nan;
++};
++FpParts fp_parts(uint64_t bits, bool pd) {
++    int frac_bits = pd ? 52 : 23;
++    int exp_bits = pd ? 11 : 8;
++    int bias = pd ? 1023 : 127;
++    bool sign = (bits >> (exp_bits + frac_bits)) & 1;
++    int e = (int)((bits >> frac_bits) & ((1ull << exp_bits) - 1));
++    uint64_t frac = bits & ((1ull << frac_bits) - 1);
++    if (e == (1 << exp_bits) - 1)
++        return {sign, frac, 0, frac == 0, frac != 0};
++    if (e == 0)
++        return {sign, frac, 1 - bias - frac_bits, false, false};
++    return {sign, frac | (1ull << frac_bits), e - bias - frac_bits,
++            false, false};
++}
++// Signed exact sum of two terms sign_i * mag_i * 2^exp_i, rounded.
++uint64_t round_sum2_bits(bool s1, const Big& m1, int e1, bool s2,
++                         const Big& m2, int e2, int exp_bits,
++                         int frac_bits, int mode, bool neg_zero) {
++    int e = std::min(e1, e2);
++    Big a = big_shl(m1, e1 - e), b = big_shl(m2, e2 - e);
++    if (s1 == s2)
++        return round_exact_bits(s1, big_add(a, b), e, exp_bits,
++                                frac_bits, mode, neg_zero);
++    int cmp = big_cmp(a, b);
++    if (cmp == 0)
++        return round_exact_bits(false, Big(), 0, exp_bits, frac_bits,
++                                mode, neg_zero);
++    if (cmp > 0)
++        return round_exact_bits(s1, big_sub(a, b), e, exp_bits,
++                                frac_bits, mode, false);
++    return round_exact_bits(s2, big_sub(b, a), e, exp_bits,
++                            frac_bits, mode, false);
++}
++// One directed add/sub/mul/div lane on raw bits (Python
++// _fp_arith_lane).  op: 0 add, 1 sub, 2 mul, 3 div.
++uint64_t fp_arith_lane_bits(int op, uint64_t xb, uint64_t yb, bool pd,
++                            int mode) {
++    int exp_bits = pd ? 11 : 8, frac_bits = pd ? 52 : 23;
++    uint64_t sign_bit = 1ull << (exp_bits + frac_bits);
++    uint64_t inf_bits = (uint64_t)((1 << exp_bits) - 1) << frac_bits;
++    uint64_t qnan = inf_bits | (1ull << (frac_bits - 1));
++    FpParts x = fp_parts(xb, pd), y = fp_parts(yb, pd);
++    if (x.nan || y.nan) return qnan;
++    if (op == 0 || op == 1) {
++        bool y_sign = y.sign != (op == 1);
++        if (x.inf || y.inf) {
++            if (x.inf && y.inf && x.sign != y_sign) return qnan;
++            return x.inf ? xb : (yb ^ (op == 1 ? sign_bit : 0));
++        }
++        bool neg_zero = (x.sign && y_sign) ||
++                        (mode == 1 && x.sign != y_sign);
++        return round_sum2_bits(x.sign, big_u128(x.mant), x.exp,
++                               y_sign, big_u128(y.mant), y.exp,
++                               exp_bits, frac_bits, mode, neg_zero);
++    }
++    bool sign = x.sign != y.sign;
++    if (op == 2) {
++        if (x.inf || y.inf) {
++            if (x.mant == 0 || y.mant == 0) return qnan;
++            return (sign ? sign_bit : 0) | inf_bits;
++        }
++        return round_exact_bits(
++            sign, big_u128((__uint128_t)x.mant * y.mant),
++            x.exp + y.exp, exp_bits, frac_bits, mode, sign);
++    }
++    if (x.inf && y.inf) return qnan;
++    if (x.inf) return (sign ? sign_bit : 0) | inf_bits;
++    if (y.inf) return sign ? sign_bit : 0;
++    if (y.mant == 0)
++        return x.mant == 0 ? qnan
++                           : (sign ? sign_bit : 0) | inf_bits;
++    return round_rational_bits(sign, big_u128(x.mant),
++                               big_u128(y.mant), x.exp - y.exp,
++                               exp_bits, frac_bits, mode, sign);
++}
++// Correctly rounded sqrt on raw bits under mode (Python
++// _fp_sqrt_lane): candidate from hardware sqrt, exact neighbour
++// selection by squared comparison.
++uint64_t fp_sqrt_lane_bits(uint64_t yb, bool pd, int mode) {
++    int exp_bits = pd ? 11 : 8, frac_bits = pd ? 52 : 23;
++    uint64_t inf_bits = (uint64_t)((1 << exp_bits) - 1) << frac_bits;
++    uint64_t qnan = inf_bits | (1ull << (frac_bits - 1));
++    FpParts y = fp_parts(yb, pd);
++    if (y.nan) return qnan;
++    if (y.sign && y.mant) return qnan;
++    if (y.mant == 0 || y.inf) return yb;
++    double yv = pd ? f64_of(yb) : (double)f32_of((uint32_t)yb);
++    uint64_t cand = pd ? bits_of(std::sqrt(yv))
++                       : bits_of((float)std::sqrt(yv));
++    uint64_t best = 0;
++    bool have = false;
++    for (int delta = -3; delta <= 3; ++delta) {
++        int64_t tb = (int64_t)cand + delta;
++        if (tb <= 0 || (uint64_t)tb >= inf_bits) continue;
++        FpParts t = fp_parts((uint64_t)tb, pd);
++        Big sq = big_u128((__uint128_t)t.mant * t.mant);
++        int sq_exp = 2 * t.exp;
++        int e = std::min(sq_exp, y.exp);
++        int cmp = big_cmp(big_shl(sq, sq_exp - e),
++                          big_shl(big_u128(y.mant), y.exp - e));
++        if (mode == 1 || mode == 3) {         // largest <= sqrt
++            if (cmp <= 0 && (!have || (uint64_t)tb > best)) {
++                best = (uint64_t)tb;
++                have = true;
++            }
++        } else if (mode == 2) {               // smallest >= sqrt
++            if (cmp >= 0 && (!have || (uint64_t)tb < best)) {
++                best = (uint64_t)tb;
++                have = true;
++            }
++        } else if (!have) {
++            best = (uint64_t)tb;
++            have = true;
++        } else {
++            // RNE via squared midpoint against current best
++            FpParts b = fp_parts(best, pd);
++            int me = std::min(t.exp, b.exp);
++            Big s = big_add(big_shl(big_u128(t.mant), t.exp - me),
++                            big_shl(big_u128(b.mant), b.exp - me));
++            // mid2 = s^2 * 2^(2me-2); compare y against it
++            Big s2;
++            {
++                // s fits in 128 bits (two <=53-bit mantissas
++                // aligned within a few ulps)
++                __uint128_t sv = s.w.empty() ? 0 : s.w[0];
++                if (s.w.size() > 1) sv |= (__uint128_t)s.w[1] << 64;
++                s2 = big_u128(sv * sv);
++            }
++            int e2 = std::min(2 * me - 2, y.exp);
++            int mcmp = big_cmp(
++                big_shl(big_u128(y.mant), y.exp - e2),
++                big_shl(s2, 2 * me - 2 - e2));
++            if (((uint64_t)tb > best && mcmp > 0) ||
++                ((uint64_t)tb < best && mcmp < 0) ||
++                (mcmp == 0 && !(tb & 1) && (best & 1)))
++                best = (uint64_t)tb;
++        }
++    }
++    return best;
++}
++// Round a finite double to an integer under mode; false when the
++// rounded value falls outside [lo, hi] (caller substitutes the
++// indefinite value).  Exact: the double is decomposed, never
++// re-rounded through host FP.
++bool round_int_mode_range(double val, int mode, int64_t lo,
++                          int64_t hi, int64_t& out) {
++    FpParts p = fp_parts(bits_of(val), true);
++    if (p.inf || p.nan) return false;
++    Big mag = big_u128(p.mant);
++    Big q;
++    int cmp2 = -2;
++    if (p.exp >= 0) {
++        q = big_shl(mag, p.exp);
++    } else {
++        int s = -p.exp;
++        q = big_shr(mag, s);
++        Big rem = big_sub(mag, big_shl(q, s));
++        if (!rem.zero())
++            cmp2 = big_cmp(big_shl(rem, 1), big_shl(big_u128(1), s));
++    }
++    if (cmp2 != -2 &&
++        round_up_mag(p.sign, mode, q.w.empty() ? 0 : q.w[0] & 1,
++                     cmp2))
++        q = big_add(q, big_u128(1));
++    if (q.bitlen() > 63) return false;
++    uint64_t qv = q.w.empty() ? 0 : q.w[0];
++    __int128 v = p.sign ? -(__int128)qv : (__int128)qv;
++    if (v < lo || v > hi) return false;
++    out = (int64_t)v;
++    return true;
++}
++
++// Binary16 exact arithmetic.  Finite values are decomposed as
++// mant * 2^exp with integer mantissa and every operation rounds
++// once from the exact integer/rational result (Python Fraction
++// path), so results do not depend on host long double width.
++// Rounding mode: 0 RNE, 1 toward -inf, 2 toward +inf, 3 toward
++// zero.  NaN inputs are quieted and propagated src1-first;
++// invalid operations produce QNaN 0x7E00 (Python convention).
++bool h_is_nan(uint16_t bits) {
++    return (bits & 0x7C00) == 0x7C00 && (bits & 0x03FF) != 0;
++}
++bool h_is_inf(uint16_t bits) { return (bits & 0x7FFF) == 0x7C00; }
++struct HParts {
++    bool sign; uint32_t mant; int exp;  // value = mant * 2^exp
++};
++HParts h_parts(uint16_t bits) {
++    int e = (bits >> 10) & 0x1F, frac = bits & 0x3FF;
++    if (e == 0) return {(bits & 0x8000) != 0, (uint32_t)frac, -24};
++    return {(bits & 0x8000) != 0, (uint32_t)(0x400 | frac), e - 25};
++}
++double h_to_double(uint16_t bits) {
++    // Exact value; NaN canonicalizes to sign|QNaN like Python
++    // struct '<e' unpack.
++    uint64_t sign = (uint64_t)(bits & 0x8000) << 48;
++    int e = (bits >> 10) & 0x1F, frac = bits & 0x3FF;
++    if (e == 0x1F)
++        return f64_of(sign | (frac ? 0x7FF8000000000000ull
++                                    : 0x7FF0000000000000ull));
++    if (e == 0) {
++        if (!frac) return f64_of(sign);
++        int m = frac, ee = -14;
++        while (!(m & 0x400)) { m <<= 1; ee -= 1; }
++        return f64_of(sign | ((uint64_t)(ee + 1023) << 52) |
++                      ((uint64_t)(m & 0x3FF) << 42));
++    }
++    return f64_of(sign | ((uint64_t)(e - 15 + 1023) << 52) |
++                  ((uint64_t)frac << 42));
++}
++int u128_bitlen(__uint128_t v) {
++    int n = 0;
++    while (v) { ++n; v >>= 1; }
++    return n;
++}
++// Whether the kept magnitude q increments, given a nonzero dropped
++// remainder whose doubled value compares cmp2 (-1/0/1) against one
++// kept ulp.
++bool h_round_up(uint64_t q, int cmp2, bool sign, int mode) {
++    if (mode == 0) return cmp2 > 0 || (cmp2 == 0 && (q & 1));
++    if (mode == 1) return sign;        // toward -inf
++    if (mode == 2) return !sign;       // toward +inf
++    return false;                      // toward zero
++}
++uint16_t h_overflow_bits(bool sign, int mode) {
++    // Directed modes saturate to the largest finite on the side
++    // away from the rounding direction (Python).
++    if (mode == 3 || (mode == 1 && !sign) || (mode == 2 && sign))
++        return (uint16_t)((sign ? 0x8000 : 0) | 0x7BFF);
++    return (uint16_t)((sign ? 0x8000 : 0) | 0x7C00);
++}
++// Round exact sign * mant * 2^exp once to binary16.
++uint16_t h_round_exact(bool sign, __uint128_t mant, int exp,
++                       bool neg_zero, int mode = 0) {
++    if (mant == 0) return neg_zero ? 0x8000 : 0;
++    int bl = u128_bitlen(mant);
++    int e = bl - 1 + exp;              // floor(log2(value))
++    if (e > 15) return h_overflow_bits(sign, mode);
++    uint64_t q;
++    if (e >= -14) {
++        int s = bl - 11;               // drop to 11 significand bits
++        if (s <= 0) {
++            q = (uint64_t)(mant << (-s));
++        } else {
++            q = (uint64_t)(mant >> s);
++            __uint128_t r = mant & (((__uint128_t)1 << s) - 1);
++            if (r) {
++                __uint128_t twice = r << 1, den = (__uint128_t)1 << s;
++                int cmp2 = twice > den ? 1 : twice == den ? 0 : -1;
++                if (h_round_up(q, cmp2, sign, mode)) {
++                    q += 1;
++                    if (q >> 11) {
++                        q >>= 1;
++                        if (++e > 15)
++                            return h_overflow_bits(sign, mode);
++                    }
++                }
++            }
++        }
++        return (uint16_t)((sign ? 0x8000 : 0) | ((e + 15) << 10) |
++                          (q & 0x3FF));
++    }
++    // subnormal / underflow: ulp is 2^-24
++    int s = -(exp + 24);               // mant >> s, with remainder
++    if (s <= 0) {
++        q = (uint64_t)(mant << (-s));
++    } else if (s >= 127) {
++        q = 0;                         // remainder far below half ulp
++        if (h_round_up(q, -1, sign, mode)) q = 1;
++    } else {
++        q = (uint64_t)(mant >> s);
++        __uint128_t r = mant & (((__uint128_t)1 << s) - 1);
++        if (r) {
++            __uint128_t twice = r << 1, den = (__uint128_t)1 << s;
++            int cmp2 = twice > den ? 1 : twice == den ? 0 : -1;
++            if (h_round_up(q, cmp2, sign, mode)) q += 1;
++        }
++    }
++    return (uint16_t)((sign ? 0x8000 : 0) | q);
++}
++// Round exact sign * (num/den) * 2^exp once to binary16.
++uint16_t h_round_rational(bool sign, __uint128_t num, __uint128_t den,
++                          int exp, bool neg_zero, int mode = 0) {
++    if (num == 0) return neg_zero ? 0x8000 : 0;
++    int e = u128_bitlen(num) - u128_bitlen(den) + exp;
++    // adjust: value in [2^e, 2^(e+1))?
++    auto ge_pow2 = [&](int ee) {       // num/den*2^exp >= 2^ee ?
++        int t = exp - ee;
++        if (t >= 0) return (num << t) >= den;
++        return num >= (den << (-t));
++    };
++    while (!ge_pow2(e)) --e;
++    while (ge_pow2(e + 1)) ++e;
++    if (e > 15) return h_overflow_bits(sign, mode);
++    int ulp_exp = e >= -14 ? e - 10 : -24;
++    int t = exp - ulp_exp;
++    __uint128_t n2 = num, d2 = den;
++    if (t >= 0) n2 <<= t; else d2 <<= (-t);
++    uint64_t q = (uint64_t)(n2 / d2);
++    __uint128_t r = n2 % d2;
++    if (r) {
++        __uint128_t twice = r << 1;
++        int cmp2 = twice > d2 ? 1 : twice == d2 ? 0 : -1;
++        if (h_round_up(q, cmp2, sign, mode)) {
++            q += 1;
++            if (e >= -14 && (q >> 11)) {
++                q >>= 1;
++                if (++e > 15)
++                    return h_overflow_bits(sign, mode);
++            }
++        }
++    }
++    if (e >= -14)
++        return (uint16_t)((sign ? 0x8000 : 0) | ((e + 15) << 10) |
++                          (q & 0x3FF));
++    return (uint16_t)((sign ? 0x8000 : 0) | q);
++}
++uint16_t h_from_f64_bits(uint64_t fb, int mode = 0) {
++    bool sign = (fb >> 63) != 0;
++    int e = (int)((fb >> 52) & 0x7FF);
++    uint64_t frac = fb & ((1ull << 52) - 1);
++    if (e == 0x7FF)
++        return frac ? 0x7E00 : (uint16_t)((sign ? 0x8000 : 0) | 0x7C00);
++    if (e == 0)
++        return h_round_exact(sign, frac, -1074, sign, mode);
++    return h_round_exact(sign, frac | (1ull << 52), e - 1023 - 52,
++                         sign, mode);
++}
++uint16_t h_from_f32_bits(uint32_t fb, int mode = 0) {
++    bool sign = (fb >> 31) != 0;
++    int e = (int)((fb >> 23) & 0xFF);
++    uint32_t frac = fb & 0x7FFFFF;
++    if (e == 0xFF)
++        return frac ? 0x7E00 : (uint16_t)((sign ? 0x8000 : 0) | 0x7C00);
++    if (e == 0)
++        return h_round_exact(sign, frac, -149, sign, mode);
++    return h_round_exact(sign, frac | (1u << 23), e - 127 - 23,
++                         sign, mode);
++}
++uint16_t h_from_i64(int64_t v, int mode = 0) {
++    bool sign = v < 0;
++    uint64_t m = sign ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;
++    return h_round_exact(sign, m, 0, false, mode);
++}
++uint16_t h_from_u64(uint64_t v, int mode = 0) {
++    return h_round_exact(false, v, 0, false, mode);
++}
++// Compare m1*2^e1 vs m2*2^e2 (magnitudes, m > 0): -1/0/1.
++int cmp_exact(__uint128_t m1, int e1, __uint128_t m2, int e2) {
++    int b1 = u128_bitlen(m1) + e1, b2 = u128_bitlen(m2) + e2;
++    if (b1 != b2) return b1 > b2 ? 1 : -1;
++    int s = e1 - e2;
++    __uint128_t a = m1, b = m2;
++    if (s > 0) a <<= s; else b <<= (-s);
++    return a > b ? 1 : a < b ? -1 : 0;
++}
++// op: 0 add, 1 sub, 2 mul, 3 div, 4 min, 5 max (Python _h_arith).
++uint16_t h_arith(int op, uint16_t a_bits, uint16_t b_bits,
++                 int mode = 0) {
++    if (h_is_nan(a_bits)) return (uint16_t)(a_bits | 0x0200);
++    if (h_is_nan(b_bits)) return (uint16_t)(b_bits | 0x0200);
++    HParts a = h_parts(a_bits), b = h_parts(b_bits);
++    bool a_inf = h_is_inf(a_bits), b_inf = h_is_inf(b_bits);
++    if (op == 4 || op == 5) {
++        double av = h_to_double(a_bits), bv = h_to_double(b_bits);
++        if (av == bv) return b_bits;   // equal (incl. +/-0): src2
++        bool pick_a = op == 4 ? av < bv : av > bv;
++        return pick_a ? a_bits : b_bits;
++    }
++    if (op == 0 || op == 1) {
++        bool b_sign = b.sign != (op == 1);
++        if (a_inf || b_inf) {
++            if (a_inf && b_inf && a.sign != b_sign) return 0x7E00;
++            return a_inf ? a_bits
++                         : (uint16_t)(b_bits ^ (op == 1 ? 0x8000 : 0));
++        }
++        int e = std::min(a.exp, b.exp);
++        __int128 m = (__int128)(a.sign ? -(__int128)a.mant
++                                        : (__int128)a.mant) << (a.exp - e);
++        m += (__int128)(b_sign ? -(__int128)b.mant
++                               : (__int128)b.mant) << (b.exp - e);
++        if (m == 0) {
++            bool neg_zero = (a.sign && b_sign) ||
++                            (mode == 1 && a.sign != b_sign);
++            return neg_zero ? 0x8000 : 0;
++        }
++        return h_round_exact(m < 0, m < 0 ? (__uint128_t)(-m)
++                                          : (__uint128_t)m,
++                             e, false, mode);
++    }
++    bool sign = a.sign != b.sign;
++    if (op == 2) {
++        if (a_inf || b_inf) {
++            if (a.mant == 0 || b.mant == 0) return 0x7E00;
++            return (uint16_t)((sign ? 0x8000 : 0) | 0x7C00);
++        }
++        return h_round_exact(sign, (__uint128_t)a.mant * b.mant,
++                             a.exp + b.exp, sign, mode);
++    }
++    // div
++    if (a_inf && b_inf) return 0x7E00;
++    if (a_inf) return (uint16_t)((sign ? 0x8000 : 0) | 0x7C00);
++    if (b_inf) return sign ? 0x8000 : 0;
++    if (b.mant == 0)
++        return a.mant == 0 ? 0x7E00
++                           : (uint16_t)((sign ? 0x8000 : 0) | 0x7C00);
++    return h_round_rational(sign, a.mant, b.mant, a.exp - b.exp,
++                            sign, mode);
++}
++// op: 0 sqrt, 1 rcp, 2 rsqrt, 3 getexp (Python _h_unary; rcp/rsqrt
++// exact-rounded, not the hardware approximation).
++uint16_t h_unary(int op, uint16_t a_bits, int mode = 0) {
++    if (h_is_nan(a_bits)) return (uint16_t)(a_bits | 0x0200);
++    HParts a = h_parts(a_bits);
++    bool inf = h_is_inf(a_bits);
++    if (op == 0) {                     // sqrt
++        if (a.sign && a.mant) return 0x7E00;
++        if (a.mant == 0 || inf) return a_bits;
++        uint16_t cand = h_from_f64_bits(
++            bits_of(std::sqrt(h_to_double(a_bits))));
++        int best = -1;
++        for (int delta = -3; delta <= 3; ++delta) {
++            int trial = (int)cand + delta;
++            if (trial <= 0 || trial >= 0x7C00) continue;
++            HParts tv = h_parts((uint16_t)trial);
++            // compare trial^2 against a exactly
++            int sq_cmp = cmp_exact((__uint128_t)tv.mant * tv.mant,
++                                   2 * tv.exp, a.mant, a.exp);
++            if (mode == 1 || mode == 3) {     // largest <= sqrt
++                if (sq_cmp <= 0 && trial > best) best = trial;
++                continue;
++            }
++            if (mode == 2) {                  // smallest >= sqrt
++                if (sq_cmp >= 0 && (best < 0 || trial < best))
++                    best = trial;
++                continue;
++            }
++            if (best < 0) {
++                best = trial;
++                continue;
++            }
++            HParts bv = h_parts((uint16_t)best);
++            int e = std::min(tv.exp, bv.exp);
++            __uint128_t s = ((__uint128_t)tv.mant << (tv.exp - e)) +
++                            ((__uint128_t)bv.mant << (bv.exp - e));
++            // mid2 = ((tv+bv)/2)^2 = s^2 * 2^(2e-2); compare a
++            int cmp = cmp_exact(a.mant, a.exp, s * s, 2 * e - 2);
++            if ((trial > best && cmp > 0) ||
++                (trial < best && cmp < 0) ||
++                (cmp == 0 && !(trial & 1) && (best & 1)))
++                best = trial;
++        }
++        return (uint16_t)best;
++    }
++    if (op == 1) {                     // rcp
++        if (a.mant == 0)
++            return (uint16_t)((a.sign ? 0x8000 : 0) | 0x7C00);
++        if (inf) return a.sign ? 0x8000 : 0;
++        return h_round_rational(a.sign, 1, a.mant, -a.exp, a.sign);
++    }
++    if (op == 2) {                     // rsqrt
++        if (a.sign && a.mant) return 0x7E00;
++        if (a.mant == 0)
++            return (uint16_t)((a.sign ? 0x8000 : 0) | 0x7C00);
++        if (inf) return 0;
++        uint16_t cand = h_from_f64_bits(bits_of(
++            1.0 / std::sqrt(h_to_double(a_bits))));
++        uint16_t best = cand;
++        for (int delta : {-2, -1, 1, 2}) {
++            int trial = (int)cand + delta;
++            if (trial <= 0 || trial >= 0x7C00) continue;
++            HParts tv = h_parts((uint16_t)trial);
++            HParts bv = h_parts(best);
++            int e = std::min(tv.exp, bv.exp);
++            __uint128_t s = ((__uint128_t)tv.mant << (tv.exp - e)) +
++                            ((__uint128_t)bv.mant << (bv.exp - e));
++            // threshold = 1/mid^2; a vs threshold <=>
++            // a * s^2 * 2^(2e-2) vs 1
++            int cmp = cmp_exact((__uint128_t)a.mant * s * s,
++                                a.exp + 2 * e - 2, 1, 0);
++            if ((trial > best && cmp < 0) ||
++                (trial < best && cmp > 0))
++                best = (uint16_t)trial;
++        }
++        return best;
++    }
++    // getexp
++    if (inf) return 0x7C00;
++    if (a.mant == 0) return 0xFC00;
++    int e = u128_bitlen(a.mant) - 1 + a.exp;
++    return h_from_i64(e);
++}
++uint16_t h_fma(uint16_t a_bits, uint16_t b_bits, uint16_t c_bits,
++               bool negate_prod = false, bool subtract = false,
++               int mode = 0) {
++    if (h_is_nan(a_bits)) return (uint16_t)(a_bits | 0x0200);
++    if (h_is_nan(b_bits)) return (uint16_t)(b_bits | 0x0200);
++    if (h_is_nan(c_bits)) return (uint16_t)(c_bits | 0x0200);
++    HParts a = h_parts(a_bits), b = h_parts(b_bits), c = h_parts(c_bits);
++    bool prod_sign = (a.sign != b.sign) != negate_prod;
++    bool add_sign = c.sign != subtract;
++    if (h_is_inf(a_bits) || h_is_inf(b_bits)) {
++        if (a.mant == 0 || b.mant == 0) return 0x7E00;
++        if (h_is_inf(c_bits) && add_sign != prod_sign) return 0x7E00;
++        return (uint16_t)((prod_sign ? 0x8000 : 0) | 0x7C00);
++    }
++    if (h_is_inf(c_bits))
++        return (uint16_t)((c_bits ^ (subtract ? 0x8000 : 0)) & 0xFFFF);
++    __uint128_t prod = (__uint128_t)a.mant * b.mant;
++    int prod_exp = a.exp + b.exp;
++    int e = std::min(prod_exp, c.exp);
++    __int128 m = (__int128)(prod_sign ? -(__int128)prod
++                                      : (__int128)prod) << (prod_exp - e);
++    m += (__int128)(add_sign ? -(__int128)c.mant
++                             : (__int128)c.mant) << (c.exp - e);
++    if (m == 0) {
++        bool neg_zero = (prod_sign && add_sign) ||
++                        (mode == 1 && prod_sign != add_sign);
++        return neg_zero ? 0x8000 : 0;
++    }
++    return h_round_exact(m < 0, m < 0 ? (__uint128_t)(-m)
++                                      : (__uint128_t)m,
++                         e, false, mode);
++}
++uint16_t h_getmant(uint16_t bits, int imm) {
++    if (h_is_nan(bits)) return (uint16_t)(bits | 0x0200);
++    int sign = bits & 0x8000;
++    int exp = (bits >> 10) & 0x1F, frac = bits & 0x3FF;
++    int sc = (imm >> 2) & 3, interv = imm & 3;
++    int out_sign = (sc & 1) ? 0 : sign;
++    if (exp == 0x1F || (exp == 0 && frac == 0)) {
++        if (sign && (sc & 2) && exp == 0x1F) return 0x7E00;
++        return (uint16_t)(out_sign | 0x3C00);   // +/-1.0
++    }
++    if (sign && (sc & 2)) return 0x7E00;
++    int e;
++    if (exp == 0) {
++        e = -14;
++        int f = frac;
++        while (!(f & 0x400)) { f <<= 1; e -= 1; }
++        frac = f & 0x3FF;
++    } else {
++        e = exp - 15;
++    }
++    int out_exp = interv == 0 ? 15
++                  : interv == 1 ? (e & 1 ? 14 : 15)
++                  : interv == 2 ? 14
++                                : (frac & 0x200 ? 14 : 15);
++    return (uint16_t)(out_sign | (out_exp << 10) | frac);
++}
++uint16_t h_reduce(uint16_t bits, int imm) {
++    if (h_is_nan(bits)) return (uint16_t)(bits | 0x0200);
++    if (h_is_inf(bits)) return 0;      // +/-inf -> +0
++    int mode = (imm & 4) ? 0 : imm & 3;
++    int m = (imm >> 4) & 0xF;
++    HParts a = h_parts(bits);
++    // r = round_mode(x * 2^m) as a signed integer; x*2^m =
++    // mant * 2^(exp+m).  exact = x - r*2^-m, computed exactly.
++    int shift = a.exp + m;
++    __int128 r;
++    if (a.mant == 0) {
++        r = 0;
++    } else if (shift >= 0) {
++        r = (__int128)a.mant << shift;
++        if (a.sign) r = -r;
++    } else {
++        int s = -shift;
++        uint64_t q = s >= 32 ? 0 : a.mant >> s;
++        uint64_t rem = s >= 32 ? a.mant
++                               : a.mant & ((1ull << s) - 1);
++        bool up = false;
++        if (rem) {
++            if (mode == 0) {
++                uint64_t half = 1ull << (s - 1);
++                up = rem > half || (rem == half && (q & 1));
++            } else if (mode == 1) up = a.sign;
++            else if (mode == 2) up = !a.sign;
++        }
++        r = (__int128)(q + (up ? 1 : 0));
++        if (a.sign) r = -r;
++    }
++    // exact = mant*2^exp - r*2^-m; common exponent min(exp, -m)
++    int e = std::min(a.exp, -m);
++    __int128 exact = (__int128)(a.sign ? -(__int128)a.mant
++                                       : (__int128)a.mant) << (a.exp - e);
++    exact -= r << (-m - e);
++    return h_round_exact(exact < 0,
++                         exact < 0 ? (__uint128_t)(-exact)
++                                   : (__uint128_t)exact,
++                         e, mode == 1, mode);
++}
++// One complex pair (a+bi)*(c+di) or times conjugate (c-di),
++// optionally accumulated; rounding at each FMA boundary, multiply
++// form's first step is a plain product (Python _h_complex_pair).
++void h_complex_pair(uint16_t a, uint16_t b, uint16_t c, uint16_t d,
++                    uint16_t acc_re, uint16_t acc_im, bool conjugate,
++                    bool accumulate, uint16_t& re, uint16_t& im,
++                    int mode = 0) {
++    uint16_t tmp_re = accumulate ? h_fma(a, c, acc_re, false, false,
++                                         mode)
++                                 : h_arith(2, a, c, mode);
++    uint16_t tmp_im = accumulate ? h_fma(b, c, acc_im, false, false,
++                                         mode)
++                                 : h_arith(2, b, c, mode);
++    if (conjugate) {
++        re = h_fma(b, d, tmp_re, false, false, mode);
++        im = h_fma(a, d, tmp_im, true, false, mode);
++    } else {
++        re = h_fma(b, d, tmp_re, true, false, mode);
++        im = h_fma(a, d, tmp_im, false, false, mode);
++    }
++}
++uint16_t h_scalef(uint16_t a_bits, uint16_t b_bits,
++                  int mode = 0) {
++    if (h_is_nan(a_bits)) return (uint16_t)(a_bits | 0x0200);
++    if (h_is_nan(b_bits)) return (uint16_t)(b_bits | 0x0200);
++    HParts a = h_parts(a_bits), b = h_parts(b_bits);
++    if (h_is_inf(a_bits) || a.mant == 0) return a_bits;
++    if (h_is_inf(b_bits)) {
++        if (!b.sign)
++            return (uint16_t)((a_bits & 0x8000) | 0x7C00);
++        return (uint16_t)(a_bits & 0x8000);
++    }
++    int64_t exp_floor;
++    if (b.mant == 0) exp_floor = 0;
++    else if (b.exp >= 0) {
++        exp_floor = (int64_t)b.mant << b.exp;
++        if (b.sign) exp_floor = -exp_floor;
++    } else {
++        int s = -b.exp;
++        uint64_t q = s >= 32 ? 0 : b.mant >> s;
++        uint64_t rem = s >= 32 ? b.mant : b.mant & ((1ull << s) - 1);
++        exp_floor = b.sign ? -(int64_t)(q + (rem ? 1 : 0))
++                           : (int64_t)q;
++    }
++    return h_round_exact(a.sign, a.mant,
++                         a.exp + (int)exp_floor, a.sign, mode);
++}
++uint16_t h_rndscale(uint16_t bits, int mode, int frac_bits) {
++    if (h_is_nan(bits)) return (uint16_t)(bits | 0x0200);
++    HParts a = h_parts(bits);
++    if (h_is_inf(bits) || a.mant == 0) return bits;
++    // r = round_mode(x * 2^frac_bits); result r * 2^-frac_bits
++    int shift = a.exp + frac_bits;
++    __int128 r;
++    if (shift >= 0) {
++        r = (__int128)a.mant << shift;
++        if (a.sign) r = -r;
++    } else {
++        int s = -shift;
++        uint64_t q = s >= 32 ? 0 : a.mant >> s;
++        uint64_t rem = s >= 32 ? a.mant
++                               : a.mant & ((1ull << s) - 1);
++        bool up = false;
++        if (rem) {
++            if (mode == 0) {
++                uint64_t half = 1ull << (s - 1);
++                up = rem > half || (rem == half && (q & 1));
++            } else if (mode == 1) up = a.sign;
++            else if (mode == 2) up = !a.sign;
++        }
++        r = (__int128)(q + (up ? 1 : 0));
++        if (a.sign) r = -r;
++    }
++    return h_round_exact(r < 0, r < 0 ? (__uint128_t)(-r)
++                                      : (__uint128_t)r,
++                         -frac_bits, a.sign);
++}
++// Scalar (128-bit dest) EVEX forms, for RN-SAE width and LL
++// validation (Python _evex_is_scalar).  FMA scalar ops have an
++// odd low nibble.
++bool evex_is_scalar_form(int map, int op, int pp, bool u_bit) {
++    if (map == 0x38 && op >= 0x96 && op <= 0xBF && (op & 0x0F) >= 0x6) {
++        int k = op & 0x0F;
++        return k == 0x9 || k == 0xB || k == 0xD || k == 0xF;
++    }
++    if (u_bit) {
++        if (map == 0x0F)
++            return (pp == 2 && (op == 0x10 || op == 0x11 || op == 0x2A ||
++                                op == 0x2C || op == 0x2D || op == 0x51 ||
++                                op == 0x58 || op == 0x59 || op == 0x5A ||
++                                op == 0x5C || op == 0x5D || op == 0x5E ||
++                                op == 0x5F || op == 0x7B || op == 0xC2)) ||
++                   op == 0x2E || op == 0x2F || op == 0x6E || op == 0x7E ||
++                   (op == 0x1D && pp == 0) || (op == 0x5A && pp == 3) ||
++                   ((op == 0x78 || op == 0x79) && pp == 2);
++        if (map == 0x38)
++            return op == 0x4D || op == 0x4F || op == 0x43 ||
++                   op == 0x2D || (op == 0x13 && pp == 0) ||
++                   ((op == 0x57 || op == 0xD7) && (pp == 2 || pp == 3));
++        return op == 0x0A || op == 0x27 || op == 0x57 || op == 0x67;
++    }
++    if (map == 0x3A)
++        return op == 0x0A || op == 0x27 || op == 0x57 || op == 0x67 ||
++               (op == 0xC2 && pp == 2);
++    return map == 0x0F && (pp == 2 || pp == 3) &&
++           (op == 0x10 || op == 0x11 || op == 0x2A || op == 0x2C ||
++            op == 0x2D || op == 0x51 || op == 0x52 || op == 0x53 ||
++            op == 0x58 || op == 0x59 || op == 0x5A || op == 0x5C ||
++            op == 0x5D || op == 0x5E || op == 0x5F || op == 0xC2);
++}
++// Forms with EVEX rounding control ({rd/ru/rz-sae}) among the
++// implemented subset; mirror of Python _evex_er_allowed.
++bool evex_er_allowed(int map, int op, int pp, int w, bool u) {
++    if (u) {                          // AVX512-FP16
++        if (map == 0x0F) {
++            if ((op == 0x51 || op == 0x58 || op == 0x59 ||
++                 op == 0x5C || op == 0x5E) &&
++                (pp == 0 || pp == 2) && !w)
++                return true;
++            if (op == 0x2D && pp == 2) return true;   // vcvtsh2si
++            if (op == 0x79 && pp == 2) return true;   // vcvtsh2usi
++            if (op == 0x1D && pp == 0 && !w) return true;
++            if (op == 0x5A && pp == 3 && w) return true;
++            if (op == 0x1D && pp == 1 && !w) return true;
++            if (op == 0x5A && pp == 1 && w) return true;
++            if (op == 0x5B && pp == 0 && !w) return true;
++            if (op == 0x5B && pp == 1 && !w) return true;
++            if (op == 0x7A && pp == 3 && !w) return true;
++            if (op == 0x79 && pp == 0 && !w) return true;
++            return false;
++        }
++        if (map == 0x38) {
++            if ((pp == 2 || pp == 3) &&
++                (op == 0x56 || op == 0x57 || op == 0xD6 ||
++                 op == 0xD7) && !w)
++                return true;
++            if (pp == 1 && op >= 0x96 && op <= 0xBF &&
++                (op & 0x0F) >= 0x6 && !w)
++                return true;
++            if ((op == 0x2C || op == 0x2D) && pp == 1 && !w)
++                return true;
++            return false;
++        }
++        return false;
++    }
++    if (map == 0x0F) {
++        if (op == 0x51 || op == 0x58 || op == 0x59 || op == 0x5C ||
++            op == 0x5E)
++            return true;
++        if (op == 0x5A && pp == 3) return true;       // vcvtsd2ss
++        if (op == 0x5A && pp == 1) return true;       // vcvtpd2ps
++        if (op == 0xE6 && pp == 3) return true;       // vcvtpd2dq
++        if (op == 0x5B && (pp == 0 || pp == 1)) return true;
++        if (op == 0x2D && (pp == 2 || pp == 3)) return true;
++        return false;
++    }
++    if (map == 0x38) {
++        if (pp == 1 && op >= 0x96 && op <= 0xBF &&
++            (op & 0x0F) >= 0x6)
++            return true;                              // FMA
++        if (op == 0x2C && pp == 1) return true;       // vscalef
++        return false;
++    }
++    return false;
 +}
 +}  // namespace
 +
@@ -3724,6 +4892,11 @@ new file mode 100644
 +        }
 +        case 0xDB: case 0xDC: case 0xDD: case 0xDE: case 0xDF:
 +            return false;  // AES-NI handled in fma_aes_sha_0f38 above
++        case 0xCF:  // gf2p8mulb (66 0F38 CF; prefix gated above)
++            gfni_exec_bytes(0, reinterpret_cast<const uint8_t*>(a.w),
++                            reinterpret_cast<const uint8_t*>(b.w),
++                            reinterpret_cast<uint8_t*>(r.w), width, 0);
++            break;
 +        default: return false;
 +    }
 +    setD(r);
@@ -3951,6 +5124,15 @@ new file mode 100644
 +            cf = mask != 0;
 +            sf = of = af = pf = false;
 +            return true;
++        }
++        case 0xCE: case 0xCF: {  // gf2p8affineqb / gf2p8affineinvqb
++            if (c.prefix != 0x66) return false;
++            int imm = fetch1();
++            gfni_exec_bytes(op == 0xCE ? 1 : 2,
++                            reinterpret_cast<const uint8_t*>(a.w),
++                            reinterpret_cast<const uint8_t*>(b.w),
++                            reinterpret_cast<uint8_t*>(r.w), width, imm);
++            break;
 +        }
 +        default: return false;
 +    }
@@ -4429,7 +5611,7 @@ new file mode 100644
 +// plus addend and round once, which is what Python's Fraction path
 +// does; NaN/inf/exact-zero signs follow _fma_lane explicitly.
 +double fma_lane(double a, double b, double c, bool pd, bool negate_prod,
-+                bool subtract) {
++                bool subtract, int mode = 0) {
 +    if (std::isnan(a) || std::isnan(b) || std::isnan(c)) return nan_pos();
 +    if (std::isinf(a) || std::isinf(b)) {
 +        if (a == 0 || b == 0) return nan_pos();
@@ -4441,22 +5623,39 @@ new file mode 100644
 +        return prod;
 +    }
 +    if (std::isinf(c)) return subtract ? -c : c;
++    bool prod_neg = (std::copysign(1.0, a) * std::copysign(1.0, b) < 0) !=
++                    negate_prod;
++    bool add_neg = (std::copysign(1.0, c) < 0) != subtract;
++    if (mode != 0) {
++        // exact product + addend, rounded once under mode
++        FpParts pa = fp_parts(bits_of(a), true);
++        FpParts pb = fp_parts(bits_of(b), true);
++        FpParts pc = fp_parts(bits_of(c), true);
++        if (!pd) {
++            // operands are float32 values held in double; their
++            // exact decomposition is the same either way
++        }
++        bool neg_zero = (prod_neg && add_neg) ||
++                        (mode == 1 && prod_neg != add_neg);
++        uint64_t bits = round_sum2_bits(
++            prod_neg,
++            big_u128((__uint128_t)pa.mant * pb.mant),
++            pa.exp + pb.exp, add_neg, big_u128(pc.mant), pc.exp,
++            pd ? 11 : 8, pd ? 52 : 23, mode, neg_zero);
++        return pd ? f64_of(bits) : (double)f32_of((uint32_t)bits);
++    }
 +    double x = negate_prod ? -a : a;
 +    double add = subtract ? -c : c;
 +    double r = pd ? std::fma(x, b, add)
 +                  : (double)std::fmaf((float)x, (float)b, (float)add);
-+    if (r == 0) {
-+        bool prod_neg = (std::copysign(1.0, a) * std::copysign(1.0, b) < 0) !=
-+                        negate_prod;
-+        bool add_neg = (std::copysign(1.0, c) < 0) != subtract;
++    if (r == 0)
 +        return (prod_neg && add_neg) ? -0.0 : 0.0;
-+    }
 +    return r;
 +}
 +// FMA family op 0x96-0xBF over lane lists; false = not an FMA kind.
 +bool fma_exec(int op, const std::vector<double>& dest,
 +              const std::vector<double>& s1, const std::vector<double>& s2,
-+              bool pd, std::vector<double>& out) {
++              bool pd, std::vector<double>& out, int mode = 0) {
 +    int form = (op >> 4) & 3;  // 1=132, 2=213, 3=231
 +    int kind = op & 0x0F;
 +    out.clear();
@@ -4473,7 +5672,7 @@ new file mode 100644
 +        else if (kind == 0x6) { neg = false; sub = (i % 2 == 0); }
 +        else if (kind == 0x7) { neg = false; sub = (i % 2 == 1); }
 +        else return false;
-+        out.push_back(fma_lane(x, y, c, pd, neg, sub));
++        out.push_back(fma_lane(x, y, c, pd, neg, sub, mode));
 +    }
 +    return true;
 +}
@@ -5101,7 +6300,18 @@ new file mode 100644
 +    int width = width_bits < 0 ? c.width : width_bits;
 +    Vec512 r;
 +    if (c.broadcast && !c.is_reg) {
-+        int elem = c.w ? 64 : 32;
++        int elem;
++        if (c.u && c.map == 0x38 && (c.pp == 2 || c.pp == 3) &&
++            (c.op == 0x56 || c.op == 0x57 || c.op == 0xD6 ||
++             c.op == 0xD7))
++            elem = 32;                  // complex pair broadcast
++        else if (c.u || (c.map == 0x3A &&
++                         (c.op == 0x08 || c.op == 0x0A || c.op == 0x26 ||
++                          c.op == 0x27 || c.op == 0x56 || c.op == 0x57 ||
++                          c.op == 0x66 || c.op == 0x67 || c.op == 0xC2)))
++            elem = 16;                  // FP16 element broadcast
++        else
++            elem = c.w ? 64 : 32;
 +        uint64_t v = read_int(c.rmv, elem / 8);
 +        for (int i = 0; i < width / elem; ++i) sl(r, i, elem, v);
 +        return r;
@@ -5150,6 +6360,27 @@ new file mode 100644
 +    else
 +        low = low_val & mask_bits(lane);
 +    sl(base, 0, lane, low);
++    zmm[c.ridx] = and512(base, mask512(128));
++}
++void X86::evex_scalar_dest16(EvexCtx& c, uint64_t low_val,
++                             const Vec512* base_in) {
++    Vec512 base = base_in ? *base_in : evex_src1(c, 128);
++    uint64_t low;
++    if (c.mask && !(k[c.mask] & 1))
++        low = c.zeroing ? 0 : gl(base, 0, 16);
++    else
++        low = low_val & 0xFFFF;
++    sl(base, 0, 16, low);
++    zmm[c.ridx] = and512(base, mask512(128));
++}
++void X86::evex_scalar_dest32(EvexCtx& c, uint64_t low_val) {
++    Vec512 base = evex_src1(c, 128);
++    uint64_t low;
++    if (c.mask && !(k[c.mask] & 1))
++        low = c.zeroing ? 0 : gl(base, 0, 32);
++    else
++        low = low_val & 0xFFFFFFFFull;
++    sl(base, 0, 32, low);
 +    zmm[c.ridx] = and512(base, mask512(128));
 +}
 +
@@ -5348,8 +6579,7 @@ new file mode 100644
 +    int r_ext = ((p0 & 0x80) ? 0 : 8) | ((p0 & 0x10) ? 0 : 16);
 +    int x_ext = (p0 & 0x40) ? 0 : 8;
 +    int b_ext = (p0 & 0x20) ? 0 : 8;
-+    if (p0 & 0x04)  // EVEX.U: AVX512-FP16 forms, not implemented
-+        throw UnsupportedOpcode(0x62, start, "EVEX FP16 (U bit)");
++    bool u_bit = (p0 & 0x04) != 0;  // EVEX.U: AVX512-FP16 forms
 +    int mm = p0 & 3;
 +    int map = mm == 1 ? 0x0F : mm == 2 ? 0x38 : mm == 3 ? 0x3A : 0;
 +    if (!map) throw UnsupportedOpcode(0x62, start, "EVEX mm");
@@ -5365,6 +6595,7 @@ new file mode 100644
 +    c.src1 = vvvv | (v_ext << 4);
 +    c.mask = p2 & 7;
 +    c.start = start;
++    c.u = u_bit;
 +    c.map = map;
 +    c.op = fetch1();
 +    int op = c.op;
@@ -5375,7 +6606,75 @@ new file mode 100644
 +    int scale;
 +    {
 +        int width = c.ll < 3 ? (128 << c.ll) : 512;
-+        if (c.broadcast) scale = c.w ? 8 : 4;
++        bool fp16_3a = map == 0x3A &&
++                       (op == 0x08 || op == 0x0A || op == 0x26 ||
++                        op == 0x27 || op == 0x56 || op == 0x57 ||
++                        op == 0x66 || op == 0x67 || op == 0xC2);
++        if (c.broadcast) {
++            // FP16 broadcast is a 16-bit element, except the
++            // complex forms (32-bit pair); GFNI affine (W=1)
++            // broadcasts the 64-bit matrix.
++            if (c.u && map == 0x38 && (c.pp == 2 || c.pp == 3) &&
++                (op == 0x56 || op == 0x57 || op == 0xD6 || op == 0xD7))
++                scale = 4;
++            else if (c.u || fp16_3a)
++                scale = 2;
++            else
++                scale = c.w ? 8 : 4;
++        }
++        else if (map == 0x3A && c.pp == 0 &&
++                 (op == 0x0A || op == 0x27 || op == 0x57 || op == 0x67))
++            scale = 2;  // scalar sh (map 3A, U=0)
++        else if (map == 0x3A && op == 0xC2 && c.pp == 2)
++            scale = 2;  // vcmpsh
++        else if (c.u) {
++            // AVX512-FP16 memory operand sizes (disp8 scaling)
++            if (map == 0x0F && c.pp == 2 &&
++                (op == 0x10 || op == 0x11 || op == 0x2C || op == 0x2D ||
++                 op == 0x51 || op == 0x58 || op == 0x59 || op == 0x5A ||
++                 op == 0x5C || op == 0x5D || op == 0x5E || op == 0x5F ||
++                 op == 0xC2))
++                scale = 2;              // scalar sh forms
++            else if (map == 0x0F &&
++                     (op == 0x2E || op == 0x2F || op == 0x6E || op == 0x7E))
++                scale = 2;              // vcomish / vmovw m16
++            else if (map == 0x0F && op == 0x1D && c.pp == 0)
++                scale = 4;              // vcvtss2sh m32
++            else if (map == 0x0F && op == 0x5A && c.pp == 3)
++                scale = 8;              // vcvtsd2sh m64
++            else if (map == 0x0F && (op == 0x2A || op == 0x7B) &&
++                     c.pp == 2)
++                scale = c.w ? 8 : 4;    // vcvtsi2sh / vcvtusi2sh
++            else if (map == 0x0F && (op == 0x78 || op == 0x79) &&
++                     c.pp == 2)
++                scale = 2;              // vcvt(t)sh2usi
++            else if (map == 0x38 && op == 0x13 && c.pp == 0)
++                scale = 2;              // vcvtsh2ss
++            else if (map == 0x38 &&
++                     (op == 0x4D || op == 0x4F || op == 0x43 || op == 0x2D))
++                scale = 2;              // scalar rcp/rsqrt/getexp/scalef
++            else if (map == 0x38 && (op == 0x57 || op == 0xD7) &&
++                     (c.pp == 2 || c.pp == 3))
++                scale = 4;              // scalar complex pair
++            else if (map == 0x3A && (op == 0x0A || op == 0x67))
++                scale = 2;              // vrndscalesh / vfpclasssh
++            else if (map == 0x38 && op == 0x13)
++                scale = width / 16;     // vcvtph2psx half input
++            else if (map == 0x0F && op == 0x5A && c.pp == 0)
++                scale = width / 32;     // vcvtph2pd quarter input
++            else if (map == 0x0F && (op == 0x78 || op == 0x79) &&
++                     c.pp == 1)
++                scale = width / 32;     // vcvt(t)ph2uqq quarter
++            else if (map == 0x0F &&
++                     (op == 0x5B || op == 0x78 || op == 0x79) &&
++                     c.pp <= 2 && !(op == 0x5B && c.pp == 0))
++                scale = width / 16;     // vcvt(t)ph2dq/udq
++            else if (map == 0x0F && (op == 0x7A || op == 0x7B) &&
++                     c.pp == 1)
++                scale = width / 32;     // vcvt(t)ph2qq quarter
++            else
++                scale = width / 8;
++        }
 +        else if (map == 0x38 && ((op >= 0x90 && op <= 0x93) ||
 +                                 (op >= 0xA0 && op <= 0xA3)))
 +            scale = c.w ? 8 : 4;  // gather/scatter element
@@ -5496,12 +6795,20 @@ new file mode 100644
 +        }
 +    }
 +    if (c.broadcast && c.is_reg) {
-+        // embedded rounding: LL is the rounding mode, VL=512; only
-+        // RN (LL=0) implemented, directed modes are Unsupported.
-+        if (c.ll != 0)
-+            throw UnsupportedOpcode(op, start,
-+                                    "EVEX embedded rounding (non-RN)");
-+        c.width = 512;
++        // Embedded rounding {rn/rd/ru/rz-sae}: LL is the rounding
++        // mode, packed forms are 512-bit, scalar forms stay
++        // 128-bit.  Directed modes (LL != 0) exist only on forms
++        // with rounding control (Python _evex_er_allowed,
++        // assembler-verified); elsewhere the encoding is #UD on
++        // hardware, reported as UnsupportedOpcode.  RN-SAE stays
++        // accepted on the wider set it was accepted on before.
++        if (c.ll != 0 && !evex_er_allowed(map, op, c.pp, c.w, c.u))
++            throw UnsupportedOpcode(
++                op, start,
++                "EVEX directed embedded rounding on form without "
++                "rounding control");
++        c.er = c.ll;
++        c.width = evex_is_scalar_form(map, op, c.pp, c.u) ? 128 : 512;
 +        c.broadcast = false;
 +    }
 +    if (!evex_exec(c)) {
@@ -5515,6 +6822,12 @@ new file mode 100644
 +}
 +
 +bool X86::evex_exec(EvexCtx& c) {
++    if (c.u || (c.map == 0x3A && !c.w && (c.pp == 0 || c.pp == 2) &&
++                (c.op == 0x08 || c.op == 0x0A || c.op == 0x26 ||
++                 c.op == 0x27 || c.op == 0x56 || c.op == 0x57 ||
++                 c.op == 0x66 || c.op == 0x67 || c.op == 0xC2)))
++        // map-3A FP16 forms encode with U=0 and pp=0/2
++        return evex_fp16(c);
 +    if (c.map == 0x38 && c.op >= 0x90 && c.op <= 0x93)
 +        return evex_gather(c);
 +    if (c.map == 0x38 && c.op >= 0xA0 && c.op <= 0xA3)
@@ -5569,6 +6882,585 @@ new file mode 100644
 +        write_int(addr, gl(vals, i, elem_bits), elem_bits / 8);
 +    }
 +    return true;
++}
++
++// AVX512-FP16 (EVEX.U=1, plus the U=0 map-3A imm8 forms); mirror
++// of Python _evex_fp16.  False = outside the implemented subset
++// (invalid pp/W/LL combinations, complex dest==src), reported as
++// UnsupportedOpcode by the caller.
++bool X86::evex_fp16(EvexCtx& c) {
++    int pp = c.pp, width = c.width, op = c.op, map = c.map;
++    bool w = c.w != 0;
++    bool scalar = evex_is_scalar_form(map, op, pp, c.u);
++    int er = c.er < 0 ? 0 : c.er;
++    if (scalar && c.ll != 0 && c.er < 0 && width != 128)
++        return false;  // LL must be 0 for scalar forms
++    auto src2_lanes = [&](int src_width = -1) {
++        int sw = src_width < 0 ? width : src_width;
++        Vec512 v = evex_src2(c, sw);
++        std::vector<uint16_t> out;
++        for (int i = 0; i < sw / 16; ++i)
++            out.push_back((uint16_t)gl(v, i, 16));
++        return out;
++    };
++    auto src1_lanes = [&]() {
++        Vec512 v = evex_src1(c);
++        std::vector<uint16_t> out;
++        for (int i = 0; i < width / 16; ++i)
++            out.push_back((uint16_t)gl(v, i, 16));
++        return out;
++    };
++    auto set_packed = [&](const std::vector<uint64_t>& vals, int lane,
++                          int dest_width = -1) {
++        int dw = dest_width < 0 ? width : dest_width;
++        Vec512 r;
++        for (int i = 0; i < dw / lane && i < (int)vals.size(); ++i)
++            sl(r, i, lane, vals[i]);
++        evex_set_dest(c, r, lane, dw);
++    };
++    auto set_packed16 = [&](const std::vector<uint16_t>& vals,
++                            int dest_width = -1) {
++        std::vector<uint64_t> v(vals.begin(), vals.end());
++        set_packed(v, 16, dest_width);
++    };
++
++    // ---------------- map 0F ----------------
++    if (map == 0x0F) {
++        if ((op == 0x51 || op == 0x58 || op == 0x59 || op == 0x5C ||
++             op == 0x5D || op == 0x5E || op == 0x5F) &&
++            (pp == 0 || pp == 2) && !w) {
++            int arith = op == 0x58 ? 0 : op == 0x59 ? 2 : op == 0x5C ? 1
++                        : op == 0x5D ? 4 : op == 0x5E ? 3 : 5;
++            if (pp == 2) {             // scalar sh
++                uint16_t b = src2_lanes(128)[0];
++                uint16_t r;
++                if (op == 0x51) r = h_unary(0, b, er);
++                else {
++                    uint16_t a = (uint16_t)gl(evex_src1(c, 128), 0, 16);
++                    r = h_arith(arith, a, b, er);
++                }
++                evex_scalar_dest16(c, r);
++            } else {                   // packed ph
++                auto bv = src2_lanes();
++                std::vector<uint16_t> out;
++                if (op == 0x51) {
++                    for (uint16_t y : bv) out.push_back(h_unary(0, y, er));
++                } else {
++                    auto av = src1_lanes();
++                    for (size_t i = 0; i < bv.size(); ++i)
++                        out.push_back(h_arith(arith, av[i], bv[i], er));
++                }
++                set_packed16(out);
++            }
++            return true;
++        }
++        if ((op == 0x10 || op == 0x11) && pp == 2 && !w) {
++            if (op == 0x10) {          // vmovsh load / merge
++                if (c.is_reg) {
++                    evex_scalar_dest16(c, gl(zmm[c.rmv], 0, 16));
++                } else {
++                    uint64_t low = read_int(c.rmv, 2);
++                    Vec512 base = c.mask ? evex_dest_old(c, 128)
++                                         : Vec512{};
++                    evex_scalar_dest16(c, low, &base);
++                }
++            } else {                   // vmovsh store
++                uint64_t low = gl(zmm[c.ridx], 0, 16);
++                if (c.is_reg) {
++                    Vec512 base = evex_src1(c, 128);
++                    if (c.mask && !(k[c.mask] & 1))
++                        low = c.zeroing ? 0 : gl(base, 0, 16);
++                    sl(base, 0, 16, low);
++                    zmm[c.rmv] = and512(base, mask512(128));
++                } else if (!c.mask || (k[c.mask] & 1)) {
++                    write_int(c.rmv, low, 2);
++                }
++            }
++            return true;
++        }
++        if (op == 0x6E && pp == 2 && !w && c.is_reg) {
++            // vmovw xmm, xmm (pp=F3 distinguishes from GPR form)
++            uint64_t low = gl(zmm[c.rmv], 0, 16);
++            Vec512 base = (c.mask && !c.zeroing)
++                              ? evex_dest_old(c, 128) : Vec512{};
++            evex_scalar_dest16(c, low, &base);
++            return true;
++        }
++        if ((op == 0x6E || op == 0x7E) && pp == 1 && !w) {
++            if (op == 0x6E) {          // vmovw xmm, r32/m16
++                uint64_t low = c.is_reg
++                                   ? get_reg((int)c.rmv, 4, true) & 0xFFFF
++                                   : read_int(c.rmv, 2);
++                Vec512 base = (c.mask && !c.zeroing)
++                                  ? evex_dest_old(c, 128) : Vec512{};
++                evex_scalar_dest16(c, low, &base);
++            } else {                   // vmovw r/m16, xmm
++                uint64_t low = gl(zmm[c.ridx], 0, 16);
++                if (c.is_reg) set_reg((int)c.rmv, low, 4, true);
++                else if (!c.mask || (k[c.mask] & 1))
++                    write_int(c.rmv, low, 2);
++            }
++            return true;
++        }
++        if ((op == 0x2E || op == 0x2F) && pp == 0 && !w) {
++            double a = h_to_double((uint16_t)gl(zmm[c.ridx], 0, 16));
++            double b = h_to_double(src2_lanes(128)[0]);
++            of = sf = af = false;
++            if (std::isnan(a) || std::isnan(b)) {
++                zf = pf = cf = true;
++            } else if (a > b) {
++                zf = pf = cf = false;
++            } else if (a < b) {
++                zf = pf = false;
++                cf = true;
++            } else {
++                zf = true;
++                pf = cf = false;
++            }
++            return true;
++        }
++        if (op == 0x2A && pp == 2) {   // vcvtsi2sh
++            int size = w ? 8 : 4;
++            uint64_t src = c.is_reg ? get_reg((int)c.rmv, size, true)
++                                    : read_int(c.rmv, size);
++            evex_scalar_dest16(c, h_from_i64(sext(src, size * 8)));
++            return true;
++        }
++        if (op == 0x7B && pp == 2) {   // vcvtusi2sh
++            int size = w ? 8 : 4;
++            uint64_t src = c.is_reg ? get_reg((int)c.rmv, size, true)
++                                    : read_int(c.rmv, size);
++            evex_scalar_dest16(c, h_from_u64(src));
++            return true;
++        }
++        if ((op == 0x2C || op == 0x2D) && pp == 2 && !c.broadcast) {
++            // vcvttsh2si / vcvtsh2si
++            double val = h_to_double(src2_lanes(128)[0]);
++            int size = w ? 8 : 4;
++            int64_t lo = size == 8 ? INT64_MIN : -(1ll << 31);
++            int64_t result;
++            if (std::isnan(val) || std::isinf(val)) {
++                result = lo;
++            } else if (op == 0x2D &&
++                       !round_int_mode_range(
++                           val, er, lo,
++                           size == 8 ? INT64_MAX : 2147483647ll,
++                           result)) {
++                result = lo;
++            } else if (op == 0x2C) {
++                double r = std::trunc(val);
++                result = (r < (double)lo ||
++                          r > (size == 8 ? 9223372036854775807.0
++                                          : 2147483647.0))
++                             ? lo : (int64_t)r;
++            }
++            set_reg(c.ridx, (uint64_t)result, size, true);
++            return true;
++        }
++        if ((op == 0x78 || op == 0x79) && pp == 2) {
++            // vcvttsh2usi / vcvtsh2usi; indefinite = 0x8000...
++            double val = h_to_double(src2_lanes(128)[0]);
++            int size = w ? 8 : 4;
++            uint64_t result;
++            int64_t signed_r = 0;
++            if (std::isnan(val) || std::isinf(val) ||
++                (er == 0 && val < -0.5)) {
++                result = 1ull << (size * 8 - 1);
++            } else if (op == 0x79 && size == 4 &&
++                       round_int_mode_range(val, er, 0, 4294967295ll,
++                                            signed_r)) {
++                result = (uint64_t)signed_r;
++            } else if (op == 0x79 && size == 4) {
++                result = 1ull << 31;
++            } else {
++                double r = op == 0x78 ? std::trunc(val)
++                           : er == 1  ? std::floor(val)
++                           : er == 2  ? std::ceil(val)
++                           : er == 3  ? std::trunc(val)
++                                      : std::nearbyint(val);
++                if (r < 0) r = (op == 0x78 || er == 0) ? 0 : -1;
++                result = r < 0 ||
++                                 r > (size == 8
++                                          ? 18446744073709551615.0
++                                          : 4294967295.0)
++                             ? (1ull << (size * 8 - 1)) : (uint64_t)r;
++            }
++            set_reg(c.ridx, result, size, true);
++            return true;
++        }
++        if (op == 0x1D && pp == 0 && !w) {
++            // vcvtss2sh scalar
++            uint32_t raw = (uint32_t)gl(evex_src2(c, 128), 0, 32);
++            evex_scalar_dest16(c, h_from_f32_bits(raw, er));
++            return true;
++        }
++        if (op == 0x1D && pp == 1 && !w) {
++            // vcvtps2phx: LL = source width, dest half as wide
++            Vec512 src = evex_src2(c);
++            std::vector<uint16_t> out;
++            for (int i = 0; i < width / 32; ++i)
++                out.push_back(h_from_f32_bits((uint32_t)gl(src, i, 32), er));
++            set_packed16(out, width / 2);
++            return true;
++        }
++        if (op == 0x5A) {
++            if (pp == 0 && !w) {       // vcvtph2pd
++                auto halves = src2_lanes(width / 4);
++                std::vector<double> vals;
++                for (uint16_t h : halves) vals.push_back(h_to_double(h));
++                evex_set_dest(c, fp_pack512(vals, width, true), 64);
++                return true;
++            }
++            if (pp == 1 && w) {        // vcvtpd2ph
++                Vec512 src = evex_src2(c);
++                std::vector<uint16_t> out;
++                for (int i = 0; i < width / 64; ++i)
++                    out.push_back(h_from_f64_bits(gl(src, i, 64), er));
++                set_packed16(out, width / 4);
++                return true;
++            }
++            if (pp == 2 && !w) {       // vcvtsh2sd
++                double val = h_to_double(src2_lanes(128)[0]);
++                Vec512 base = evex_src1(c, 128);
++                uint64_t low;
++                if (c.mask && !(k[c.mask] & 1))
++                    low = c.zeroing ? 0 : gl(base, 0, 64);
++                else
++                    low = bits_of(val);
++                sl(base, 0, 64, low);
++                zmm[c.ridx] = and512(base, mask512(128));
++                return true;
++            }
++            if (pp == 3 && w) {        // vcvtsd2sh
++                uint64_t raw = gl(evex_src2(c, 128), 0, 64);
++                evex_scalar_dest16(c, h_from_f64_bits(raw, er));
++                return true;
++            }
++            return false;
++        }
++        // packed int<->ph converts (encodings clang-verified)
++        int conv_dir = 0, conv_lane = 0;  // dir: 1 to_ph, 2 to_int
++        bool conv_signed = false;
++        if (op == 0x5B && pp == 0) {
++            conv_dir = 1; conv_lane = w ? 64 : 32; conv_signed = true;
++        } else if (op == 0x5B && (pp == 1 || pp == 2) && !w) {
++            conv_dir = 2; conv_lane = 32; conv_signed = true;
++        } else if (op == 0x7A && pp == 3) {
++            conv_dir = 1; conv_lane = w ? 64 : 32; conv_signed = false;
++        } else if (op == 0x7A && pp == 1 && !w) {
++            conv_dir = 2; conv_lane = 64; conv_signed = true;
++        } else if (op == 0x7B && pp == 1 && !w) {
++            conv_dir = 2; conv_lane = 64; conv_signed = true;
++        } else if ((op == 0x78 || op == 0x79) && (pp == 0 || pp == 1) &&
++                   !w) {
++            conv_dir = 2; conv_lane = pp == 0 ? 32 : 64;
++            conv_signed = false;
++        } else if ((op == 0x7C || op == 0x7D) && (pp == 0 || pp == 1) &&
++                   !w) {
++            conv_dir = 2; conv_lane = 16; conv_signed = pp == 1;
++        } else if (op == 0x7D && (pp == 2 || pp == 3) && !w) {
++            conv_dir = 1; conv_lane = 16; conv_signed = pp == 2;
++        }
++        if (conv_dir && !c.broadcast) {
++            bool trunc = op == 0x78 || op == 0x7C ||
++                         (op == 0x5B && pp == 2) ||
++                         (op == 0x7A && pp == 1);
++            if (conv_dir == 1) {
++                Vec512 src = evex_src2(c);
++                std::vector<uint16_t> out;
++                for (int i = 0; i < width / conv_lane; ++i) {
++                    uint64_t v = gl(src, i, conv_lane);
++                    out.push_back(conv_signed
++                                      ? h_from_i64(sext(v, conv_lane),
++                                                   er)
++                                      : h_from_u64(v, er));
++                }
++                set_packed16(out, width * 16 / conv_lane);
++            } else {
++                auto halves = src2_lanes(width * 16 / conv_lane);
++                std::vector<uint64_t> out;
++                for (uint16_t h : halves) {
++                    double val = h_to_double(h);
++                    if (conv_signed) {
++                        int64_t lo = -(1ll << (conv_lane - 1));
++                        if (std::isnan(val) || std::isinf(val)) {
++                            out.push_back((uint64_t)lo &
++                                          mask_bits(conv_lane));
++                            continue;
++                        }
++                        int64_t ri;
++                        if (trunc) {
++                            double r = std::trunc(val);
++                            ri = (int64_t)r;
++                            if (ri < lo || ri > -lo - 1) ri = lo;
++                        } else if (!round_int_mode_range(
++                                       val, er, lo, -lo - 1, ri)) {
++                            ri = lo;
++                        }
++                        out.push_back((uint64_t)ri &
++                                      mask_bits(conv_lane));
++                    } else {
++                        if (std::isnan(val) || std::isinf(val) ||
++                            (er == 0 && val < -0.5)) {
++                            out.push_back(1ull << (conv_lane - 1));
++                            continue;
++                        }
++                        int64_t ri;
++                        if (!trunc && conv_lane <= 32 &&
++                            round_int_mode_range(
++                                val, er, 0,
++                                (int64_t)mask_bits(conv_lane), ri)) {
++                            out.push_back((uint64_t)ri);
++                            continue;
++                        }
++                        double r = trunc ? std::trunc(val)
++                                   : er == 1 ? std::floor(val)
++                                   : er == 2 ? std::ceil(val)
++                                   : er == 3 ? std::trunc(val)
++                                             : std::nearbyint(val);
++                        if (r < 0) r = (trunc || er == 0) ? 0 : -1;
++                        out.push_back(r >= 0 &&
++                                              r <= (double)mask_bits(
++                                                       conv_lane)
++                                          ? (uint64_t)r
++                                          : (1ull << (conv_lane - 1)));
++                    }
++                }
++                set_packed(out, conv_lane);
++            }
++            return true;
++        }
++        return false;
++    }
++    // ---------------- map 38 ----------------
++    if (map == 0x38) {
++        if ((pp == 2 || pp == 3) &&
++            (op == 0x56 || op == 0x57 || op == 0xD6 || op == 0xD7) &&
++            !w) {
++            // complex multiply-add/multiply: pp=F3 normal, pp=F2
++            // conjugate-of-src2; 56/57 accumulate into dest,
++            // D6/D7 multiply only; 57/D7 scalar low pair.
++            // Masking/broadcast per 32-bit pair.  Dest aliasing a
++            // source register is architecturally #UD; report
++            // unsupported instead of executing it.
++            if (c.ridx == c.src1 || (c.is_reg && c.ridx == (int)c.rmv))
++                return false;
++            bool conjugate = pp == 3;
++            bool accumulate = op == 0x56 || op == 0x57;
++            Vec512 destv = evex_dest_old(c);
++            auto s1 = src1_lanes();
++            auto s2 = src2_lanes();
++            std::vector<uint64_t> pairs;
++            for (size_t i = 0; i + 1 < s1.size(); i += 2) {
++                uint16_t re, im;
++                h_complex_pair(s1[i], s1[i + 1], s2[i], s2[i + 1],
++                               (uint16_t)gl(destv, (int)i, 16),
++                               (uint16_t)gl(destv, (int)i + 1, 16),
++                               conjugate, accumulate, re, im, er);
++                pairs.push_back(re | ((uint32_t)im << 16));
++            }
++            if (op == 0x57 || op == 0xD7)
++                evex_scalar_dest32(c, pairs[0]);
++            else
++                set_packed(pairs, 32);
++            return true;
++        }
++        if (pp == 1 && op >= 0x96 && op <= 0xBF && (op & 0x0F) >= 0x6 &&
++            !w) {
++            // FMA ph/sh, same form/kind layout as ps/pd
++            int form = (op >> 4) & 3, kind = op & 0x0F;
++            bool scalar_fma = kind == 0x9 || kind == 0xB ||
++                              kind == 0xD || kind == 0xF;
++            Vec512 destv = evex_dest_old(c);
++            auto s1 = src1_lanes();
++            auto s2 = src2_lanes();
++            std::vector<uint16_t> out;
++            for (size_t i = 0; i < s1.size(); ++i) {
++                uint16_t d = (uint16_t)gl(destv, (int)i, 16);
++                uint16_t x1 = s1[i], x2 = s2[i], a, b, cc;
++                if (form == 1) { a = d; b = x2; cc = x1; }
++                else if (form == 2) { a = x1; b = d; cc = x2; }
++                else { a = x1; b = x2; cc = d; }
++                bool neg, sub;
++                if (kind == 0x8 || kind == 0x9) { neg = sub = false; }
++                else if (kind == 0xA || kind == 0xB) {
++                    neg = false; sub = true;
++                } else if (kind == 0xC || kind == 0xD) {
++                    neg = true; sub = false;
++                } else if (kind == 0xE || kind == 0xF) {
++                    neg = sub = true;
++                } else if (kind == 0x6) {
++                    neg = false; sub = (i % 2 == 0);
++                } else if (kind == 0x7) {
++                    neg = false; sub = (i % 2 == 1);
++                } else {
++                    return false;
++                }
++                out.push_back(h_fma(a, b, cc, neg, sub, er));
++            }
++            if (scalar_fma) evex_scalar_dest16(c, out[0]);
++            else set_packed16(out);
++            return true;
++        }
++        if (op == 0x13 && pp == 1 && !w) {
++            // vcvtph2psx: LL = dest width, source half as wide
++            auto halves = src2_lanes(width / 2);
++            std::vector<double> vals;
++            for (uint16_t h : halves) vals.push_back(h_to_double(h));
++            evex_set_dest(c, fp_pack512(vals, width, false), 32);
++            return true;
++        }
++        if (op == 0x13 && pp == 0 && !w) {
++            // vcvtsh2ss scalar
++            double val = h_to_double(src2_lanes(128)[0]);
++            Vec512 base = evex_src1(c, 128);
++            uint64_t low;
++            if (c.mask && !(k[c.mask] & 1))
++                low = c.zeroing ? 0 : gl(base, 0, 32);
++            else
++                low = bits_of((float)val);
++            sl(base, 0, 32, low);
++            zmm[c.ridx] = and512(base, mask512(128));
++            return true;
++        }
++        if ((op == 0x4C || op == 0x4E || op == 0x4D || op == 0x4F) &&
++            pp == 1 && !w) {
++            int unary = (op == 0x4C || op == 0x4D) ? 1 : 2;  // rcp/rsqrt
++            if (op == 0x4D || op == 0x4F)
++                evex_scalar_dest16(c, h_unary(unary, src2_lanes(128)[0]));
++            else {
++                std::vector<uint16_t> out;
++                for (uint16_t y : src2_lanes())
++                    out.push_back(h_unary(unary, y));
++                set_packed16(out);
++            }
++            return true;
++        }
++        if ((op == 0x42 || op == 0x43) && pp == 1 && !w) {
++            if (op == 0x43)            // vgetexpsh
++                evex_scalar_dest16(c, h_unary(3, src2_lanes(128)[0]));
++            else {
++                std::vector<uint16_t> out;
++                for (uint16_t y : src2_lanes())
++                    out.push_back(h_unary(3, y));
++                set_packed16(out);
++            }
++            return true;
++        }
++        if ((op == 0x2C || op == 0x2D) && pp == 1 && !w) {
++            // vscalefph / vscalefsh: a * 2^floor(b), exact
++            if (op == 0x2D) {
++                uint16_t a = (uint16_t)gl(evex_src1(c, 128), 0, 16);
++                evex_scalar_dest16(c, h_scalef(a, src2_lanes(128)[0], er));
++            } else {
++                auto av = src1_lanes();
++                auto bv = src2_lanes();
++                std::vector<uint16_t> out;
++                for (size_t i = 0; i < bv.size(); ++i)
++                    out.push_back(h_scalef(av[i], bv[i], er));
++                set_packed16(out);
++            }
++            return true;
++        }
++        return false;
++    }
++    // ---------------- map 3A ----------------
++    if (map == 0x3A) {
++        if ((op == 0x26 || op == 0x27) && pp == 0 && !w) {
++            int imm = fetch1();        // vgetmantph/sh
++            if (imm & 0xF0) return false;  // imm8[7:4] must be 0
++            if (op == 0x27) {
++                evex_scalar_dest16(c, h_getmant(src2_lanes(128)[0], imm));
++            } else {
++                std::vector<uint16_t> out;
++                for (uint16_t y : src2_lanes())
++                    out.push_back(h_getmant(y, imm));
++                set_packed16(out);
++            }
++            return true;
++        }
++        if ((op == 0x56 || op == 0x57) && pp == 0 && !w) {
++            int imm = fetch1();        // vreduceph/sh
++            if (op == 0x57) {
++                evex_scalar_dest16(c, h_reduce(src2_lanes(128)[0], imm));
++            } else {
++                std::vector<uint16_t> out;
++                for (uint16_t y : src2_lanes())
++                    out.push_back(h_reduce(y, imm));
++                set_packed16(out);
++            }
++            return true;
++        }
++        if (op == 0xC2 && (pp == 0 || pp == 2) && !w) {
++            int imm = fetch1() & 31;   // vcmpph / vcmpsh -> k
++            uint64_t bits = 0;
++            if (pp == 2) {
++                double a = h_to_double(
++                    (uint16_t)gl(evex_src1(c, 128), 0, 16));
++                double b = h_to_double(src2_lanes(128)[0]);
++                bits = cmp_pred(imm, a, b) ? 1 : 0;
++            } else {
++                auto av = src1_lanes();
++                auto bv = src2_lanes();
++                for (size_t i = 0; i < bv.size(); ++i)
++                    if (cmp_pred(imm, h_to_double(av[i]),
++                                 h_to_double(bv[i])))
++                        bits |= 1ull << i;
++            }
++            evex_set_dest_k(c, bits);
++            return true;
++        }
++        if ((op == 0x08 || op == 0x0A) && pp == 0 && !w) {
++            int imm = fetch1();        // vrndscaleph/sh
++            int mode = imm & 3;
++            if (imm & 4) mode = 0;     // MXCSR (RN here)
++            int frac_bits = (imm >> 4) & 0xF;
++            if (op == 0x0A) {
++                evex_scalar_dest16(
++                    c, h_rndscale(src2_lanes(128)[0], mode, frac_bits));
++            } else {
++                std::vector<uint16_t> out;
++                for (uint16_t y : src2_lanes())
++                    out.push_back(h_rndscale(y, mode, frac_bits));
++                set_packed16(out);
++            }
++            return true;
++        }
++        if ((op == 0x66 || op == 0x67) && pp == 0 && !w) {
++            int imm = fetch1();        // vfpclassph/sh -> k
++            auto fpclass = [&](uint16_t h) {
++                // imm8 class bits: 01 QNaN, 02 +0, 04 -0, 08 +inf,
++                // 10 -inf, 20 subnormal, 40 negative finite,
++                // 80 SNaN.  Positive finite normals match none.
++                bool sign = (h & 0x8000) != 0;
++                int exp = (h >> 10) & 0x1F, frac = h & 0x3FF;
++                int cls = 0;
++                if (exp == 0x1F && frac)
++                    cls = (frac & 0x200) ? 0x01 : 0x80;
++                else if (exp == 0x1F)
++                    cls = sign ? 0x10 : 0x08;
++                else if (exp == 0 && frac == 0)
++                    cls = sign ? 0x04 : 0x02;
++                else {
++                    if (exp == 0) cls |= 0x20;
++                    if (sign) cls |= 0x40;
++                }
++                return (imm & cls) ? 1 : 0;
++            };
++            uint64_t bits = 0;
++            if (op == 0x67) {
++                bits = fpclass(src2_lanes(128)[0]);
++            } else {
++                auto bv = src2_lanes();
++                for (size_t i = 0; i < bv.size(); ++i)
++                    bits |= (uint64_t)fpclass(bv[i]) << i;
++            }
++            evex_set_dest_k(c, bits);
++            return true;
++        }
++        return false;
++    }
++    return false;
 +}
 +
 +bool X86::evex_0f(EvexCtx& c) {
@@ -5648,8 +7540,12 @@ new file mode 100644
 +        int64_t lo = -(1ll << (size * 8 - 1));
 +        if (std::isnan(val) || std::isinf(val)) {
 +            result = lo;
-+        } else {
-+            double r = op == 0x2C ? std::trunc(val) : std::nearbyint(val);
++        } else if (op == 0x2D &&
++                   !round_int_mode_range(val, c.er < 0 ? 0 : c.er,
++                                         lo, -lo - 1, result)) {
++            result = lo;
++        } else if (op == 0x2C) {
++            double r = std::trunc(val);
 +            if (r < (double)lo || r > (double)(-lo - 1)) result = lo;
 +            else result = (int64_t)r;
 +        }
@@ -5668,7 +7564,7 @@ new file mode 100644
 +        else { zf = true; pf = cf = false; }
 +        return true;
 +    }
-+    if (op >= 0x51 && op <= 0x5F) return evex_fp(c);
++    if ((op >= 0x51 && op <= 0x5F) || op == 0xE6) return evex_fp(c);
 +    if ((op == 0x14 || op == 0x15) && (prefix == 0 || prefix == 0x66)) {
 +        bool fpd = prefix == 0x66;  // vunpckl/h ps/pd
 +        auto a = fp_lanes(evex_src1(c), fpd);
@@ -5847,6 +7743,41 @@ new file mode 100644
 +
 +bool X86::evex_fp(EvexCtx& c) {
 +    int prefix = c.prefix, width = c.width, op = c.op;
++    int er = c.er < 0 ? 0 : c.er;
++    if (op == 0xE6) {
++        // vcvtdq2pd (F3) / vcvttpd2dq (66) / vcvtpd2dq (F2, ER)
++        if (prefix == 0xF3) {
++            Vec512 src = evex_src2(c, width / 2);
++            std::vector<double> vals;
++            for (int i = 0; i < width / 64; ++i)
++                vals.push_back((double)gls(src, i, 32));
++            evex_set_dest(c, fp_pack512(vals, width, true), 64);
++            return true;
++        }
++        if (prefix == 0x66 || prefix == 0xF2) {
++            auto vals = fp_unpack512(evex_src2(c), width, true);
++            Vec512 r;
++            for (size_t i = 0; i < vals.size(); ++i) {
++                int64_t iv;
++                if (prefix == 0xF2 &&
++                    round_int_mode_range(vals[i], er, -2147483648ll,
++                                         2147483647ll, iv)) {
++                    // rounded in range
++                } else if (prefix == 0x66 &&
++                           std::isfinite(vals[i]) &&
++                           std::trunc(vals[i]) >= -2147483648.0 &&
++                           std::trunc(vals[i]) < 2147483648.0) {
++                    iv = (int64_t)std::trunc(vals[i]);
++                } else {
++                    iv = -2147483648ll;
++                }
++                sl(r, (int)i, 32, (uint64_t)iv);
++            }
++            evex_set_dest(c, r, 32, width / 2);
++            return true;
++        }
++        return false;
++    }
 +    if (op >= 0x54 && op <= 0x57) {  // vand/andn/or/xor ps/pd
 +        if (prefix != 0 && prefix != 0x66) return false;
 +        Vec512 a = evex_src1(c), b = evex_src2(c), r;
@@ -5865,21 +7796,64 @@ new file mode 100644
 +                                     false);
 +            evex_set_dest(c, fp_pack512(vals, width, true), 64);
 +        } else if (prefix == 0x66) {  // vcvtpd2ps
-+            auto vals = fp_unpack512(evex_src2(c), width, true);
 +            int out_w = width / 2;
++            if (er) {
++                Vec512 src = evex_src2(c), r;
++                for (int i = 0; i < width / 64; ++i) {
++                    uint64_t xb = gl(src, i, 64);
++                    FpParts p = fp_parts(xb, true);
++                    uint64_t bits =
++                        p.nan ? 0x7FC00000ull
++                        : p.inf ? ((p.sign ? 0x80000000ull : 0) |
++                                   0x7F800000ull)
++                                : round_exact_bits(p.sign,
++                                                   big_u128(p.mant),
++                                                   p.exp, 8, 23, er,
++                                                   p.sign);
++                    sl(r, i, 32, bits);
++                }
++                evex_set_dest(c, r, 32, out_w);
++                return true;
++            }
++            auto vals = fp_unpack512(evex_src2(c), width, true);
 +            evex_set_dest(c, fp_pack512(vals, out_w, false), 32, out_w);
 +        } else if (prefix == 0xF3) {  // vcvtss2sd
 +            double val = fp_unpack512(evex_src2(c, 128), 128, false)[0];
 +            evex_scalar_dest(c, bits_of(val), true);
 +        } else {  // vcvtsd2ss
-+            double val = fp_unpack512(evex_src2(c, 128), 128, true)[0];
-+            evex_scalar_dest(c, bits_of((float)val), false);
++            uint64_t xb = gl(evex_src2(c, 128), 0, 64);
++            if (er) {
++                FpParts p = fp_parts(xb, true);
++                uint64_t bits =
++                    p.nan ? 0x7FC00000ull
++                    : p.inf ? ((p.sign ? 0x80000000ull : 0) |
++                               0x7F800000ull)
++                            : round_exact_bits(p.sign, big_u128(p.mant),
++                                               p.exp, 8, 23, er,
++                                               p.sign);
++                evex_scalar_dest(c, bits, false);
++            } else {
++                double val = f64_of(xb);
++                evex_scalar_dest(c, bits_of((float)val), false);
++            }
 +        }
 +        return true;
 +    }
 +    if (op == 0x5B) {  // vcvtdq2ps / vcvtps2dq / vcvttps2dq
 +        if (prefix == 0) {
 +            Vec512 src = evex_src2(c);
++            if (er) {
++                Vec512 r;
++                for (int i = 0; i < width / 32; ++i) {
++                    int64_t v = gls(src, i, 32);
++                    uint64_t mag = v < 0 ? (uint64_t)-v : (uint64_t)v;
++                    sl(r, i, 32,
++                       round_exact_bits(v < 0, big_u128(mag), 0, 8,
++                                        23, er, false));
++                }
++                evex_set_dest(c, r, 32);
++                return true;
++            }
 +            std::vector<double> vals;
 +            for (int i = 0; i < width / 32; ++i)
 +                vals.push_back((double)gls(src, i, 32));
@@ -5890,13 +7864,17 @@ new file mode 100644
 +            for (size_t i = 0; i < vals.size(); ++i) {
 +                double val = vals[i];
 +                int64_t iv;
-+                if (std::isnan(val) || std::isinf(val) ||
-+                    !(val >= -2147483648.0 && val < 2147483648.0))
-+                    iv = -2147483648ll;
-+                else if (prefix == 0xF3)
++                if (prefix == 0x66 &&
++                    round_int_mode_range(val, er, -2147483648ll,
++                                         2147483647ll, iv)) {
++                    // rounded in range (exact, incl. directed)
++                } else if (prefix == 0xF3 && std::isfinite(val) &&
++                           std::trunc(val) >= -2147483648.0 &&
++                           std::trunc(val) < 2147483648.0) {
 +                    iv = (int64_t)std::trunc(val);
-+                else
-+                    iv = (int64_t)std::nearbyint(val);
++                } else {
++                    iv = -2147483648ll;
++                }
 +                sl(r, (int)i, 32, (uint64_t)iv);
 +            }
 +            evex_set_dest(c, r, 32);
@@ -5932,6 +7910,29 @@ new file mode 100644
 +    if (op != 0x51 && op != 0x58 && op != 0x59 && op != 0x5C && op != 0x5D &&
 +        op != 0x5E && op != 0x5F)
 +        return false;
++    if (er && (op == 0x51 || op == 0x58 || op == 0x59 ||
++               op == 0x5C || op == 0x5E)) {
++        // directed arith/sqrt on raw lane bits, exact
++        Vec512 av = evex_src1(c), bv = evex_src2(c), r;
++        int lane = pd ? 64 : 32;
++        int arith = op == 0x58 ? 0 : op == 0x5C ? 1
++                    : op == 0x59 ? 2 : 3;
++        for (int i = 0; i < width / lane; ++i) {
++            uint64_t bits = op == 0x51
++                                ? fp_sqrt_lane_bits(gl(bv, i, lane),
++                                                    pd, er)
++                                : fp_arith_lane_bits(arith,
++                                                     gl(av, i, lane),
++                                                     gl(bv, i, lane),
++                                                     pd, er);
++            sl(r, i, lane, bits);
++        }
++        if (scalar)
++            evex_scalar_dest(c, gl(r, 0, lane), pd);
++        else
++            evex_set_dest(c, r, lane);
++        return true;
++    }
 +    auto a = fp_unpack512(evex_src1(c), width, pd);
 +    auto b = fp_unpack512(evex_src2(c), width, pd);
 +    std::vector<double> out;
@@ -6157,6 +8158,15 @@ new file mode 100644
 +
 +bool X86::evex_38(EvexCtx& c) {
 +    int prefix = c.prefix, width = c.width, op = c.op;
++    if (prefix == 0x66 && op == 0xCF && !c.w) {
++        // GFNI vgf2p8mulb (66 0F38 CF, W=0), byte writemask
++        Vec512 a = evex_src1(c), b = evex_src2(c), r;
++        gfni_exec_bytes(0, reinterpret_cast<const uint8_t*>(a.w),
++                        reinterpret_cast<const uint8_t*>(b.w),
++                        reinterpret_cast<uint8_t*>(r.w), width / 8, 0);
++        evex_set_dest(c, r, 8);
++        return true;
++    }
 +    if (prefix == 0x66 && op >= 0x96 && op <= 0xBF && (op & 0x0F) >= 0x6) {
 +        bool pd = c.w != 0;  // EVEX FMA
 +        bool scalar = (op & 0x0F) == 0x9 || (op & 0x0F) == 0xB ||
@@ -6164,7 +8174,8 @@ new file mode 100644
 +        std::vector<double> out;
 +        if (!fma_exec(op, fp_unpack512(evex_dest_old(c), width, pd),
 +                      fp_unpack512(evex_src1(c), width, pd),
-+                      fp_unpack512(evex_src2(c), width, pd), pd, out))
++                      fp_unpack512(evex_src2(c), width, pd), pd, out,
++                      c.er < 0 ? 0 : c.er))
 +            return false;
 +        Vec512 result = fp_pack512(out, width, pd);
 +        if (scalar)
@@ -6519,6 +8530,42 @@ new file mode 100644
 +    }
 +    if (op == 0x2C) {  // vscalefps/pd
 +        bool pd = c.w != 0;
++        int er = c.er < 0 ? 0 : c.er;
++        if (er) {
++            Vec512 r;
++            int lane = pd ? 64 : 32;
++            for (int i = 0; i < width / lane; ++i) {
++                uint64_t xb = gl(a, i, lane), yb = gl(b, i, lane);
++                FpParts x = fp_parts(xb, pd), y = fp_parts(yb, pd);
++                uint64_t bits;
++                if (x.nan || y.nan) {
++                    bits = pd ? 0x7FF8000000000000ull : 0x7FC00000ull;
++                } else if (x.inf || x.mant == 0) {
++                    bits = xb;
++                } else if (y.inf) {
++                    bits = y.sign
++                               ? xb & (pd ? 0x8000000000000000ull
++                                          : 0x80000000ull)
++                               : (x.sign ? (pd ? 0xFFF0000000000000ull
++                                               : 0xFF800000ull)
++                                         : (pd ? 0x7FF0000000000000ull
++                                               : 0x7F800000ull));
++                } else {
++                    double yv = pd ? f64_of(yb)
++                                   : (double)f32_of((uint32_t)yb);
++                    int64_t e = (int64_t)std::floor(yv);
++                    bits = round_exact_bits(
++                        x.sign, big_u128(x.mant),
++                        x.exp + (int)std::max<int64_t>(
++                                    -100000,
++                                    std::min<int64_t>(100000, e)),
++                        pd ? 11 : 8, pd ? 52 : 23, er, x.sign);
++                }
++                sl(r, i, lane, bits);
++            }
++            evex_set_dest(c, r, lane);
++            return true;
++        }
 +        auto av = fp_unpack512(a, width, pd);
 +        auto bv = fp_unpack512(b, width, pd);
 +        std::vector<double> out;
@@ -6775,6 +8822,16 @@ new file mode 100644
 +bool X86::evex_3a(EvexCtx& c) {
 +    int prefix = c.prefix, width = c.width, op = c.op;
 +    Vec512 a = evex_src1(c), b = evex_src2(c);
++    if ((op == 0xCE || op == 0xCF) && prefix == 0x66 && c.w) {
++        int imm = fetch1();  // vgf2p8affine(invb)qb, byte writemask
++        Vec512 r;
++        gfni_exec_bytes(op == 0xCE ? 1 : 2,
++                        reinterpret_cast<const uint8_t*>(a.w),
++                        reinterpret_cast<const uint8_t*>(b.w),
++                        reinterpret_cast<uint8_t*>(r.w), width / 8, imm);
++        evex_set_dest(c, r, 8);
++        return true;
++    }
 +    if (op >= 0x70 && op <= 0x73 && prefix == 0x66) {
 +        // vpshld/vpshrd w/d/q imm8 (VBMI2 funnel shifts; count is
 +        // taken modulo the lane width)
@@ -7463,7 +9520,7 @@ diff --git a/shared/cpp/ae_hostemu/x86_64.h b/shared/cpp/ae_hostemu/x86_64.h
 new file mode 100644
 --- /dev/null
 +++ b/shared/cpp/ae_hostemu/x86_64.h
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,243 @@
 +// x86_64.h -- native (C++) port of ../x86_min.py, the pure interpreter
 +// that executes guest x86-64 machine code (Win64 ABI) for AE .aex
 +// plug-ins.  Original clean-room implementation; semantics mirror the
@@ -7500,9 +9557,14 @@ new file mode 100644
 +        : std::runtime_error("trap " + k), kind(std::move(k)), rip(r) {}
 +};
 +struct GuestMemoryError : std::runtime_error {
-+    explicit GuestMemoryError(uint64_t va)
-+        : std::runtime_error("guest VA not mapped / bad perm"), va(va) {}
++    // perm is the access that faulted ('r'/'w'/'x', 0 = raw/host
++    // access), mirroring x86_min.GuestMemoryError.perm; the SEH
++    // dispatcher uses it for the access-violation parameter kind.
++    explicit GuestMemoryError(uint64_t va, char perm = 0)
++        : std::runtime_error("guest VA not mapped / bad perm"), va(va),
++          perm(perm) {}
 +    uint64_t va;
++    char perm;
 +};
 +
 +// 256-bit vector register as 4x64 lanes (little-endian lane order).
@@ -7663,6 +9725,8 @@ new file mode 100644
 +        int src1 = 0;                 // vvvv | V'<<4 (0-31)
 +        int mask = 0;                 // aaa opmask index (0 = none)
 +        bool zeroing = false, broadcast = false;
++        int er = -1;  // embedded rounding mode 0-3, -1 none
++        bool u = false;               // EVEX.U: AVX512-FP16 forms
 +        uint64_t start = 0;
 +        int op = 0, map = 0;          // map: 0x0F / 0x38 / 0x3A
 +        bool vsib = false;
@@ -7672,6 +9736,7 @@ new file mode 100644
 +    void exec_evex(uint64_t start, uint64_t seg_base, bool addr32);
 +    bool evex_exec(EvexCtx& c);
 +    bool evex_0f(EvexCtx& c);
++    bool evex_fp16(EvexCtx& c);       // AVX512-FP16 (U bit + map-3A)
 +    bool evex_fp(EvexCtx& c);
 +    bool evex_packed_int(EvexCtx& c);
 +    bool evex_38(EvexCtx& c);
@@ -7686,6 +9751,12 @@ new file mode 100644
 +                       int width_bits = -1);
 +    void evex_set_dest_k(EvexCtx& c, uint64_t bits);
 +    void evex_scalar_dest(EvexCtx& c, uint64_t low_val, bool pd);
++    // FP16 scalar dest: low 16 bits (or 32-bit complex pair) from
++    // low_val with writemask bit0, upper bits from *base (src1
++    // when base is null), bits above 128 zeroed.
++    void evex_scalar_dest16(EvexCtx& c, uint64_t low_val,
++                            const Vec512* base = nullptr);
++    void evex_scalar_dest32(EvexCtx& c, uint64_t low_val);
 +    void exec_x87(int op, int rex, bool rex_present, uint64_t seg_base,
 +                  bool addr32, uint64_t start);
 +    Vec256 vec_src(const Rm& rm, int bytes) const;  // reg or mem load

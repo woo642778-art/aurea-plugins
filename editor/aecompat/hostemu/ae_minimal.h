@@ -325,6 +325,46 @@ typedef struct {
 typedef struct { PF_GPUDeviceSetdownInput input; }
     PF_GPUDeviceSetdownExtra;
 
+
+/* PF_GPUDeviceInfo + PF_GPUDeviceSuite1 (public docs field order).
+ * devicePV/contextPV/command_queuePV are framework-typed opaque
+ * handles: CUdevice/cl_device_id/MTLDevice/ID3D12Device, etc.
+ * GPU worlds are PF_PixelFormat_GPU_BGRA128: float32 BGRA lanes
+ * (x=Blue, y=Green, z=Red, w=Alpha), data==NULL in the world. */
+typedef struct {
+    int32_t device_framework;      /* PF_GPU_Framework */
+    PF_Boolean compatibleB;
+    void *platformPV;              /* cl_platform_id (OpenCL) */
+    void *devicePV;
+    void *contextPV;
+    void *command_queuePV;
+    void *offscreen_opengl_contextPV;
+    void *offscreen_opengl_devicePV;
+} PF_GPUDeviceInfo;
+
+#define PF_PixelFormat_GPU_BGRA128 0x41444340 /* '@CDA', community docs */
+
+typedef struct {
+    PF_Err (*GetDeviceCount)(PF_ProgPtr, uint32_t *);
+    PF_Err (*GetDeviceInfo)(PF_ProgPtr, uint32_t, PF_GPUDeviceInfo *);
+    PF_Err (*AcquireExclusiveDeviceAccess)(PF_ProgPtr, uint32_t);
+    PF_Err (*ReleaseExclusiveDeviceAccess)(PF_ProgPtr, uint32_t);
+    PF_Err (*AllocateDeviceMemory)(PF_ProgPtr, uint32_t, size_t, void **);
+    PF_Err (*FreeDeviceMemory)(PF_ProgPtr, uint32_t, void *);
+    PF_Err (*PurgeDeviceMemory)(PF_ProgPtr, uint32_t, size_t, size_t *);
+    PF_Err (*AllocateHostMemory)(PF_ProgPtr, uint32_t, size_t, void **);
+    PF_Err (*FreeHostMemory)(PF_ProgPtr, uint32_t, void *);
+    PF_Err (*PurgeHostMemory)(PF_ProgPtr, uint32_t, size_t, size_t *);
+    PF_Err (*CreateGPUWorld)(PF_ProgPtr, uint32_t, int32_t, int32_t,
+                             PF_RationalScale, int32_t, int32_t,
+                             PF_Boolean, PF_EffectWorld **);
+    PF_Err (*DisposeGPUWorld)(PF_ProgPtr, PF_EffectWorld *);
+    PF_Err (*GetGPUWorldData)(PF_ProgPtr, PF_EffectWorld *, void **);
+    PF_Err (*GetGPUWorldSize)(PF_ProgPtr, PF_EffectWorld *, size_t *);
+    PF_Err (*GetGPUWorldDeviceIndex)(PF_ProgPtr, PF_EffectWorld *,
+                                     uint32_t *);
+} PF_GPUDeviceSuite1;
+
 /* SPBasicSuite (PICA): acquire/release suites by name+version. */
 typedef struct {
     int32_t (*AcquireSuite)(const char *name, int32_t version,

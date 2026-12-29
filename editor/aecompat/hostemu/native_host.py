@@ -38,7 +38,39 @@ def _cstr(mem, addr, limit=512):
 class NativeAEHost:
     MAX_PARAMS = 512
 
-    def __init__(self, runtime, effect_main_addr, width=0, height=0):
+    def __init__(self, runtime, effect_main_addr, width=0, height=0,
+                 gpu_framework="NONE", gpu_device=None):
+        # GPU mode is opt-in.  Default "NONE" is the documented
+        # CPU-fallback contract (test_gpu_fallback.py): no device
+        # offered, GPU selectors never sent, GPU suite not served.
+        # "OPENCL" offers an emulated device (gpu_device.py): the
+        # guest's GPU_DEVICE_SETUP / kernel registration /
+        # SMART_RENDER_GPU path really runs, dispatch executes the
+        # documented OpenCL-C subset on the host CPU.  Offering
+        # CUDA/Metal/DirectX would fake a device whose kernels we
+        # cannot intercept, so those frameworks are refused here
+        # rather than silently downgraded.
+        if gpu_framework not in pf_abi.PF_GPU_FRAMEWORK:
+            raise ValueError(f"unknown gpu_framework {gpu_framework!r}")
+        if gpu_framework not in ("NONE", "OPENCL"):
+            raise ValueError(
+                f"gpu_framework={gpu_framework}: no emulated device "
+                "for this framework (kernels are not interceptable "
+                "here); offer OPENCL or NONE (CPU fallback)")
+        self.gpu_framework = gpu_framework
+        self.gpu_device = gpu_device
+        if gpu_framework == "OPENCL":
+            if self.gpu_device is None:
+                import gpu_device as _gd
+                self.gpu_device = _gd.EmulatedOpenCLDevice()
+            if not self.gpu_device.imports_installed:
+                self.gpu_device.install(runtime)
+        self.gpu_setup_done = False
+        self.gpu_accepted = False
+        self.gpu_data = 0
+        self.gpu_worlds = {}        # world addr -> record dict
+        self.gpu_world_pixel_formats = []
+        self.last_render_path = "cpu"
         self.rt = runtime
         self.mem = runtime.mem
         self.effect_main = effect_main_addr
@@ -201,15 +233,15 @@ class NativeAEHost:
                 if n == name:
                     table = t
                     break
+        if name == pf_abi.PF_GPU_DEVICE_SUITE[0]:
+            self.gpu_suite_requests.append((name, version))
         if table is None:
+            # In NONE mode the GPU suite is deliberately not
+            # served: handing the guest CPU pointers as if they
+            # were CUDA/OpenCL/Metal device memory would be a fake;
+            # it must fall back to CPU.  With an emulated OPENCL
+            # device offered the suite is registered above.
             self.missing_suites.append((name, version))
-            if name == pf_abi.PF_GPU_DEVICE_SUITE[0]:
-                # GPU suite is deliberately not served: handing the
-                # guest CPU pointers as if they were CUDA/OpenCL/
-                # Metal device memory would be a fake.  The guest
-                # must fall back to CPU (documented behaviour when
-                # no GPU device is accepted).
-                self.gpu_suite_requests.append((name, version))
             _w(self.mem, out_pp, "<Q", 0)
             cpu.set_return(1)          # kSPBadParameterError-ish
             return
@@ -277,6 +309,150 @@ class NativeAEHost:
                      "PF Path Query Suite", "PF Color Param Suite"):
             reg([(name, 1), (name, 2)],
                 [self._stub(f"{name}[{i}]") for i in range(12)])
+        if self.gpu_framework != "NONE":
+            # PF GPU Device Suite v1, 15 entries in public-binding
+            # order (pf_abi.PF_GPU_DEVICE_SUITE_FIELDS).  Only
+            # served when an emulated device is offered; in NONE
+            # mode AcquireSuite fails and is recorded, as before.
+            reg([pf_abi.PF_GPU_DEVICE_SUITE], [
+                self._gpu_get_device_count,
+                self._gpu_get_device_info,
+                self._gpu_exclusive_access,
+                self._gpu_exclusive_access,
+                self._gpu_alloc_device_memory,
+                self._gpu_free_device_memory,
+                self._gpu_purge_memory,
+                self._gpu_alloc_host_memory,
+                self._gpu_free_host_memory,
+                self._gpu_purge_memory,
+                self._gpu_create_world,
+                self._gpu_dispose_world,
+                self._gpu_world_data,
+                self._gpu_world_size,
+                self._gpu_world_device_index,
+            ])
+
+    # GPU device suite (only when an emulated device is offered) -----
+    def _gpu_get_device_count(self, cpu):
+        if cpu.arg(1):
+            _w(self.mem, cpu.arg(1), "<I", 1)
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_get_device_info(self, cpu):
+        info_p = cpu.arg(2)
+        if not info_p:
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        o = pf_abi.GPU_DEVICE_INFO[0]
+        self.mem.write(info_p, bytes(pf_abi.GPU_DEVICE_INFO[1]))
+        _w(self.mem, info_p + o["device_framework"], "<i",
+           pf_abi.PF_GPU_FRAMEWORK[self.gpu_framework])
+        self.mem.write(info_p + o["compatibleB"], bytes([1]))
+        dev = self.gpu_device
+        for field, tok in (("platformPV", dev.platform),
+                           ("devicePV", dev.device),
+                           ("contextPV", dev.context),
+                           ("command_queuePV", dev.queue)):
+            _w(self.mem, info_p + o[field], "<Q", tok)
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_exclusive_access(self, cpu):
+        # Full GPU plugins already hold exclusive access during
+        # SMART_RENDER_GPU; explicit acquire/release is a no-op on
+        # the single emulated device, recorded for measurement.
+        self.suite_calls.append("GPUDevice.exclusive_access")
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_alloc_device_memory(self, cpu):
+        size, out_pp = cpu.arg(2), cpu.arg(3)
+        tok, code = self.gpu_device.create_buffer(size)
+        if out_pp:
+            _w(self.mem, out_pp, "<Q", tok)
+        cpu.set_return(PF_ERR_NONE if code == 0
+                       else pf_abi.PF_ERR_OUT_OF_MEMORY)
+
+    def _gpu_free_device_memory(self, cpu):
+        self.gpu_device.release(cpu.arg(2))
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_purge_memory(self, cpu):
+        # Nothing is cached host-side to purge; report 0 honestly.
+        if cpu.arg(3):
+            _w(self.mem, cpu.arg(3), "<Q", 0)
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_alloc_host_memory(self, cpu):
+        # Pinned host memory is guest-addressable CPU memory here.
+        size, out_pp = cpu.arg(2), cpu.arg(3)
+        addr = self.rt.alloc(max(size, 1), 16)
+        if out_pp:
+            _w(self.mem, out_pp, "<Q", addr)
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_free_host_memory(self, cpu):
+        self.rt.free(cpu.arg(2))
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_create_world(self, cpu):
+        # (effect_ref, device_index, width, height, par, field,
+        #  pixel_format, clear, worldPP)
+        width = _signed(cpu.arg(2))
+        height = _signed(cpu.arg(3))
+        pixel_format = cpu.arg(6) & 0xFFFFFFFF
+        clear = cpu.arg(7) & 0xFF
+        world_pp = cpu.arg(8)
+        self.gpu_world_pixel_formats.append(pixel_format)
+        if width <= 0 or height <= 0 or not world_pp:
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        rowbytes = width * 16
+        tok, code = self.gpu_device.create_buffer(rowbytes * height)
+        if code != 0:
+            cpu.set_return(pf_abi.PF_ERR_OUT_OF_MEMORY)
+            return
+        world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
+        # GPU world: data=NULL, metadata valid, BGRA128 lanes.
+        pf_abi.write_layer_def(self.mem, world, 0, width, height,
+                               rowbytes, world_flags=3)
+        self.gpu_worlds[world] = {
+            "mem": tok, "width": width, "height": height,
+            "rowbytes": rowbytes, "owned": True}
+        _w(self.mem, world_pp, "<Q", world)
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_dispose_world(self, cpu):
+        world = cpu.arg(1)
+        rec = self.gpu_worlds.get(world)
+        if rec is None or not rec["owned"]:
+            # Guests may only dispose worlds they created.
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        self.gpu_device.release(rec["mem"])
+        del self.gpu_worlds[world]
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_world_data(self, cpu):
+        rec = self.gpu_worlds.get(cpu.arg(1))
+        if rec is None or not cpu.arg(2):
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        _w(self.mem, cpu.arg(2), "<Q", rec["mem"])
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_world_size(self, cpu):
+        rec = self.gpu_worlds.get(cpu.arg(1))
+        if rec is None or not cpu.arg(2):
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        _w(self.mem, cpu.arg(2), "<Q", rec["rowbytes"] * rec["height"])
+        cpu.set_return(PF_ERR_NONE)
+
+    def _gpu_world_device_index(self, cpu):
+        if cpu.arg(1) not in self.gpu_worlds or not cpu.arg(2):
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        _w(self.mem, cpu.arg(2), "<I", 0)
+        cpu.set_return(PF_ERR_NONE)
 
     # handle suite -----------------------------------------------------
     def _suite_new_handle(self, cpu):
@@ -573,7 +749,7 @@ class NativeAEHost:
                 "SMART_RENDER_GPU")
 
     def gpu_fallback_report(self):
-        """Explicit CPU-fallback contract for GPU-capable guests.
+        """GPU contract report, both modes.
 
         Public SDK guide handshake for GPU rendering: (1)
         PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 in GLOBAL_SETUP/PiPL,
@@ -585,33 +761,99 @@ class NativeAEHost:
         GetGPUWorldData, kernels dispatched on the host's CUDA/
         OpenCL/Metal/DirectX device+context+queue).
 
-        This host has no such device to offer the interpreted guest:
-        what_gpu is always PF_GPU_Framework_NONE, gpu_data NULL, the
-        GPU selectors are never sent, and the GPU device suite is
-        not served (recorded in missing_suites).  That is exactly
-        the documented opt-out outcome -- "if the effect rejects
-        the GPU device it will get called for CPU render" -- so a
-        conforming guest renders through SMART_RENDER/RENDER.
-        Executing real kernels would require a device the guest
-        binary itself can dispatch to (its statically linked CUDA
-        code, runtime-compiled Metal/OpenCL shaders, ...); none
-        exists inside the interpreter, and pretending otherwise
-        would corrupt output, so it is not faked."""
+        Default mode (gpu_framework="NONE"): no device is offered,
+        what_gpu is always NONE, gpu_data NULL, GPU selectors are
+        never sent, and the GPU device suite is not served
+        (recorded in missing_suites) -- the documented opt-out
+        outcome, so a conforming guest renders on CPU.
+
+        Emulated mode (gpu_framework="OPENCL"): an emulated OpenCL
+        device (gpu_device.py, NOT a real GPU) is offered; setup/
+        setdown selectors are sent, the GPU suite is served, and
+        a guest that accepts + claims GPU_RENDER_POSSIBLE renders
+        through SMART_RENDER_GPU with its own OpenCL kernels
+        intercepted and executed in the documented subset.  A
+        guest that declines, or whose kernels are outside the
+        subset (clBuildProgram fails), renders on CPU.  CUDA/
+        Metal/DirectX kernels are not interceptable here and are
+        never faked."""
         return {
             "declared_gpu_render_f32": self.gpu_declared_f32,
             "declared_directx": self.gpu_declared_directx,
-            "offered_framework": "NONE",
+            "offered_framework": self.gpu_framework,
+            "gpu_setup_done": self.gpu_setup_done,
+            "gpu_accepted": self.gpu_accepted,
             "gpu_selectors_sent": [c for c in self.call_log
                                    if c in self.GPU_CMDS],
             "gpu_render_possible_claims":
                 self.gpu_render_possible_claims,
             "gpu_suite_requests": list(self.gpu_suite_requests),
-            "render_path": "cpu",
+            "gpu_world_pixel_formats":
+                list(self.gpu_world_pixel_formats),
+            "emulated_device": (self.gpu_device.report()
+                                if self.gpu_device else None),
+            "render_path": self.last_render_path,
         }
+
+    # Backwards-compatible name; the report covers both modes.
+    gpu_report = gpu_fallback_report
+
+    def gpu_device_setup(self):
+        """Send PF_Cmd_GPU_DEVICE_SETUP offering the emulated
+        device.  Acceptance is the guest setting
+        SUPPORTS_GPU_RENDER_F32 in out_flags2 again; gpu_data is
+        whatever the guest stored in the setup output.  A guest
+        that declines (flag clear) renders on CPU -- that is a
+        normal outcome, not an error."""
+        if self.gpu_framework == "NONE":
+            raise RuntimeError(
+                "GPU_DEVICE_SETUP: this host offers no GPU device "
+                "(what_gpu=NONE); the guest renders on CPU")
+        if self.gpu_setup_done:
+            return self.gpu_fallback_report()
+        setup_input = self.rt.alloc(16, 16)
+        _w(self.mem, setup_input, "<i",
+           pf_abi.PF_GPU_FRAMEWORK[self.gpu_framework])
+        _w(self.mem, setup_input + 4, "<I", 0)   # device_index
+        setup_output = self.rt.alloc(16, 16)
+        self.mem.write(setup_output, bytes(16))
+        extra = self.rt.alloc(16, 16)
+        _w(self.mem, extra, "<Q", setup_input)
+        _w(self.mem, extra + 8, "<Q", setup_output)
+        out = self.send("GPU_DEVICE_SETUP", extra=extra)
+        self.gpu_setup_done = True
+        self.gpu_data = _r(self.mem, setup_output, "<Q")
+        self.gpu_accepted = bool(
+            out["out_flags2"]
+            & pf_abi.PF_OUT_FLAG2["SUPPORTS_GPU_RENDER_F32"])
+        if not self.gpu_accepted:
+            self.gpu_data = 0
+        return self.gpu_fallback_report()
+
+    def gpu_device_setdown(self):
+        """Send PF_Cmd_GPU_DEVICE_SETDOWN (input by value:
+        {gpu_data, what_gpu, device_index}); guest releases its
+        kernels/gpu_data there."""
+        if not self.gpu_setup_done:
+            return self.gpu_fallback_report()
+        extra = self.rt.alloc(16, 16)
+        self.mem.write(extra, bytes(16))
+        o = pf_abi.GPU_SETDOWN_INPUT[0]
+        _w(self.mem, extra + o["gpu_data"], "<Q", self.gpu_data)
+        _w(self.mem, extra + o["what_gpu"], "<i",
+           pf_abi.PF_GPU_FRAMEWORK[self.gpu_framework])
+        _w(self.mem, extra + o["device_index"], "<I", 0)
+        try:
+            self.send("GPU_DEVICE_SETDOWN", extra=extra)
+        finally:
+            self.gpu_setup_done = False
+            self.gpu_accepted = False
+            self.gpu_data = 0
+        return self.gpu_fallback_report()
 
     def send(self, cmd_name, output_addr=0, extra=0, input_layer=None,
              max_steps=50_000_000):
-        if cmd_name in self.GPU_CMDS:
+        if cmd_name in self.GPU_CMDS and self.gpu_framework == "NONE":
             raise RuntimeError(
                 f"{cmd_name}: this host offers no GPU device "
                 "(what_gpu=NONE); GPU selectors are never sent and "
@@ -750,6 +992,16 @@ class NativeAEHost:
         self.mem.write(in_data, raw)
         flags = 1 if float_pixels else 0
         self.smart_checkouts = {}
+        # Emulated-GPU mode: offer the device before pre-render if
+        # the guest declared GPU F32 and setup has not run yet.
+        # Decline / build failure leaves gpu_accepted False and
+        # this frame renders on CPU.
+        if (self.gpu_framework != "NONE" and not self.gpu_setup_done
+                and self.gpu_declared_f32):
+            self.gpu_device_setup()
+        gpu_offered = self.gpu_framework != "NONE" and self.gpu_accepted
+        route = {"gpu": False, "in_mem": 0, "out_mem": 0,
+                 "worlds": []}
 
         def write_request(addr):
             self.mem.write(addr, bytes(64))
@@ -783,26 +1035,35 @@ class NativeAEHost:
             self.smart_checkout_result_raw = self.mem.read(result, 64) if result else b''
             cpu.set_return(PF_ERR_NONE)
 
+        def _checkout_world(world_pp, cpu_data, mem_tok, world_flags):
+            if not world_pp:
+                return
+            world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
+            if route["gpu"]:
+                # GPU world: data=NULL, rowbytes=width*16 (BGRA128),
+                # buffer reachable only via GetGPUWorldData.
+                pf_abi.write_layer_def(
+                    self.mem, world, 0, width, height, width * 16,
+                    world_flags=3)
+                self.gpu_worlds[world] = {
+                    "mem": mem_tok, "width": width, "height": height,
+                    "rowbytes": width * 16, "owned": False}
+                route["worlds"].append(world)
+            else:
+                pf_abi.write_layer_def(
+                    self.mem, world, cpu_data, width, height, rowbytes,
+                    world_flags=world_flags)
+            _w(self.mem, world_pp, "<Q", world)
+
         def cb_checkout_pixels(cpu):
             # (effect_ref, checkout_id, PF_EffectWorld **pixels)
-            world_pp = cpu.arg(2)
-            if world_pp:
-                world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
-                pf_abi.write_layer_def(
-                    self.mem, world, in_data, width, height, rowbytes,
-                    world_flags=flags)
-                _w(self.mem, world_pp, "<Q", world)
+            _checkout_world(cpu.arg(2), in_data, route["in_mem"], flags)
             cpu.set_return(PF_ERR_NONE)
 
         def cb_checkout_output(cpu):
             # (effect_ref, PF_EffectWorld **output)
-            world_pp = cpu.arg(1)
-            if world_pp:
-                world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
-                pf_abi.write_layer_def(
-                    self.mem, world, out_data, width, height, rowbytes,
-                    world_flags=flags | 2)
-                _w(self.mem, world_pp, "<Q", world)
+            _checkout_world(cpu.arg(1), out_data, route["out_mem"],
+                            flags | 2)
             cpu.set_return(PF_ERR_NONE)
 
         pre_cb = self._table([cb_checkout_layer,
@@ -813,15 +1074,16 @@ class NativeAEHost:
         pre_input = self.rt.alloc(128, 16)
         write_request(pre_input)
         _w(self.mem, pre_input + 44, "<h", 32 if float_pixels else 8)
-        # PF_PreRenderInput GPU tail: gpu_data=NULL, what_gpu=NONE,
-        # device_index=0 -- no GPU device is offered, so the guest
-        # must not claim GPU_RENDER_POSSIBLE for this frame and the
-        # render below is the CPU SMART_RENDER (never
-        # SMART_RENDER_GPU).  A claim anyway is recorded, not
-        # honoured.
-        _w(self.mem, pre_input + 48, "<Q", 0)
+        # PF_PreRenderInput GPU tail.  NONE mode: gpu_data=NULL,
+        # what_gpu=NONE -- the guest must not claim
+        # GPU_RENDER_POSSIBLE and the frame renders on CPU; a claim
+        # anyway is recorded, not honoured.  Emulated mode with an
+        # accepted device: what_gpu=OPENCL + the guest's gpu_data.
+        _w(self.mem, pre_input + 48, "<Q",
+           self.gpu_data if gpu_offered else 0)
         _w(self.mem, pre_input + 56, "<i",
-           pf_abi.PF_GPU_FRAMEWORK["NONE"])
+           pf_abi.PF_GPU_FRAMEWORK[self.gpu_framework]
+           if gpu_offered else pf_abi.PF_GPU_FRAMEWORK["NONE"])
         _w(self.mem, pre_input + 60, "<I", 0)
         pre_output = self.rt.alloc(64, 16)
         self.mem.write(pre_output, bytes(64))
@@ -829,16 +1091,34 @@ class NativeAEHost:
         for i, v in enumerate((pre_input, pre_output, pre_cb)):
             _w(self.mem, pre_extra + 8 * i, "<Q", v)
         self.send("SMART_PRE_RENDER", extra=pre_extra,
-                  input_layer=(in_data, width, height, rowbytes, flags))
+                  input_layer=(0 if gpu_offered else in_data,
+                               width, height,
+                               width * 16 if gpu_offered else rowbytes,
+                               3 if gpu_offered else flags))
         self.smart_pre_output_raw = self.mem.read(pre_output, 64)
         # PF_PreRenderOutput.flags (short at 34, after the two rects
         # and solid/reserved bytes).  GPU_RENDER_POSSIBLE claimed
         # while what_gpu=NONE is a guest contract violation; count
-        # it and still render on CPU.
+        # it and still render on CPU.  With an accepted emulated
+        # device the claim routes this frame to SMART_RENDER_GPU
+        # (float frames only -- GPU rendering is F32).
         self.smart_pre_flags = _r(self.mem, pre_output + 34, "<h")
-        if self.smart_pre_flags & pf_abi.PF_RENDER_OUTPUT_FLAG[
-                "GPU_RENDER_POSSIBLE"]:
+        gpu_claimed = bool(self.smart_pre_flags
+                           & pf_abi.PF_RENDER_OUTPUT_FLAG[
+                               "GPU_RENDER_POSSIBLE"])
+        if gpu_claimed and not gpu_offered:
             self.gpu_render_possible_claims += 1
+        route["gpu"] = bool(gpu_offered and gpu_claimed
+                            and float_pixels)
+        if route["gpu"]:
+            # Upload: CPU ARGB float -> device BGRA128 lanes.
+            bgra = b"".join(
+                struct.pack("<ffff", b, g, r, a)
+                for (a, r, g, b) in pixels)
+            route["in_mem"], _ = self.gpu_device.create_buffer(
+                len(bgra), host_bytes=bgra)
+            route["out_mem"], _ = self.gpu_device.create_buffer(
+                width * height * 16)
         pre_render_data = _r(self.mem, pre_output + 40, "<Q")
         delete_func = _r(self.mem, pre_output + 48, "<Q")
         self.smart_pre_data_raw = self.mem.read(pre_render_data, 0x350) if pre_render_data else b''
@@ -851,21 +1131,47 @@ class NativeAEHost:
         write_request(smart_input)
         _w(self.mem, smart_input + 44, "<h", 32 if float_pixels else 8)
         _w(self.mem, smart_input + 48, "<Q", pre_render_data)
-        # PF_SmartRenderInput GPU tail, same NONE contract as above.
-        _w(self.mem, smart_input + 56, "<Q", 0)
+        # PF_SmartRenderInput GPU tail: same contract as pre-render.
+        _w(self.mem, smart_input + 56, "<Q",
+           self.gpu_data if route["gpu"] else 0)
         _w(self.mem, smart_input + 64, "<i",
-           pf_abi.PF_GPU_FRAMEWORK["NONE"])
+           pf_abi.PF_GPU_FRAMEWORK[self.gpu_framework]
+           if route["gpu"] else pf_abi.PF_GPU_FRAMEWORK["NONE"])
         _w(self.mem, smart_input + 68, "<I", 0)
         smart_extra = self.rt.alloc(16, 16)
         _w(self.mem, smart_extra, "<Q", smart_input)
         _w(self.mem, smart_extra + 8, "<Q", smart_cb)
-        self.send("SMART_RENDER", extra=smart_extra,
-                  input_layer=(in_data, width, height, rowbytes, flags))
+        self.last_render_path = ("gpu-emulated-opencl" if route["gpu"]
+                                 else "cpu")
+        try:
+            self.send("SMART_RENDER_GPU" if route["gpu"]
+                      else "SMART_RENDER",
+                      extra=smart_extra,
+                      input_layer=(0 if route["gpu"] else in_data,
+                                   width, height,
+                                   width * 16 if route["gpu"]
+                                   else rowbytes,
+                                   3 if route["gpu"] else flags))
+        finally:
+            for world in route["worlds"]:
+                self.gpu_worlds.pop(world, None)
         if delete_func and pre_render_data:
             try:
                 self.rt.call_guest(delete_func, [pre_render_data])
             except Exception:
                 pass
+        if route["gpu"]:
+            # Download: device BGRA128 -> CPU ARGB float tuples.
+            dev = self.gpu_device.buffer(route["out_mem"])
+            raw_bgra = bytes(dev.data) if dev else bytes(
+                width * height * 16)
+            self.gpu_device.release(route["in_mem"])
+            self.gpu_device.release(route["out_mem"])
+            self.rt.free(in_data)
+            self.rt.free(out_data)
+            return [(a, r, g, b) for (b, g, r, a) in (
+                struct.unpack_from("<ffff", raw_bgra, i * 16)
+                for i in range(width * height))]
         raw = self.mem.read(out_data, rowbytes * height)
         self.rt.free(in_data)
         self.rt.free(out_data)
@@ -875,6 +1181,11 @@ class NativeAEHost:
         return raw
 
     def shutdown(self):
+        if self.gpu_setup_done:
+            try:
+                self.gpu_device_setdown()
+            except Exception:
+                pass
         for cmd in ("SEQUENCE_SETDOWN", "GLOBAL_SETDOWN"):
             try:
                 self.send(cmd)

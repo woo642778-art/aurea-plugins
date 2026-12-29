@@ -610,3 +610,126 @@ matchName 대체 없음. Flinch 바이너리는 /tmp 실측용만(해시 재확�
   빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 브라우저 CEP 실행,
   실제 GPU 플러그인, Flinch 외 서드파티 .aex 커버리지. CI 블로커
   (워크플로 교체는 사용자 몫) 유지. 이번 슬라이스 전부 미푸시.
+
+## GPU 커널 경로 + 실측 후보 조사 (2026-12-29, 작업 C)
+
+로컬만, 푸시·워크플로 변경 없음, matchName 대체 없음. 다운로드한
+서드파티 바이너리 없음.
+
+- 후보 조사 `editor/docs/AE_PLUGIN_CANDIDATES.md`: 승인 대기 목록
+  (MSX1PaletteQuantizer MIT/SmartFX CPU, NF-Plugins MIT/레거시,
+  DropletLab MIT/시간 캐시, aod-AE-plugin MPL-2.0/Rust,
+  Momentum MIT/GPU OpenCL 후보, AeMcpNative MIT/AEGP, AetPlugin
+  MIT/구 SDK). 라이선스·릴리스·SmartFX/GPU는 공개 자료 기준,
+  미확인은 미확인으로 표기. LiteGlow(DX GPU)/Kiri/CorridorKey는
+  라이선스 미확인으로 보류.
+- GPU 설계 `editor/docs/AE_GPU_KERNEL_PATH.md`: 핸드셰이크 3단계,
+  PF_GPUDeviceSuite1 15함수/PF_GPUDeviceInfo/BGRA128 레인 정리.
+  프레임워크별 인터셉트 가능성 판정 — OpenCL만 소스 텍스트가 C
+  임포트를 건너 인터셉트 가능, CUDA(fatbin)/Metal(ObjC)/
+  DirectX(COM+DXIL)는 불가라 제안 자체를 거부.
+- 구현: 기본값은 기존 CPU 폴백(what_gpu=NONE) 불변. opt-in
+  `NativeAEHost(gpu_framework="OPENCL")`에서 에뮬레이션 OpenCL
+  디바이스(`aecompat/hostemu/gpu_device.py`, 실제 GPU 아님) 제안 —
+  GPU_DEVICE_SETUP/SETDOWN, GPU suite 서빙, cl* 커널 등록
+  인터셉트(소스 캡처/빌드 검증/등록·디스패치 기록), 수락+클레임 시
+  SMART_RENDER_GPU(data=NULL BGRA128 월드, ARGB↔BGRA 변환),
+  문서화된 OpenCL-C 서브셋 실행기로 호스트 CPU 동기 실행.
+  서브셋 밖 커널은 빌드 실패+로그 → 게스트 거부 → CPU 렌더.
+  `PERuntime.register_import` 추가(IAT 패치), trampoline 재등록
+  고정 버그 수정.
+- 검증(실측): 자체 샘플 `gpu_kernel_sample_plugin.c` 실제 PE —
+  NONE CPU와 OPENCL GPU 출력 비트 동일(2x2 Gain 2.0), 64x64
+  4,096 워크아이템 패리티, 에뮬레이션 렌더 약 0.10초,
+  missing_imports/suites 0, 셋다운 후 디바이스 객체 0.
+  test_gpu_kernel 11 + test_gpu_fallback 6 + 관련 hostemu 합계
+  39개 통과, gpu_cep_desktop_check 15 pass. aecompat_check는
+  hostemu 172개 중 test_x86_64 EVEX 1건 실패(동시 진행 중인
+  x86 작업 파일, 이번 슬라이스 무관).
+- **not-run**: 실제 서드파티 GPU 플러그인(Flinch/Momentum 포함)
+  에뮬레이션 디바이스 실측(사용자 승인 대기), C++ 네이티브 호스트
+  GPU 경로 이식, Kotlin/iOS 연결, 실제 GPU 하드웨어.
+
+## 푸시 + 잔여 슬라이스 A~C (2026-12-29 아침)
+
+사용자 지시 "푸시하고 계속 작업해" (08:13). 푸시 먼저: 승인 1회,
+33개 파일, main 헤드 `98e79855` 검증 완료(패치 0043~0044,
+네이티브 Flinch 렌더, GPU 폴백, 데스크톱 CEP). 워크플로 무변경,
+Flinch 바이너리 미포함. 이후 슬라이스는 로컬 미푸시(두 번째
+푸시 안 함).
+
+- A C++ SEH/C++ 예외 언와인딩 이식: pe_pf.cpp 2,177→3,992줄.
+  .pdata/.xdata 파싱, RtlVirtualUnwind 등가, 2단계 디스패치,
+  __C_specific_handler/__CxxFrameHandler3/4, vectored handler,
+  RaiseException/_CxxThrowException. 자체 예외 샘플 PE 익스포트
+  16회+합성 이미지 10케이스 Python과 결과·로그 전부 일치.
+  패치 0043 재생성(992→3,231줄), 적용본 pe_pf 바이트 동일 확인.
+- B C++ FP16/GFNI 이식 + Python/C++ 신규: GFNI 3종, AVX512-FP16
+  전체 부분집합(정수 정확 연산), complex FMA/getmant/reduce
+  양쪽 신규(SUPPORTED 152→154). 골든 221→251케이스 비트 일치,
+  랜덤 zmm 600회 비트 일치, 정확 참조 4,000 lane 실패 0.
+  잔여: directed embedded rounding, CPUID 광고 비트, FP16
+  하드웨어 대조 not-run. 패치 0036 내장 사본 교체.
+- C 후보 조사 + GPU 커널 경로: docs/AE_PLUGIN_CANDIDATES.md
+  (MSX1 MIT 1순위 등 7후보, 다운로드·실행 없이 승인 대기 기록),
+  docs/AE_GPU_KERNEL_PATH.md + gpu_device.py 에뮬레이션 OpenCL
+  디바이스(opt-in, 기본 CPU 폴백 불변, real_gpu False 명시).
+  자체 샘플 PE CPU/GPU 출력 비트 동일, 64×64 패리티.
+  CUDA/Metal/DirectX 커널은 인터셉트 불가로 거부 명시.
+- 통합 검증(실측): verify_all 빠른 등급 31스위트/524테스트
+  전부 통과, 새 실패 0. 패치 0001~0044 깨끗한 v5.7.1
+  (HEAD 50f3bc2 아카이브) 순서 적용 44/44 재확인.
+- **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
+  빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티
+  GPU 플러그인, 후보 플러그인 실측(승인 대기), C++ GPU 이식.
+  CI 블로커(워크플로 교체는 사용자 몫) 유지.
+
+## directed rounding + CPUID 정합성 (2026-12-29, 슬라이스 D)
+
+로컬만, 푸시·설치·워크플로 변경·서드파티 다운로드 없음,
+matchName 대체 없음. 후보 플러그인 실측은 승인 대기 그대로.
+
+- EVEX directed embedded rounding {rd/ru/rz-sae} 실구현
+  (Python+C++): ps/pd/ss/sd·ph/sh 산술/제곱근/FMA/complex/
+  scalef, 512비트 소스 변환(pd2ps/pd2dq/ps2phx/pd2ph/dq2ph/
+  ph2dq/udq2ph/ph2udq)과 스칼라 변환(sd2ss/ss2sh/sd2sh/
+  ss·sd2si/sh2si/sh2usi), ps2dq/dq2ps. 정확 연산(Fraction /
+  C++ bigint, RN은 기존 하드웨어 빠른 경로 유지)으로 단일
+  반올림, 방향별 오버플로 포화(최대 유한값), denormal,
+  정확히 중간값, 부호 있는 0(RD 상쇄 -0) 포함. 반올림
+  제어가 없는 형태(min/max, rcp14, si2ss 계열 등
+  어셈블러 대조 화이트리스트)에 directed 인코딩이 오면
+  하드웨어 #UD에 대응해 UnsupportedOpcode로 보고.
+  EVEX vcvtpd2dq/vcvttpd2dq/vcvtdq2pd도 함께 디코드 추가.
+  기존 _fraction_to_h_bits의 방향 오버플로 포화 누락 수정.
+- CPUID 광고 비트 정합성 (Python+C++ 동일 표): 구현됐는데
+  광고 안 되던 GFNI·AVX512-FP16(leaf7 EDX23)·BITALG·
+  FSGSBASE·CLWB·CMPXCHG16B·MOVBE·LAHF/SAHF·LZCNT 추가,
+  시스템 비트(MSR/PAE/APIC/SEP 등) 제거, C++ 쪽 leaf7
+  누락분(IFMA/CD/VBMI/VBMI2/VNNI/VPOPCNTDQ, subleaf1 전부)
+  복원. XSAVE를 광고하면서 표준 형식 XSAVE/XRSTOR/
+  XSAVEOPT(2432바이트, x87/SSE/AVX/opmask/ZMM_Hi256/
+  Hi16_ZMM, XSTATE_BV·init-state 의미)와 leaf 0xD 열거를
+  실구현해 광고와 일치시킴. XSAVEC/XSAVES는 미광고.
+- 검증(실측): 신규 test_evex_rounding_cpuid 16개 — 독립
+  참조(정확 Fraction + 비트 패턴 이진탐색)와 경계/랜덤
+  900케이스 대조, 명령 단위 directed 결과, CPUID 표 전수,
+  광고 기능 대표 명령 실행, XSAVE 왕복/부분 마스크.
+  hostemu 전체 discover 189개 통과. 골든 251→287케이스
+  (directed 31 + CPUID 전 leaf + XSAVE 2 + 거부 1) Python/
+  C++ 비트 일치, 무작위 directed 차등 36케이스 불일치 0.
+  aecompat_check 전부 PASS. verify_all 빠른 등급 31스위트/
+  524테스트(러너 카운터 기준) 새 실패 0. 패치 0001~0044
+  깨끗한 v5.7.1(50f3bc2 아카이브) 순서 적용 44/44 재확인,
+  패치 0036 내장 x86_64.cpp/h 사본 재생성 후 적용본 바이트
+  동일 확인.
+- **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체,
+  iOS 빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티
+  GPU 플러그인, 후보 플러그인 실측(승인 대기), C++ GPU
+  이식, directed rounding 실하드웨어 대조. CI 블로커 유지.
+- 잔여: SME2 LUTI·FMLA / SVE2 crypto는 이번 슬라이스에서
+  손대지 않음(반쪽 구현 방지). EVEX vcvtudq2ps/vcvtps2udq/
+  vcvtpd2udq와 qq 원소 변환은 미디코드(UnsupportedOpcode).
+  RN-SAE는 기존처럼 넓은 형태에서 허용(하드웨어 #UD 형태
+  포함) — directed만 화이트리스트 강제. 슬라이스 A~D 전부
+  로컬 미푸시(main 98e79855 이후).

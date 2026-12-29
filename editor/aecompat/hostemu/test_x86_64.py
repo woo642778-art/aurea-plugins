@@ -356,9 +356,11 @@ class TestInteger(unittest.TestCase):
         cpu = run(code, setup)
         self.assertEqual(cpu.reg["rbx"], 0x756E6547)
         for code, exc in (([0xCC], Trap), ([0x0F, 0x0B], Trap),
-                          # vaddph {rd-sae}: directed embedded
-                          # rounding stays unsupported/measurable
-                          ([0x62, 0xF5, 0x6C, 0x38, 0x58, 0xCB],
+                          # vminph {rd-sae}: directed rounding on
+                          # a form without rounding control stays
+                          # unsupported/measurable (vaddph {rd-sae}
+                          # executes; see test_evex_rounding_cpuid)
+                          ([0x62, 0xF5, 0x6C, 0x38, 0x5D, 0xCB],
                            UnsupportedOpcode)):
             cpu = X86Min()
             cpu.load(bytes(code))
@@ -669,12 +671,14 @@ class TestAVX(unittest.TestCase):
                          bytes(range(31, 15, -1)))
 
     def test_evex_unsupported_reported(self):
-        # FP16 forms outside the subset (complex FMA, vgetmant)
-        # and directed embedded rounding must be reported, not
-        # silently mis-executed
-        for code in ([0x62, 0xF6, 0x6E, 0x48, 0x56, 0xCB],  # vfmaddcph
-                     [0x62, 0xF3, 0x7C, 0x48, 0x26, 0xCB, 0x00],
-                     [0x62, 0xF5, 0x6C, 0x38, 0x58, 0xCB]):
+        # Directed rounding on a form without rounding control
+        # (vminph {rd-sae}), a complex form whose dest aliases a
+        # source register (architecturally #UD), and vgetmant
+        # with imm8[7:4] != 0 must be reported, not silently
+        # mis-executed
+        for code in ([0x62, 0xF5, 0x6C, 0x38, 0x5D, 0xCB],
+                     [0x62, 0xF6, 0x76, 0x48, 0x56, 0xCA],
+                     [0x62, 0xF3, 0x7C, 0x48, 0x26, 0xCB, 0xF0]):
             cpu = X86Min()
             cpu.load(bytes(code + [0xC3]))
             with self.assertRaises(UnsupportedOpcode):
@@ -1831,6 +1835,91 @@ class TestFP16(unittest.TestCase):
         cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x66, 0xCB, 0x40, 0xC3],
                   setup)
         self.assertEqual(cpu.k[1] & 0xF, 0b1000)
+
+    def test_complex_getmant_reduce(self):
+        # (1+2i)*(3+4i) = -5+10i; conjugate (1+2i)*(3-4i) = 11+2i
+        def setup(cpu):
+            cpu.zmm[1] = pack_h([h_bits(10.0), h_bits(20.0)] * 16)
+            cpu.zmm[2] = pack_h([h_bits(1.0), h_bits(2.0)] * 16)
+            cpu.zmm[3] = pack_h([h_bits(3.0), h_bits(4.0)] * 16)
+        # vfmaddcph zmm1, zmm2, zmm3: acc (10,20) + (-5,10)
+        cpu = run([0x62, 0xF6, 0x6E, 0x48, 0x56, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(5.0), h_bits(30.0)])
+        # vfcmaddcph: acc + (11,2)
+        cpu = run([0x62, 0xF6, 0x6F, 0x48, 0x56, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(21.0), h_bits(22.0)])
+        # vfmulcph / vfcmulcph (no accumulate)
+        cpu = run([0x62, 0xF6, 0x6E, 0x48, 0xD6, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(-5.0), h_bits(10.0)])
+        cpu = run([0x62, 0xF6, 0x6F, 0x48, 0xD6, 0xCB, 0xC3], setup)
+        self.assertEqual(lanes_h(cpu.zmm[1], 2),
+                         [h_bits(11.0), h_bits(2.0)])
+        # scalar vfmaddcsh xmm1, xmm2, xmm3: low pair computed,
+        # bits 127:32 from src1
+        def setup_s(cpu):
+            cpu.xmm[1] = pack_h([h_bits(10.0), h_bits(20.0),
+                                 h_bits(7.0), h_bits(8.0)])
+            cpu.xmm[2] = pack_h([h_bits(1.0), h_bits(2.0),
+                                 h_bits(7.0), h_bits(8.0)])
+            cpu.xmm[3] = pack_h([h_bits(3.0), h_bits(4.0)])
+        cpu = run([0x62, 0xF6, 0x6E, 0x08, 0x57, 0xCB, 0xC3], setup_s)
+        self.assertEqual(lanes_h(cpu.xmm[1], 4),
+                         [h_bits(5.0), h_bits(30.0),
+                          h_bits(7.0), h_bits(8.0)])
+        # vgetmantph zmm1, zmm3, imm: intervals and sign control.
+        # src lanes: -6, 6, +inf, -0, 3, 0.75, subnormal, SNaN
+        def setup_g(cpu):
+            cpu.zmm[3] = pack_h([h_bits(-6.0), h_bits(6.0), 0x7C00,
+                                 0x8000, h_bits(3.0), h_bits(0.75),
+                                 0x0001, 0x7D00] * 4)
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x26, 0xCB, 0x00, 0xC3],
+                  setup_g)
+        self.assertEqual(lanes_h(cpu.zmm[1], 8),
+                         [h_bits(-1.5), h_bits(1.5), h_bits(1.0),
+                          h_bits(-1.0), h_bits(1.5), h_bits(1.5),
+                          h_bits(1.0), 0x7F00])
+        # imm 0x01: [1/2,2) -- 3 (odd exponent) -> 0.75
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x26, 0xCB, 0x01, 0xC3],
+                  setup_g)
+        self.assertEqual(lanes_h(cpu.zmm[1], 6)[4], h_bits(0.75))
+        # imm 0x08: negative finite -> QNaN indefinite, -0 -> -1
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x26, 0xCB, 0x08, 0xC3],
+                  setup_g)
+        got = lanes_h(cpu.zmm[1], 4)
+        self.assertEqual(got[0], 0x7E00)
+        self.assertEqual(got[3], h_bits(-1.0))
+        # vreduceph zmm1, zmm3, imm: M=1 RN: 2.25 -> 0.25;
+        # +/-inf -> +0; RD exact zero -> -0
+        def setup_r(cpu):
+            cpu.zmm[3] = pack_h([h_bits(2.25), h_bits(-2.25),
+                                 0x7C00, 0xFC00, h_bits(0.0),
+                                 h_bits(100.5), h_bits(0.4),
+                                 h_bits(-0.4)] * 4)
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x56, 0xCB, 0x10, 0xC3],
+                  setup_r)
+        got = lanes_h(cpu.zmm[1], 8)
+        self.assertEqual(got[:4], [h_bits(0.25), h_bits(-0.25), 0, 0])
+        # imm 0x01 (M=0, round down): -2.25 -> 0.75, +0 -> -0
+        cpu = run([0x62, 0xF3, 0x7C, 0x48, 0x56, 0xCB, 0x01, 0xC3],
+                  setup_r)
+        got = lanes_h(cpu.zmm[1], 8)
+        self.assertEqual(got[1], h_bits(0.75))
+        self.assertEqual(got[4], 0x8000)
+        # scalar vreducesh / vgetmantsh xmm1, xmm2, xmm3, imm
+        def setup_rs(cpu):
+            cpu.xmm[2] = pack_h([h_bits(9.0), h_bits(8.0)])
+            cpu.xmm[3] = pack_h([h_bits(2.25)])
+        cpu = run([0x62, 0xF3, 0x6C, 0x08, 0x57, 0xCB, 0x10, 0xC3],
+                  setup_rs)
+        self.assertEqual(lanes_h(cpu.xmm[1], 2),
+                         [h_bits(0.25), h_bits(8.0)])
+        cpu = run([0x62, 0xF3, 0x6C, 0x08, 0x27, 0xCB, 0x00, 0xC3],
+                  setup_rs)
+        self.assertEqual(lanes_h(cpu.xmm[1], 2),
+                         [h_bits(1.125), h_bits(8.0)])
 
 
 class TestInventory(unittest.TestCase):

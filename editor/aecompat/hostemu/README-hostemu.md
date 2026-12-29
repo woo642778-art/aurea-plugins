@@ -288,3 +288,20 @@ C++ 네이티브 호스트(`native/pe_pf.cpp`)도 같은 수치로 정정됐다
 `gpu_fallback_report()` + GPU suite 요청 기록 + what_gpu=NONE
 테일, `send()`의 GPU 셀렉터 거부 — Python과 동일 계약).
 **not-run**: 실제 GPU 커널 실행.
+
+## 에뮬레이션 OpenCL 디바이스 + 커널 디스패치 (2026-12-29)
+
+위 CPU 폴백이 기본값이다. opt-in으로
+`NativeAEHost(..., gpu_framework="OPENCL")`를 주면 에뮬레이션
+OpenCL 디바이스(`gpu_device.py`, 실제 GPU 아님)를 제안한다:
+GPU_DEVICE_SETUP/SETDOWN 전송, PF GPU Device Suite 15개 서빙,
+게스트의 clCreateProgramWithSource/clBuildProgram/clCreateKernel
+등록 인터셉트, 수락+클레임 시 SMART_RENDER_GPU(data=NULL,
+BGRA128 월드)로 라우팅해 게스트 커널을 문서화된 OpenCL-C 서브셋
+실행기로 호스트 CPU에서 동기 실행한다. 서브셋 밖 커널은 빌드
+실패+로그로 게스트가 거부해 CPU로 렌더한다 — 조용한 근사 없음.
+CUDA/Metal/DirectX 제안은 커널 인터셉트 경계가 없어 거부한다.
+설계/경계/수치는 `editor/docs/AE_GPU_KERNEL_PATH.md`, 검증은
+`gpu_kernel_sample_plugin.c` 실제 PE + `test_gpu_kernel.py` 11개
+(CPU/GPU 출력 비트 동일, 64x64 패리티). 실제 서드파티 GPU
+플러그인 실측과 C++ 네이티브 이식은 not-run.

@@ -87,6 +87,13 @@ uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
     tramp_cache_[name] = addr;
     return addr;
 }
+uint64_t PeRuntime::host_trampoline(const std::string& name) {
+    auto it = stubs_.find(name);
+    if (it == stubs_.end() && !name.empty() && name[0] == '_')
+        it = stubs_.find(name.substr(1));
+    if (it == stubs_.end()) return 0;
+    return register_host(name, it->second);
+}
 std::string PeRuntime::cstr(uint64_t addr, size_t limit) const {
     if (!addr) return "";
     return cpu.read_cstr(addr, limit);
@@ -112,13 +119,43 @@ std::string PeRuntime::wcstr(uint64_t addr, size_t limit) const {
 uint64_t PeRuntime::call_guest(uint64_t addr,
                                const std::vector<uint64_t>& args,
                                uint64_t max_steps) {
+    // Mirrors pe_runtime.PERuntime.call_guest, including the SEH /
+    // C++ exception dispatch loop: a guest exception raised in this
+    // segment is searched/unwound here; when no handler in this
+    // segment handles it the signal propagates to the caller level,
+    // which continues with its own segment.
     uint64_t saved_regs[16];
     std::memcpy(saved_regs, cpu.reg, sizeof(saved_regs));
     Vec256 saved_ymm[16];
     std::memcpy(saved_ymm, cpu.ymm, sizeof(saved_ymm));
+    Vec512 saved_zmm[32];
+    std::memcpy(saved_zmm, cpu.zmm, sizeof(saved_zmm));
+    uint64_t saved_k[8];
+    std::memcpy(saved_k, cpu.k, sizeof(saved_k));
     uint64_t saved_rip = cpu.rip;
     bool zf = cpu.zf, sf = cpu.sf, cf = cpu.cf, of = cpu.of;
     depth_++;
+    int level = depth_;
+    // continuation context for exception dispatch: if this call was
+    // made from a host trampoline, the guest caller frame is at
+    // [saved rsp]; top-level calls have no guest caller
+    std::optional<seh::Context> continuation;
+    if (saved_rip >= kTrampBase && saved_regs[4]) {
+        try {
+            uint64_t ret = cpu.read_int(saved_regs[4], 8);
+            seh::Context ctx;
+            std::memcpy(ctx.regs, saved_regs, sizeof(ctx.regs));
+            ctx.rip = ret;
+            ctx.rsp = saved_regs[4] + 8;
+            for (int i = 0; i < 16; ++i) {
+                ctx.xmm[i][0] = saved_ymm[i].w[0];
+                ctx.xmm[i][1] = saved_ymm[i].w[1];
+            }
+            continuation = ctx;
+        } catch (...) {
+            continuation = std::nullopt;
+        }
+    }
     uint64_t result = 0;
     try {
         uint64_t stack_top = kStackBase + kStackSize - depth_ * 0x200000ull;
@@ -134,19 +171,102 @@ uint64_t PeRuntime::call_guest(uint64_t addr,
         cpu.write_raw_int(rsp, kHaltAddr, 8);
         cpu.reg[4] = rsp;
         cpu.rip = addr;
-        cpu.run_until(kHaltAddr, max_steps);
-        result = cpu.reg[0];
+        while (true) {
+            std::optional<seh::GuestExceptionSignal> signal;
+            try {
+                cpu.run_until(kHaltAddr, max_steps);
+                result = cpu.reg[0];
+                break;
+            } catch (const Trap& exc) {
+                signal = trap_signal(exc);
+            } catch (const GuestMemoryError& exc) {
+                signal = trap_signal(exc);
+            } catch (seh::GuestExceptionSignal& exc) {
+                signal = std::move(exc);
+            } catch (seh::ExecuteHandlerSignal& target) {
+                // RtlUnwindEx / direct language-handler call
+                if (apply_execute_target(target, level)) continue;
+                throw;
+            } catch (seh::ContinueExecutionSignal& cont) {
+                if (cont.level == level) {
+                    std::memcpy(cpu.reg, cont.regs, sizeof(cpu.reg));
+                    cpu.rip = cont.rip;
+                    continue;
+                }
+                throw;
+            }
+            if (signal->target) {
+                seh::DispatchResult res;
+                res.kind = seh::DispatchResult::Execute;
+                res.target = std::move(*signal->target);
+                if (resume(res, level)) continue;
+                throw *signal;
+            }
+            seh::DispatchResult res;
+            try {
+                res = dispatch(*signal, level, continuation);
+            } catch (seh::ExecuteHandlerSignal& target) {
+                // e.g. rethrow from a catch funclet whose handler
+                // frame belongs to this level
+                if (apply_execute_target(target, level)) continue;
+                throw;
+            }
+            if (res.kind == seh::DispatchResult::None) {
+                if (!continuation) {
+                    // vectored continue handlers, then the
+                    // unhandled-exception filter, get their say
+                    // before the exception is reported unhandled
+                    seh::DispatchResult resumed =
+                        dispatcher.run_vectored_handlers(
+                            *signal, level, true);
+                    if (resumed.kind == seh::DispatchResult::None)
+                        resumed = run_unhandled_filter(*signal, level);
+                    if (resumed.kind != seh::DispatchResult::None &&
+                        resume(resumed, level))
+                        continue;
+                    throw seh::UnhandledGuestException(
+                        std::move(*signal));
+                }
+                throw *signal;  // outer level continues dispatch
+            }
+            if (resume(res, level)) continue;
+            if (res.kind == seh::DispatchResult::Execute)
+                throw res.target;
+            seh::ContinueExecutionSignal cont;
+            std::memcpy(cont.regs, res.regs, sizeof(cont.regs));
+            cont.rip = res.rip;
+            cont.level = res.level;
+            throw cont;
+        }
     } catch (...) {
+        cxx_exception_stack_.erase(
+            std::remove_if(cxx_exception_stack_.begin(),
+                           cxx_exception_stack_.end(),
+                           [level](const std::array<uint64_t, 3>& e) {
+                               return (int)e[2] >= level;
+                           }),
+            cxx_exception_stack_.end());
         depth_--;
         std::memcpy(cpu.reg, saved_regs, sizeof(saved_regs));
         std::memcpy(cpu.ymm, saved_ymm, sizeof(saved_ymm));
+        std::memcpy(cpu.zmm, saved_zmm, sizeof(saved_zmm));
+        std::memcpy(cpu.k, saved_k, sizeof(saved_k));
         cpu.rip = saved_rip;
         cpu.zf = zf; cpu.sf = sf; cpu.cf = cf; cpu.of = of;
         throw;
     }
+    cxx_exception_stack_.erase(
+        std::remove_if(cxx_exception_stack_.begin(),
+                       cxx_exception_stack_.end(),
+                       [level](const std::array<uint64_t, 3>& e) {
+                           return (int)e[2] >= level;
+                       }),
+        cxx_exception_stack_.end());
     depth_--;
     std::memcpy(cpu.reg, saved_regs, sizeof(saved_regs));
     std::memcpy(cpu.ymm, saved_ymm, sizeof(saved_ymm));
+    std::memcpy(cpu.zmm, saved_zmm, sizeof(saved_zmm));
+    std::memcpy(cpu.k, saved_k, sizeof(saved_k));
     cpu.rip = saved_rip;
     cpu.zf = zf; cpu.sf = sf; cpu.cf = cf; cpu.of = of;
     return result;
@@ -166,6 +286,1604 @@ std::optional<uint64_t> PeRuntime::resolve_export(const std::string& name) const
         if (k == name) return kv.second;
     }
     return std::nullopt;
+}
+
+// ---- SEH / C++ exception dispatch (port of ../seh.py and the
+// exception parts of ../pe_runtime.py; semantics mirror the Python
+// reference, including its recorded limits: collided-unwind beyond
+// continue-search, guard-page/stack-overflow recovery and BBT flag
+// interpretation are not implemented) ----
+namespace {
+// guest stack layout: one 2 MiB region per call_guest level
+std::optional<int> stack_level(uint64_t addr) {
+    if (kStackBase <= addr && addr < kStackBase + kStackSize)
+        return std::max(1, (int)((kStackBase + kStackSize - 1 - addr) /
+                                 0x200000));
+    return std::nullopt;
+}
+constexpr int kUwopPushNonvol = 0, kUwopAllocLarge = 1,
+              kUwopAllocSmall = 2, kUwopSetFpreg = 3,
+              kUwopSaveNonvol = 4, kUwopSaveNonvolFar = 5,
+              kUwopEpilog = 6, kUwopSpareCode = 7,
+              kUwopSaveXmm128 = 8, kUwopSaveXmm128Far = 9,
+              kUwopPushMachframe = 10;
+constexpr int kUnwFlagEhandler = 0x1, kUnwFlagUhandler = 0x2,
+              kUnwFlagChaininfo = 0x4;
+uint32_t rd_u32(const X86& cpu, uint64_t addr) {
+    return (uint32_t)cpu.read_int(addr, 4);
+}
+int32_t rd_i32(const X86& cpu, uint64_t addr) {
+    return (int32_t)rd_u32(cpu, addr);
+}
+}  // namespace
+
+namespace seh {
+namespace {
+std::optional<UnwindInfo> parse_unwind_info(const X86& cpu,
+                                            uint64_t load_base,
+                                            uint32_t unwind_rva) {
+    auto read_rva = [&](uint32_t rva, size_t size) {
+        return cpu.read(load_base + rva, size);
+    };
+    std::vector<uint8_t> raw = read_rva(unwind_rva, 4);
+    if (raw.size() < 4) return std::nullopt;
+    UnwindInfo info;
+    info.version = raw[0] & 7;
+    info.flags = raw[0] >> 3;
+    info.prolog_size = raw[1];
+    int count = raw[2];
+    info.frame_register = raw[3] & 0xF;
+    info.frame_offset = (raw[3] >> 4) * 16;
+    std::vector<uint8_t> codes_raw = read_rva(unwind_rva + 4, count * 2);
+    for (int i = 0; i < count; ++i) {
+        int off = codes_raw[2 * i];
+        int op_info = codes_raw[2 * i + 1];
+        info.codes.push_back({off, op_info & 0xF, op_info >> 4});
+    }
+    // handler RVA / chained function follows the code array, padded
+    // to an even number of code slots
+    uint32_t tail_rva = unwind_rva + 4 + ((count + 1) & ~1) * 2;
+    if (info.flags & kUnwFlagChaininfo) {
+        std::vector<uint8_t> tail = read_rva(tail_rva, 12);
+        if (tail.size() == 12) {
+            RuntimeFunction fn;
+            std::memcpy(&fn.begin_rva, tail.data(), 4);
+            std::memcpy(&fn.end_rva, tail.data() + 4, 4);
+            std::memcpy(&fn.unwind_rva, tail.data() + 8, 4);
+            info.chained = fn;
+        }
+    } else if (info.flags & (kUnwFlagEhandler | kUnwFlagUhandler)) {
+        std::vector<uint8_t> tail = read_rva(tail_rva, 4);
+        if (tail.size() == 4) {
+            std::memcpy(&info.handler_rva, tail.data(), 4);
+            info.handler_data_rva = tail_rva + 4;
+        }
+    }
+    return info;
+}
+}  // namespace
+
+int ExceptionDispatcher::load_pdata(uint32_t exc_rva, uint32_t exc_size) {
+    functions.clear();
+    if (!exc_rva) return 0;
+    std::vector<uint8_t> raw =
+        rt_->cpu.read(rt_->load_base + exc_rva, exc_size);
+    for (uint32_t i = 0; i + 12 <= exc_size; i += 12) {
+        RuntimeFunction fn;
+        std::memcpy(&fn.begin_rva, raw.data() + i, 4);
+        std::memcpy(&fn.end_rva, raw.data() + i + 4, 4);
+        std::memcpy(&fn.unwind_rva, raw.data() + i + 8, 4);
+        if (fn.begin_rva || fn.end_rva) functions.push_back(fn);
+    }
+    std::sort(functions.begin(), functions.end(),
+              [](const RuntimeFunction& a, const RuntimeFunction& b) {
+                  return a.begin_rva < b.begin_rva;
+              });
+    return (int)functions.size();
+}
+
+const RuntimeFunction* ExceptionDispatcher::lookup_function(
+    uint64_t rip) const {
+    uint64_t base = rt_->load_base;
+    if (!base || rip < base) return nullptr;
+    uint64_t rva = rip - base;
+    size_t lo = 0, hi = functions.size();
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        const RuntimeFunction& fn = functions[mid];
+        if (rva < fn.begin_rva) hi = mid;
+        else if (rva >= fn.end_rva) lo = mid + 1;
+        else return &fn;
+    }
+    return nullptr;
+}
+
+std::optional<UnwindInfo> ExceptionDispatcher::unwind_info_for(
+    const RuntimeFunction& fn) const {
+    return parse_unwind_info(rt_->cpu, rt_->load_base, fn.unwind_rva);
+}
+
+ExceptionDispatcher::VirtualUnwind ExceptionDispatcher::virtual_unwind(
+    uint64_t rip, uint64_t rsp, const uint64_t regs[16],
+    const XmmSet* xmm) const {
+    VirtualUnwind out;
+    std::memcpy(out.caller_regs, regs, sizeof(out.caller_regs));
+    if (xmm) out.caller_xmm = *xmm;
+    const RuntimeFunction* fn = lookup_function(rip);
+    if (!fn) {
+        // leaf / host frame: return address at [rsp]
+        uint64_t caller_rip = 0;
+        try {
+            caller_rip = rt_->cpu.read_int(rsp, 8);
+        } catch (...) {
+            caller_rip = 0;
+        }
+        out.establisher = rsp;
+        out.caller_rip = caller_rip;
+        out.caller_rsp = rsp + 8;
+        return out;
+    }
+    std::optional<UnwindInfo> info = unwind_info_for(*fn);
+    auto applied = apply_unwind(*fn, info ? &*info : nullptr, rip, rsp,
+                                out.caller_regs, out.caller_xmm);
+    out.establisher = applied[0];
+    out.caller_rip = applied[1];
+    out.caller_rsp = applied[2];
+    out.function = *fn;
+    out.unwind = info;
+    return out;
+}
+
+std::array<uint64_t, 3> ExceptionDispatcher::apply_unwind(
+    const RuntimeFunction& fn, const UnwindInfo* info, uint64_t rip,
+    uint64_t rsp, uint64_t regs[16], XmmSet& xmm) const {
+    const X86& mem = rt_->cpu;
+    if (!info) {
+        uint64_t caller_rip = mem.read_int(rsp, 8);
+        return {rsp, caller_rip, rsp + 8};
+    }
+    uint64_t rva = rip - rt_->load_base;
+    bool in_prolog = rva - fn.begin_rva < (uint64_t)info->prolog_size;
+    uint64_t establisher;
+    if (info->frame_register && !in_prolog)
+        establisher = regs[info->frame_register] - info->frame_offset;
+    else
+        establisher = rsp;
+    uint64_t cur_rsp =
+        (info->frame_register && !in_prolog) ? establisher : rsp;
+    auto slot_value = [&](size_t i) {
+        const auto& c = info->codes[i];
+        return (uint32_t)(c[0] | (c[1] << 8) | (c[2] << 12));
+    };
+    const auto& codes = info->codes;
+    for (size_t i = 0; i < codes.size(); ++i) {
+        int code_off = codes[i][0], op = codes[i][1],
+            op_info = codes[i][2];
+        if (in_prolog && code_off > (int64_t)(rva - fn.begin_rva))
+            continue;
+        if (op == kUwopPushNonvol) {
+            regs[op_info] = mem.read_int(cur_rsp, 8);
+            cur_rsp += 8;
+        } else if (op == kUwopAllocLarge) {
+            uint64_t size;
+            if (op_info == 0) {
+                size = (uint64_t)slot_value(i + 1) * 8;
+                i += 1;
+            } else {
+                size = slot_value(i + 1) |
+                       ((uint64_t)slot_value(i + 2) << 16);
+                i += 2;
+            }
+            cur_rsp += size;
+        } else if (op == kUwopAllocSmall) {
+            cur_rsp += (op_info + 1) * 8;
+        } else if (op == kUwopSetFpreg) {
+            cur_rsp = establisher;
+        } else if (op == kUwopSaveNonvol || op == kUwopSaveNonvolFar) {
+            uint64_t off;
+            if (op == kUwopSaveNonvol) {
+                off = (uint64_t)slot_value(i + 1) * 8;
+                i += 1;
+            } else {
+                off = slot_value(i + 1) |
+                      ((uint64_t)slot_value(i + 2) << 16);
+                i += 2;
+            }
+            regs[op_info] = mem.read_int(establisher + off, 8);
+        } else if (op == kUwopSaveXmm128 || op == kUwopSaveXmm128Far) {
+            uint64_t off;
+            if (op == kUwopSaveXmm128) {
+                off = (uint64_t)slot_value(i + 1) * 8;
+                i += 1;
+            } else {
+                off = slot_value(i + 1) |
+                      ((uint64_t)slot_value(i + 2) << 16);
+                i += 2;
+            }
+            if (op_info < 16) {
+                xmm[op_info][0] = mem.read_int(establisher + off, 8);
+                xmm[op_info][1] = mem.read_int(establisher + off + 8, 8);
+            }
+        } else if (op == kUwopPushMachframe) {
+            // [rsp]=error code?, rip, cs, eflags, rsp, ss
+            uint64_t base = cur_rsp + (op_info ? 8 : 0);
+            uint64_t mach_rip = mem.read_int(base, 8);
+            uint64_t mach_rsp = mem.read_int(base + 24, 8);
+            regs[4] = mach_rsp;
+            return {establisher, mach_rip, mach_rsp};
+        }
+        // UWOP_EPILOG / SPARE: no register effect in this model
+    }
+    if (info->chained) {
+        std::optional<UnwindInfo> chained_info =
+            unwind_info_for(*info->chained);
+        auto applied = apply_unwind(*info->chained,
+                                    chained_info ? &*chained_info
+                                                 : nullptr,
+                                    rip, cur_rsp, regs, xmm);
+        return {establisher, applied[1], applied[2]};
+    }
+    uint64_t caller_rip = mem.read_int(cur_rsp, 8);
+    return {establisher, caller_rip, cur_rsp + 8};
+}
+
+void ExceptionDispatcher::build_frames(GuestExceptionSignal& signal,
+                                       const Context& context, int level,
+                                       uint64_t halt_addr) {
+    uint64_t rip = context.rip, rsp = context.rsp;
+    uint64_t regs[16];
+    std::memcpy(regs, context.regs, sizeof(regs));
+    XmmSet xmm = context.xmm;
+    std::set<std::pair<uint64_t, uint64_t>> seen;
+    for (int n = 0; n < 512; ++n) {
+        if (rip == 0 || rip == halt_addr || seen.count({rip, rsp}))
+            break;
+        seen.insert({rip, rsp});
+        Frame frame;
+        frame.index = (int)signal.frames.size();
+        frame.rip = rip;
+        frame.rsp = rsp;
+        std::memcpy(frame.regs, regs, sizeof(frame.regs));
+        frame.establisher = rsp;
+        frame.level = level;
+        frame.xmm = xmm;
+        VirtualUnwind vu;
+        try {
+            vu = virtual_unwind(rip, rsp, regs, &xmm);
+        } catch (...) {
+            break;
+        }
+        frame.establisher = vu.establisher;
+        // a frame belongs to the call_guest level whose stack region
+        // holds its establisher (e.g. a catch funclet runs on a
+        // deeper stack but its parent frame is shallower)
+        if (auto lvl = stack_level(vu.establisher)) frame.level = *lvl;
+        frame.function = vu.function;
+        frame.unwind = vu.unwind;
+        frame.caller_rip = vu.caller_rip;
+        frame.caller_rsp = vu.caller_rsp;
+        std::memcpy(frame.caller_regs, vu.caller_regs,
+                    sizeof(frame.caller_regs));
+        if (vu.unwind && vu.unwind->handler_rva) {
+            frame.handler_addr = rt_->load_base + vu.unwind->handler_rva;
+            frame.handler_data_addr =
+                rt_->load_base + vu.unwind->handler_data_rva;
+        }
+        signal.frames.push_back(frame);
+        if (vu.caller_rip == 0 || vu.caller_rip == halt_addr) break;
+        rip = vu.caller_rip;
+        rsp = vu.caller_rsp;
+        std::memcpy(regs, vu.caller_regs, sizeof(regs));
+        xmm = vu.caller_xmm;
+    }
+}
+
+uint64_t ExceptionDispatcher::write_exception_record(
+    const GuestExceptionSignal& signal,
+    std::optional<uint32_t> flags_override) {
+    uint64_t addr = rt_->alloc(0x98, 16);
+    uint32_t flags = flags_override.value_or(signal.flags);
+    std::vector<uint8_t> rec(0x98, 0);
+    auto put32 = [&](size_t off, uint32_t v) {
+        std::memcpy(rec.data() + off, &v, 4);
+    };
+    auto put64 = [&](size_t off, uint64_t v) {
+        std::memcpy(rec.data() + off, &v, 8);
+    };
+    put32(0, signal.code);
+    put32(4, flags);
+    put64(8, 0);  // next record
+    put64(16, signal.address);
+    size_t nparams = std::min<size_t>(signal.params.size(), 15);
+    put32(24, (uint32_t)nparams);
+    for (size_t i = 0; i < nparams; ++i)
+        put64(32 + 8 * i, signal.params[i]);
+    rt_->cpu.write(addr, rec.data(), rec.size());
+    return addr;
+}
+
+uint64_t ExceptionDispatcher::write_context(const Frame& frame) {
+    uint64_t addr = rt_->alloc(0x4D0, 16);
+    std::vector<uint8_t> ctx(0x4D0, 0);
+    auto put32 = [&](size_t off, uint32_t v) {
+        std::memcpy(ctx.data() + off, &v, 4);
+    };
+    auto put64 = [&](size_t off, uint64_t v) {
+        std::memcpy(ctx.data() + off, &v, 8);
+    };
+    put32(0x30, 0x10000B);  // CONTEXT_AMD64|...
+    put32(0x34, rt_->cpu.mxcsr);
+    // rax rcx rdx rbx rsp rbp rsi rdi r8..r15 at 0x78 + 8*index
+    for (int i = 0; i < 16; ++i) put64(0x78 + 8 * i, frame.regs[i]);
+    put64(0xF8, frame.rip);
+    for (int i = 0; i < 16; ++i) {
+        put64(0x1A0 + i * 16, frame.xmm[i][0]);
+        put64(0x1A8 + i * 16, frame.xmm[i][1]);
+    }
+    rt_->cpu.write(addr, ctx.data(), ctx.size());
+    return addr;
+}
+
+std::pair<std::array<uint64_t, 16>, uint64_t>
+ExceptionDispatcher::read_context(uint64_t addr) const {
+    std::array<uint64_t, 16> regs;
+    for (int i = 0; i < 16; ++i)
+        regs[i] = rt_->cpu.read_int(addr + 0x78 + 8 * i, 8);
+    uint64_t rip = rt_->cpu.read_int(addr + 0xF8, 8);
+    return {regs, rip};
+}
+
+uint64_t ExceptionDispatcher::write_dispatcher_context(
+    const Frame& frame, uint64_t context_addr,
+    uint64_t /*exception_record_addr*/) {
+    uint64_t addr = rt_->alloc(0x50, 16);
+    std::vector<uint8_t> dc(0x50, 0);
+    auto put64 = [&](size_t off, uint64_t v) {
+        std::memcpy(dc.data() + off, &v, 8);
+    };
+    put64(0x00, frame.rip);          // ControlPc
+    put64(0x08, rt_->load_base);     // ImageBase
+    uint64_t fn_addr = 0;
+    if (frame.function) {
+        fn_addr = rt_->alloc(12, 16);
+        uint32_t fields[3] = {frame.function->begin_rva,
+                              frame.function->end_rva,
+                              frame.function->unwind_rva};
+        rt_->cpu.write(fn_addr, (const uint8_t*)fields, 12);
+    }
+    put64(0x10, fn_addr);            // FunctionEntry
+    put64(0x18, frame.establisher);
+    put64(0x20, 0);                  // TargetIp
+    put64(0x28, context_addr);
+    put64(0x30, frame.handler_addr);
+    put64(0x38, frame.handler_data_addr);
+    put64(0x40, 0);                  // HistoryTable
+    // ScopeIndex (u32 at 0x48) stays 0
+    rt_->cpu.write(addr, dc.data(), dc.size());
+    return addr;
+}
+
+uint64_t ExceptionDispatcher::add_vectored_handler(
+    uint64_t first, uint64_t addr, bool continue_handler) {
+    if (!addr) return 0;
+    uint64_t handle = next_vectored_handle_;
+    next_vectored_handle_ += 0x10;
+    auto& lst = continue_handler ? continue_handlers
+                                 : vectored_handlers;
+    if (first) lst.insert(lst.begin(), {handle, addr});
+    else lst.push_back({handle, addr});
+    return handle;
+}
+
+uint64_t ExceptionDispatcher::remove_vectored_handler(
+    uint64_t handle, bool continue_handler) {
+    auto& lst = continue_handler ? continue_handlers
+                                 : vectored_handlers;
+    for (size_t i = 0; i < lst.size(); ++i) {
+        if (lst[i].first == handle) {
+            lst.erase(lst.begin() + i);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+DispatchResult ExceptionDispatcher::run_vectored_handlers(
+    GuestExceptionSignal& signal, int level, bool continue_handler) {
+    DispatchResult none;
+    std::vector<std::pair<uint64_t, uint64_t>> handlers;
+    if (continue_handler) {
+        if (signal.continue_done) return none;
+        signal.continue_done = true;
+        handlers = continue_handlers;
+    } else {
+        if (signal.vectored_done) return none;
+        signal.vectored_done = true;
+        handlers = vectored_handlers;
+    }
+    if (handlers.empty() || !signal.fault_context) return none;
+    const Context& ctx = *signal.fault_context;
+    Frame frame;
+    frame.index = -1;
+    frame.rip = ctx.rip;
+    frame.rsp = ctx.rsp;
+    std::memcpy(frame.regs, ctx.regs, sizeof(frame.regs));
+    frame.establisher = ctx.rsp;
+    frame.level = level;
+    frame.xmm = ctx.xmm;
+    for (auto& [handle, addr] : handlers) {
+        (void)handle;
+        uint64_t rec = write_exception_record(signal);
+        uint64_t ctx_addr = write_context(frame);
+        uint64_t pointers = rt_->alloc(16, 16);
+        uint64_t pair[2] = {rec, ctx_addr};
+        rt_->cpu.write(pointers, (const uint8_t*)pair, 16);
+        uint64_t raw = rt_->call_guest(addr, {pointers}) & 0xFFFFFFFFull;
+        int64_t result = raw >> 31 ? (int64_t)raw - (1ll << 32)
+                                   : (int64_t)raw;
+        dispatch_log.push_back(
+            {signal.code, addr,
+             continue_handler ? "vectored-continue" : "vectored",
+             result, true});
+        if (result == -1) {  // EXCEPTION_CONTINUE_EXECUTION
+            if (signal.flags & kNoncontinuable) {
+                signal.unhandled_reason =
+                    "vectored continue-execution on "
+                    "noncontinuable exception";
+                return none;
+            }
+            auto [regs, rip] = read_context(ctx_addr);
+            DispatchResult out;
+            out.kind = DispatchResult::Continue;
+            std::memcpy(out.regs, regs.data(), sizeof(out.regs));
+            out.rip = rip;
+            out.level = level;
+            return out;
+        }
+        // EXCEPTION_CONTINUE_SEARCH (0) or anything else: next
+    }
+    return none;
+}
+
+DispatchResult ExceptionDispatcher::dispatch_search(
+    GuestExceptionSignal& signal) {
+    DispatchResult none;
+    while (signal.search_pos < signal.frames.size()) {
+        Frame frame = signal.frames[signal.search_pos];
+        signal.search_pos += 1;
+        if (!frame.handler_addr) continue;
+        if (!frame.unwind ||
+            !(frame.unwind->flags & kUnwFlagEhandler))
+            continue;
+        uint64_t rec = write_exception_record(signal);
+        uint64_t ctx_addr = write_context(frame);
+        uint64_t dc_addr =
+            write_dispatcher_context(frame, ctx_addr, rec);
+        // stash for host handlers (__C_specific_handler etc.)
+        rt_->dispatch_signal_ = &signal;
+        rt_->dispatch_frame_ = frame;
+        uint64_t disposition;
+        try {
+            disposition = rt_->call_guest(
+                frame.handler_addr,
+                {rec, frame.establisher, ctx_addr, dc_addr});
+        } catch (ExecuteHandlerSignal& target) {
+            rt_->dispatch_signal_ = nullptr;
+            rt_->dispatch_frame_ = std::nullopt;
+            if (target.frame_index < 0)
+                target.frame_index = frame.index;
+            if (target.level < 0) target.level = frame.level;
+            dispatch_log.push_back(
+                {signal.code, frame.rip, "execute-handler", 0, false});
+            DispatchResult out;
+            out.kind = DispatchResult::Execute;
+            out.target = std::move(target);
+            return out;
+        } catch (...) {
+            rt_->dispatch_signal_ = nullptr;
+            rt_->dispatch_frame_ = std::nullopt;
+            throw;
+        }
+        rt_->dispatch_signal_ = nullptr;
+        rt_->dispatch_frame_ = std::nullopt;
+        disposition &= 0xFFFFFFFFull;
+        if (disposition == kContinueExecution) {
+            if (signal.flags & kNoncontinuable) {
+                signal.unhandled_reason =
+                    "continue-execution on noncontinuable exception";
+                return none;
+            }
+            auto [regs, rip] = read_context(ctx_addr);
+            dispatch_log.push_back({signal.code, frame.rip,
+                                    "continue-execution", 0, false});
+            DispatchResult out;
+            out.kind = DispatchResult::Continue;
+            std::memcpy(out.regs, regs.data(), sizeof(out.regs));
+            out.rip = rip;
+            out.level = frame.level;
+            return out;
+        }
+        if (disposition == kCollidedUnwindDisp) {
+            // recorded; treated as continue-search (see seh.py)
+            dispatch_log.push_back(
+                {signal.code, frame.rip, "collided-unwind", 0, false});
+            continue;
+        }
+        // ContinueSearch / NestedException: keep searching
+    }
+    return none;
+}
+
+void ExceptionDispatcher::unwind_to_target(
+    GuestExceptionSignal& signal, ExecuteHandlerSignal& target) {
+    for (int i = 0; i < target.frame_index &&
+                    i < (int)signal.frames.size();
+         ++i) {
+        Frame frame = signal.frames[i];
+        if (!frame.handler_addr) continue;
+        if (!frame.unwind ||
+            !(frame.unwind->flags & kUnwFlagUhandler))
+            continue;
+        uint64_t rec = write_exception_record(
+            signal, signal.flags | kUnwinding);
+        uint64_t ctx_addr = write_context(frame);
+        uint64_t dc_addr =
+            write_dispatcher_context(frame, ctx_addr, rec);
+        rt_->dispatch_signal_ = &signal;
+        rt_->dispatch_frame_ = frame;
+        try {
+            rt_->call_guest(frame.handler_addr,
+                            {rec, frame.establisher, ctx_addr, dc_addr});
+        } catch (const ExecuteHandlerSignal&) {
+            // a handler redirecting during unwind: recorded, the
+            // original target still wins in this model
+            dispatch_log.push_back({signal.code, frame.rip,
+                                    "unwind-redirect-ignored", 0,
+                                    false});
+        } catch (...) {
+            rt_->dispatch_signal_ = nullptr;
+            rt_->dispatch_frame_ = std::nullopt;
+            throw;
+        }
+        rt_->dispatch_signal_ = nullptr;
+        rt_->dispatch_frame_ = std::nullopt;
+    }
+    for (auto& action : target.pending) action(*rt_);
+    target.pending_done = true;
+}
+
+}  // namespace seh
+
+// ---- PeRuntime exception plumbing (pe_runtime.py) ----
+seh::Context PeRuntime::snapshot_context(
+    std::optional<uint64_t> rip) const {
+    seh::Context ctx;
+    std::memcpy(ctx.regs, cpu.reg, sizeof(ctx.regs));
+    ctx.rip = rip.value_or(cpu.rip);
+    ctx.rsp = cpu.reg[4];
+    for (int i = 0; i < 16; ++i) {
+        ctx.xmm[i][0] = cpu.ymm[i].w[0];
+        ctx.xmm[i][1] = cpu.ymm[i].w[1];
+    }
+    return ctx;
+}
+
+seh::GuestExceptionSignal PeRuntime::trap_signal(
+    const GuestMemoryError& exc) const {
+    seh::GuestExceptionSignal signal;
+    signal.code = seh::kAccessViolation;
+    signal.flags = 0;
+    signal.address = cpu.rip;
+    signal.params = {(uint64_t)(exc.perm == 'w' ? 1 : 0), exc.va};
+    signal.context = snapshot_context();
+    signal.fault_context = signal.context;
+    return signal;
+}
+
+seh::GuestExceptionSignal PeRuntime::trap_signal(const Trap& exc) const {
+    uint32_t code;
+    if (exc.kind == "int3") code = seh::kBreakpoint;
+    else if (exc.kind == "ud2" || exc.kind == "ud0/ud1")
+        code = seh::kIllegalInstruction;
+    else if (exc.kind == "divide-error")
+        code = seh::kIntDivideByZero;
+    else if (exc.kind == "int1") code = 0x80000004;
+    else code = seh::kIllegalInstruction;
+    seh::GuestExceptionSignal signal;
+    signal.code = code;
+    signal.flags = 0;
+    signal.address = exc.rip;
+    signal.context = snapshot_context(exc.rip);
+    signal.fault_context = signal.context;
+    return signal;
+}
+
+seh::DispatchResult PeRuntime::dispatch(
+    seh::GuestExceptionSignal& signal, int level,
+    const std::optional<seh::Context>& continuation) {
+    // vectored exception handlers run before any frame handler,
+    // once per exception (innermost segment first)
+    seh::DispatchResult vec =
+        dispatcher.run_vectored_handlers(signal, level);
+    if (vec.kind != seh::DispatchResult::None) return vec;
+    if (signal.context)
+        dispatcher.build_frames(signal, *signal.context, level,
+                                kHaltAddr);
+    signal.context = continuation;
+    seh::DispatchResult result = dispatcher.dispatch_search(signal);
+    if (result.kind != seh::DispatchResult::Execute) return result;
+    dispatcher.unwind_to_target(signal, result.target);
+    if (!result.target.target_rip && cxx_resume_addr_) {
+        result.target.target_rip = cxx_resume_addr_;
+        cxx_resume_addr_ = 0;
+    }
+    signal.target = result.target;
+    return result;
+}
+
+seh::DispatchResult PeRuntime::run_unhandled_filter(
+    seh::GuestExceptionSignal& signal, int level) {
+    seh::DispatchResult none;
+    if (!unhandled_filter_ || !signal.fault_context) return none;
+    const seh::Context& ctx = *signal.fault_context;
+    seh::Frame frame;
+    frame.index = -1;
+    frame.rip = ctx.rip;
+    frame.rsp = ctx.rsp;
+    std::memcpy(frame.regs, ctx.regs, sizeof(frame.regs));
+    frame.establisher = ctx.rsp;
+    frame.level = level;
+    frame.xmm = ctx.xmm;
+    uint64_t rec = dispatcher.write_exception_record(signal);
+    uint64_t ctx_addr = dispatcher.write_context(frame);
+    uint64_t pointers = alloc(16, 16);
+    uint64_t pair[2] = {rec, ctx_addr};
+    cpu.write(pointers, (const uint8_t*)pair, 16);
+    uint64_t raw = call_guest(unhandled_filter_, {pointers}) &
+                   0xFFFFFFFFull;
+    int64_t result = raw >> 31 ? (int64_t)raw - (1ll << 32)
+                               : (int64_t)raw;
+    dispatcher.dispatch_log.push_back(
+        {signal.code, unhandled_filter_, "unhandled-filter", result,
+         true});
+    if (result == -1 && !(signal.flags & seh::kNoncontinuable)) {
+        auto [regs, rip] = dispatcher.read_context(ctx_addr);
+        seh::DispatchResult out;
+        out.kind = seh::DispatchResult::Continue;
+        std::memcpy(out.regs, regs.data(), sizeof(out.regs));
+        out.rip = rip;
+        out.level = level;
+        return out;
+    }
+    signal.unhandled_reason =
+        "unhandled filter returned " + std::to_string(result);
+    return none;
+}
+
+bool PeRuntime::apply_execute_target(seh::ExecuteHandlerSignal& target,
+                                     int level) {
+    if (target.level != -1 && target.level != level) return false;
+    if (!target.pending_done) {
+        for (auto& action : target.pending) action(*this);
+        target.pending_done = true;
+    }
+    if (!target.target_rip && cxx_resume_addr_) {
+        target.target_rip = cxx_resume_addr_;
+        cxx_resume_addr_ = 0;
+    }
+    apply_target(target);
+    return true;
+}
+
+void PeRuntime::apply_target(const seh::ExecuteHandlerSignal& target) {
+    std::memcpy(cpu.reg, target.regs, sizeof(cpu.reg));
+    cpu.reg[4] = target.rsp;
+    if (target.rax) cpu.reg[0] = *target.rax;
+    cpu.rip = target.target_rip;
+}
+
+bool PeRuntime::resume(seh::DispatchResult& result, int level) {
+    if (result.kind == seh::DispatchResult::Continue) {
+        if (result.level != level) return false;
+        std::memcpy(cpu.reg, result.regs, sizeof(cpu.reg));
+        cpu.rip = result.rip;
+        return true;
+    }
+    if (result.target.level != level) return false;
+    apply_target(result.target);
+    return true;
+}
+
+uint64_t PeRuntime::call_funclet(uint64_t addr,
+                                 const std::vector<uint64_t>& args,
+                                 uint64_t establisher) {
+    active_establishers_.push_back(establisher);
+    try {
+        uint64_t result = call_guest(addr, args);
+        active_establishers_.pop_back();
+        return result;
+    } catch (...) {
+        active_establishers_.pop_back();
+        throw;
+    }
+}
+
+uint64_t PeRuntime::effective_establisher(uint64_t establisher) const {
+    if (!active_establishers_.empty()) {
+        uint64_t parent = active_establishers_.back();
+        if (stack_level(parent) &&
+            stack_level(establisher) != stack_level(parent))
+            return parent;
+    }
+    return establisher;
+}
+
+// ---- __C_specific_handler scope-table semantics (seh.py) ----
+uint32_t PeRuntime::c_specific_handler(X86& c) {
+    uint64_t rec_addr = c.arg(0), establisher = c.arg(1),
+             ctx_addr = c.arg(2), dc_addr = c.arg(3);
+    uint32_t code = rd_u32(cpu, rec_addr);
+    uint32_t flags = rd_u32(cpu, rec_addr + 4);
+    uint64_t control_pc = cpu.read_int(dc_addr, 8);
+    uint64_t handler_data = cpu.read_int(dc_addr + 0x38, 8);
+    uint64_t image_base = cpu.read_int(dc_addr + 8, 8);
+    if (!image_base) image_base = load_base;
+    uint32_t count = rd_u32(cpu, handler_data);
+    struct Entry { uint32_t begin, end, handler, jump; };
+    std::vector<Entry> entries;
+    for (uint32_t i = 0; i < std::min<uint32_t>(count, 4096); ++i) {
+        uint64_t at = handler_data + 4 + i * 16;
+        entries.push_back({rd_u32(cpu, at), rd_u32(cpu, at + 4),
+                           rd_u32(cpu, at + 8), rd_u32(cpu, at + 12)});
+    }
+    establisher = effective_establisher(establisher);
+    uint64_t pc_rva = control_pc - image_base;
+    std::vector<Entry> covering;
+    for (auto& e : entries)
+        if (e.begin <= pc_rva && pc_rva < e.end) covering.push_back(e);
+
+    if (flags & (seh::kUnwinding | seh::kExitUnwind)) {
+        for (auto& e : covering) {
+            if (e.jump == 0 && e.handler != 0 && e.handler != 1 &&
+                e.handler != 0xFFFFFFFF) {
+                // finally funclet: rdx = establisher frame
+                call_funclet(image_base + e.handler,
+                             {0, establisher}, establisher);
+            }
+        }
+        return seh::kContinueSearch;
+    }
+
+    for (auto& e : covering) {
+        if (e.jump == 0) continue;
+        int32_t decision;
+        if (e.handler == 1) {
+            decision = 1;
+        } else if (e.handler == 0xFFFFFFFF) {
+            decision = -1;
+        } else if (e.handler == 0) {
+            continue;
+        } else {
+            // filter funclet(rcx = EXCEPTION_POINTERS*,
+            // rdx = establisher)
+            uint64_t pointers = alloc(16, 16);
+            uint64_t pair[2] = {rec_addr, ctx_addr};
+            cpu.write(pointers, (const uint8_t*)pair, 16);
+            uint64_t result = call_funclet(
+                image_base + e.handler, {pointers, establisher},
+                establisher);
+            decision = (int32_t)(result & 0xFFFFFFFFull);
+        }
+        if (decision == 1) {
+            std::optional<seh::Frame> signal_frame = dispatch_frame_;
+            // finally funclets whose scope is inside the chosen
+            // __except scope run before the handler block; a finally
+            // scope enclosing the __except does not
+            std::vector<uint32_t> pending_finally;
+            for (auto& f : covering) {
+                if (f.jump == 0 && f.handler != 0 && f.handler != 1 &&
+                    f.handler != 0xFFFFFFFF && e.begin <= f.begin &&
+                    f.end <= e.end)
+                    pending_finally.push_back(f.handler);
+            }
+            seh::ExecuteHandlerSignal target;
+            target.frame_index =
+                signal_frame ? signal_frame->index : -1;
+            target.target_rip = image_base + e.jump;
+            if (signal_frame)
+                std::memcpy(target.regs, signal_frame->regs,
+                            sizeof(target.regs));
+            else
+                std::memcpy(target.regs, c.reg, sizeof(target.regs));
+            target.rsp = establisher;
+            target.rax = code;
+            for (uint32_t fin : pending_finally) {
+                target.pending.push_back(
+                    [fin, establisher, image_base](PeRuntime& rt) {
+                        rt.call_funclet(image_base + fin,
+                                        {0, establisher}, establisher);
+                    });
+            }
+            auto lvl = stack_level(establisher);
+            target.level = lvl ? *lvl
+                               : (signal_frame ? signal_frame->level
+                                               : -1);
+            throw target;
+        }
+        if (decision == -1) return seh::kContinueExecution;
+        // decision == 0: keep searching outer scopes / frames;
+        // finally funclets inside a rejected scope do not run yet
+        // (they run if an outer handler executes, via the unwind
+        // phase)
+    }
+    return seh::kContinueSearch;
+}
+
+// ---- __CxxFrameHandler3 FuncInfo semantics (seh.py) ----
+namespace {
+struct CxxHandlerEntry {
+    uint32_t adjectives = 0, disp_type = 0;
+    int32_t disp_catch_obj = 0;
+    uint32_t disp_handler = 0, disp_frame = 0;
+};
+struct CxxTryBlock {
+    int32_t try_low = 0, try_high = 0, catch_high = 0;
+    std::vector<CxxHandlerEntry> handlers;
+};
+struct CxxFuncInfo {
+    uint32_t magic = 0;
+    int32_t max_state = 0;
+    std::vector<std::pair<int32_t, uint32_t>> unwind_map;
+    std::vector<CxxTryBlock> try_blocks;
+    std::vector<std::pair<uint32_t, int32_t>> ip_map;
+    int32_t state_for_ip(uint64_t pc_rva) const {
+        int32_t state = -1;
+        for (auto& [ip, st] : ip_map) {
+            if (pc_rva >= ip) state = st;
+            else break;
+        }
+        return state;
+    }
+};
+CxxFuncInfo parse_cxx_func_info(PeRuntime& rt, uint64_t addr) {
+    const X86& mem = rt.cpu;
+    uint64_t base = rt.load_base;
+    CxxFuncInfo info;
+    info.magic = rd_u32(mem, addr);
+    info.max_state = rd_i32(mem, addr + 4);
+    int32_t disp_unwind_map = rd_i32(mem, addr + 8);
+    int32_t n_try_blocks = rd_i32(mem, addr + 12);
+    int32_t disp_try_block_map = rd_i32(mem, addr + 16);
+    int32_t n_ip_map = rd_i32(mem, addr + 20);
+    int32_t disp_ip_map = rd_i32(mem, addr + 24);
+    if (disp_unwind_map) {
+        uint64_t at = base + disp_unwind_map;
+        for (int32_t i = 0; i < std::max(info.max_state, 0); ++i)
+            info.unwind_map.push_back(
+                {rd_i32(mem, at + i * 8), rd_u32(mem, at + i * 8 + 4)});
+    }
+    if (disp_try_block_map) {
+        uint64_t at = base + disp_try_block_map;
+        for (int32_t i = 0; i < std::max(n_try_blocks, 0); ++i) {
+            CxxTryBlock tb;
+            uint64_t e = at + i * 20;
+            tb.try_low = rd_i32(mem, e);
+            tb.try_high = rd_i32(mem, e + 4);
+            tb.catch_high = rd_i32(mem, e + 8);
+            int32_t n_catches = rd_i32(mem, e + 12);
+            uint32_t disp_handlers = rd_u32(mem, e + 16);
+            if (disp_handlers) {
+                uint64_t haddr = base + disp_handlers;
+                for (int32_t j = 0; j < n_catches; ++j) {
+                    uint64_t h = haddr + j * 20;
+                    CxxHandlerEntry entry;
+                    entry.adjectives = rd_u32(mem, h);
+                    entry.disp_type = rd_u32(mem, h + 4);
+                    entry.disp_catch_obj = rd_i32(mem, h + 8);
+                    entry.disp_handler = rd_u32(mem, h + 12);
+                    entry.disp_frame = rd_u32(mem, h + 16);
+                    tb.handlers.push_back(entry);
+                }
+            }
+            info.try_blocks.push_back(std::move(tb));
+        }
+    }
+    if (disp_ip_map) {
+        uint64_t at = base + disp_ip_map;
+        for (int32_t i = 0; i < std::max(n_ip_map, 0); ++i)
+            info.ip_map.push_back(
+                {rd_u32(mem, at + i * 8), rd_i32(mem, at + i * 8 + 4)});
+    }
+    return info;
+}
+std::optional<std::string> type_name(PeRuntime& rt, uint64_t addr) {
+    if (!addr) return std::nullopt;
+    return rt.cpu.read_cstr(addr + 16, 512);
+}
+struct Catchable {
+    uint32_t properties = 0;
+    std::optional<std::string> type_name;
+    int32_t mdisp = 0, pdisp = 0, vdisp = 0, size = 0;
+    uint64_t copy_fn = 0;
+};
+struct ThrowInfo {
+    uint32_t attributes = 0;
+    uint64_t unwind_fn = 0;
+    std::vector<Catchable> catchables;
+};
+ThrowInfo parse_throw_info(PeRuntime& rt, uint64_t addr) {
+    const X86& mem = rt.cpu;
+    uint64_t base = rt.load_base;
+    ThrowInfo info;
+    info.attributes = rd_u32(mem, addr);
+    uint32_t disp_unwind_fn = rd_u32(mem, addr + 4);
+    uint32_t disp_catchable_array = rd_u32(mem, addr + 12);
+    info.unwind_fn = disp_unwind_fn ? base + disp_unwind_fn : 0;
+    if (disp_catchable_array) {
+        uint64_t at = base + disp_catchable_array;
+        int32_t count = rd_i32(mem, at);
+        for (int32_t i = 0; i < std::max(count, 0); ++i) {
+            uint32_t disp = rd_u32(mem, at + 4 + i * 4);
+            if (!disp) continue;
+            uint64_t caddr = base + disp;
+            Catchable c;
+            c.properties = rd_u32(mem, caddr);
+            uint32_t disp_type = rd_u32(mem, caddr + 4);
+            c.type_name = disp_type ? type_name(rt, base + disp_type)
+                                    : std::nullopt;
+            c.mdisp = rd_i32(mem, caddr + 8);
+            c.pdisp = rd_i32(mem, caddr + 12);
+            c.vdisp = rd_i32(mem, caddr + 16);
+            c.size = rd_i32(mem, caddr + 20);
+            uint32_t disp_copy_fn = rd_u32(mem, caddr + 24);
+            c.copy_fn = disp_copy_fn ? base + disp_copy_fn : 0;
+            info.catchables.push_back(std::move(c));
+        }
+    }
+    return info;
+}
+uint64_t adjust_object(PeRuntime& rt, uint64_t obj_addr,
+                       const Catchable& catchable) {
+    uint64_t addr = obj_addr + catchable.mdisp;
+    if (catchable.pdisp >= 0) {
+        // virtual base: vbtable pointer at obj+pdisp, offset at
+        // +vdisp
+        uint64_t vbtable =
+            rt.cpu.read_int(obj_addr + catchable.pdisp, 8);
+        int32_t off = rd_i32(rt.cpu, vbtable + catchable.vdisp);
+        addr = obj_addr + catchable.pdisp + off;
+    }
+    return addr;
+}
+// exception-object copy into the catch slot (shared by the
+// FuncInfo and FuncInfo4 catch actions)
+void copy_exception_object(PeRuntime& rt, uint64_t catch_slot,
+                           uint64_t obj_addr,
+                           const Catchable& matched, bool is_reference) {
+    uint64_t adjusted = adjust_object(rt, obj_addr, matched);
+    if (is_reference) {
+        rt.cpu.write_raw_int(catch_slot, adjusted, 8);
+    } else if (matched.copy_fn) {
+        rt.call_guest(matched.copy_fn, {catch_slot, adjusted});
+    } else if (matched.size > 0) {
+        auto bytes = rt.cpu.read(adjusted, matched.size);
+        rt.cpu.write(catch_slot, bytes.data(), bytes.size());
+    }
+}
+}  // namespace
+
+uint32_t PeRuntime::cxx_frame_handler3(X86& c) {
+    uint64_t rec_addr = c.arg(0), establisher = c.arg(1),
+             dc_addr = c.arg(3);
+    uint32_t code = rd_u32(cpu, rec_addr);
+    uint32_t flags = rd_u32(cpu, rec_addr + 4);
+    uint64_t control_pc = cpu.read_int(dc_addr, 8);
+    uint64_t handler_data = cpu.read_int(dc_addr + 0x38, 8);
+    uint64_t base = load_base;
+    establisher = effective_establisher(establisher);
+    if (code != seh::kCppExceptionCode) return seh::kContinueSearch;
+    // x64 handler data is the RVA of the FuncInfo structure (some
+    // producers inline it; accept both)
+    uint32_t first = rd_u32(cpu, handler_data);
+    uint64_t func_info_addr =
+        (first == 0x19930520 || first == 0x19930521 ||
+         first == 0x19930522)
+            ? handler_data
+            : base + first;
+    CxxFuncInfo func_info = parse_cxx_func_info(*this, func_info_addr);
+    if (func_info.magic != 0x19930520 &&
+        func_info.magic != 0x19930521 &&
+        func_info.magic != 0x19930522) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "FuncInfo magic 0x%08x",
+                 func_info.magic);
+        dispatcher.missing_handlers.push_back(buf);
+        return seh::kContinueSearch;
+    }
+    int32_t state = func_info.state_for_ip(control_pc - base);
+
+    auto local_unwind_actions = [&](int32_t from_state,
+                                    int32_t to_state) {
+        std::vector<std::function<void(PeRuntime&)>> actions;
+        int32_t st = from_state;
+        int guard = 0;
+        while (st > to_state && st >= 0 && guard < 10000) {
+            guard += 1;
+            if (st >= (int32_t)func_info.unwind_map.size()) break;
+            auto [next_state, action_rva] = func_info.unwind_map[st];
+            if (action_rva) {
+                actions.push_back(
+                    [action_rva, establisher, base](PeRuntime& rt) {
+                        rt.call_funclet(base + action_rva,
+                                        {0, establisher}, establisher);
+                    });
+            }
+            if (next_state >= st) break;
+            st = next_state;
+        }
+        return actions;
+    };
+
+    if (flags & (seh::kUnwinding | seh::kExitUnwind)) {
+        for (auto& action : local_unwind_actions(state, -1))
+            action(*this);
+        return seh::kContinueSearch;
+    }
+
+    uint64_t obj_addr = cpu.read_int(rec_addr + 32 + 8, 8);
+    uint64_t throw_info_addr = cpu.read_int(rec_addr + 32 + 16, 8);
+    if (!throw_info_addr) return seh::kContinueSearch;
+    ThrowInfo throw_info = parse_throw_info(*this, throw_info_addr);
+
+    for (auto& tb : func_info.try_blocks) {
+        if (!(tb.try_low <= state && state <= tb.try_high)) continue;
+        for (auto& handler : tb.handlers) {
+            uint32_t adjectives = handler.adjectives;
+            bool is_ellipsis = (adjectives & 0x40) ||
+                               handler.disp_type == 0;
+            std::optional<std::string> catch_name =
+                handler.disp_type
+                    ? type_name(*this, base + handler.disp_type)
+                    : std::nullopt;
+            std::optional<Catchable> matched;
+            if (is_ellipsis) {
+                if (!throw_info.catchables.empty())
+                    matched = throw_info.catchables[0];
+            } else {
+                for (auto& catchable : throw_info.catchables) {
+                    if (catchable.type_name == catch_name) {
+                        matched = catchable;
+                        break;
+                    }
+                }
+            }
+            if (!matched && !is_ellipsis) continue;
+            // catch found: local unwind to the try-low state,
+            // exception-object copy, catch funclet
+            std::optional<seh::Frame> signal_frame = dispatch_frame_;
+            seh::ExecuteHandlerSignal target;
+            target.pending =
+                local_unwind_actions(state, tb.try_low - 1);
+            uint64_t catch_slot = establisher + handler.disp_catch_obj;
+            bool is_reference = adjectives & 0x08;
+            int frame_level = signal_frame ? signal_frame->level : 0;
+            uint32_t disp_handler = handler.disp_handler;
+            target.pending.push_back(
+                [matched, catch_slot, obj_addr, is_reference,
+                 is_ellipsis, throw_info_addr, frame_level,
+                 disp_handler, establisher, base](PeRuntime& rt) {
+                    if (matched && !is_ellipsis)
+                        copy_exception_object(rt, catch_slot, obj_addr,
+                                              *matched, is_reference);
+                    // current exception stays visible for rethrow
+                    // during the whole catch block; the runtime pops
+                    // it when the owning call_guest level returns
+                    rt.cxx_exception_stack_.push_back(
+                        {obj_addr, throw_info_addr,
+                         (uint64_t)(int64_t)frame_level});
+                    uint64_t resume = rt.call_funclet(
+                        base + disp_handler, {0, establisher},
+                        establisher);
+                    // catch funclet returns the resume address in
+                    // rax; stash it for the dispatcher target
+                    rt.cxx_resume_addr_ = resume;
+                });
+            target.frame_index =
+                signal_frame ? signal_frame->index : -1;
+            target.target_rip = 0;  // filled from cxx_resume_addr_
+            if (signal_frame)
+                std::memcpy(target.regs, signal_frame->regs,
+                            sizeof(target.regs));
+            else
+                std::memcpy(target.regs, c.reg, sizeof(target.regs));
+            target.rsp = establisher;
+            auto lvl = stack_level(establisher);
+            target.level = lvl ? *lvl
+                               : (signal_frame ? signal_frame->level
+                                               : -1);
+            throw target;
+        }
+    }
+    return seh::kContinueSearch;
+}
+
+// ---- __CxxFrameHandler4 FuncInfo4 (compressed) semantics (seh.py)
+namespace {
+constexpr int kFh4IsCatch = 0x01, kFh4IsSeparated = 0x02,
+              kFh4Bbt = 0x04, kFh4UnwindMap = 0x08,
+              kFh4TryblockMap = 0x10, kFh4Ehs = 0x20,
+              kFh4NoExcept = 0x40;
+constexpr int kFh4UnwindNoHandler = 0, kFh4UnwindDtorObj = 1,
+              kFh4UnwindDtorPtr = 2, kFh4UnwindFrame = 3;
+
+struct Fh4Reader {
+    PeRuntime& rt;
+    uint64_t addr;
+    uint8_t byte() {
+        uint8_t v = (uint8_t)rt.cpu.read_int(addr, 1);
+        addr += 1;
+        return v;
+    }
+    uint32_t rva() {
+        uint32_t v = rd_u32(rt.cpu, addr);
+        addr += 4;
+        return v;
+    }
+    uint32_t uint() {
+        uint32_t first = byte();
+        if (!(first & 1)) return first >> 1;
+        if ((first & 3) == 1) return (first >> 2) | (byte() << 6);
+        if ((first & 7) == 3)
+            return (first >> 3) | (byte() << 5) | (byte() << 13);
+        if ((first & 15) == 7)
+            return (first >> 4) | (byte() << 4) | (byte() << 12) |
+                   (byte() << 20);
+        // 01111 tag: 5-byte form for full 32-bit values
+        return (first >> 5) | (byte() << 3) | (byte() << 11) |
+               (byte() << 19) | (byte() << 27);
+    }
+};
+
+struct Fh4UnwindEntry {
+    int kind = 0;
+    uint32_t prev_delta = 0, handler_rva = 0, object_offset = 0;
+};
+struct Fh4CatchEntry {
+    int header = 0;
+    uint32_t adjectives = 0, disp_type = 0, disp_catch_obj = 0,
+             disp_handler = 0;
+    std::vector<uint32_t> ret_addrs;
+};
+struct Fh4TryBlock {
+    int32_t try_low = 0, try_high = 0, catch_level = 0;
+    std::vector<Fh4CatchEntry> handlers;
+};
+struct CxxFuncInfo4 {
+    int header = 0;
+    uint32_t bbt_flags = 0;
+    std::vector<Fh4UnwindEntry> unwind_map;
+    std::vector<Fh4TryBlock> try_blocks;
+    std::vector<std::pair<uint32_t, int32_t>> ip_map;
+    std::optional<uint32_t> frame_offset;
+    int32_t state_for_ip(int64_t ip_offset) const {
+        int32_t state = -1;
+        for (auto& [ip, st] : ip_map) {
+            if (ip_offset >= (int64_t)ip) state = st;
+            else break;
+        }
+        return state;
+    }
+};
+
+Fh4UnwindEntry fh4_read_unwind_entry(Fh4Reader& mr) {
+    uint32_t packed = mr.uint();
+    Fh4UnwindEntry entry;
+    entry.kind = packed & 3;
+    entry.prev_delta = packed >> 2;
+    if (entry.kind == kFh4UnwindDtorObj ||
+        entry.kind == kFh4UnwindDtorPtr ||
+        entry.kind == kFh4UnwindFrame)
+        entry.handler_rva = mr.rva();
+    if (entry.kind == kFh4UnwindDtorObj ||
+        entry.kind == kFh4UnwindDtorPtr)
+        entry.object_offset = mr.uint();
+    return entry;
+}
+
+std::vector<Fh4CatchEntry> fh4_read_catch_blocks(
+    PeRuntime& rt, uint64_t addr, uint32_t func_begin_rva) {
+    Fh4Reader mr{rt, addr};
+    std::vector<Fh4CatchEntry> handlers;
+    uint32_t count = mr.uint();
+    for (uint32_t i = 0; i < count; ++i) {
+        Fh4CatchEntry entry;
+        entry.header = mr.byte();
+        if (entry.header & 0x01)  // adjectives follow
+            entry.adjectives = mr.uint();
+        if (entry.header & 0x02)  // type descriptor RVA
+            entry.disp_type = mr.rva();
+        if (entry.header & 0x04)  // catch object offset
+            entry.disp_catch_obj = mr.uint();
+        entry.disp_handler = mr.rva();  // catch funclet RVA
+        int cont = (entry.header >> 4) & 3;  // continuation addrs
+        for (int j = 0; j < (cont < 3 ? cont : 0); ++j) {
+            if (entry.header & 0x08)  // separated: plain RVA
+                entry.ret_addrs.push_back(mr.rva());
+            else  // func-relative offset
+                entry.ret_addrs.push_back(func_begin_rva + mr.uint());
+        }
+        handlers.push_back(std::move(entry));
+    }
+    return handlers;
+}
+
+uint32_t fh4_separated_ip_map(PeRuntime& rt, uint64_t addr,
+                              uint32_t func_begin_rva) {
+    // separated code: list of {function RVA, IP-map RVA} pairs
+    // terminated by a zero function RVA
+    for (int i = 0; i < 4096; ++i) {
+        uint32_t func_rva = rd_u32(rt.cpu, addr + i * 8);
+        if (!func_rva) return 0;
+        if (func_rva == func_begin_rva)
+            return rd_u32(rt.cpu, addr + i * 8 + 4);
+    }
+    return 0;
+}
+
+CxxFuncInfo4 parse_cxx_func_info4(PeRuntime& rt, uint64_t addr,
+                                  uint32_t func_begin_rva) {
+    uint64_t base = rt.load_base;
+    Fh4Reader r{rt, addr};
+    CxxFuncInfo4 info;
+    info.header = r.byte();
+    info.bbt_flags = (info.header & kFh4Bbt) ? r.uint() : 0;
+    if (info.header & kFh4UnwindMap) {
+        Fh4Reader mr{rt, base + r.rva()};
+        uint32_t count = mr.uint();
+        for (uint32_t i = 0; i < count; ++i)
+            info.unwind_map.push_back(fh4_read_unwind_entry(mr));
+    }
+    if (info.header & kFh4TryblockMap) {
+        Fh4Reader mr{rt, base + r.rva()};
+        uint32_t count = mr.uint();
+        for (uint32_t i = 0; i < count; ++i) {
+            Fh4TryBlock tb;
+            tb.try_low = (int32_t)mr.uint();
+            tb.try_high = (int32_t)mr.uint();
+            tb.catch_level = (int32_t)mr.uint() - 1;
+            tb.handlers = fh4_read_catch_blocks(rt, base + mr.rva(),
+                                                func_begin_rva);
+            info.try_blocks.push_back(std::move(tb));
+        }
+    }
+    uint32_t ip_map_rva = r.rva();
+    if (info.header & kFh4IsSeparated)
+        ip_map_rva =
+            fh4_separated_ip_map(rt, base + ip_map_rva, func_begin_rva);
+    if (ip_map_rva) {
+        Fh4Reader mr{rt, base + ip_map_rva};
+        uint32_t count = mr.uint();
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t ip = mr.uint();
+            int32_t state = (int32_t)mr.uint() - 1;
+            info.ip_map.push_back({ip, state});
+        }
+    }
+    // catch funclets: offset of the parent establisher slot
+    if (info.header & kFh4IsCatch) info.frame_offset = r.uint();
+    return info;
+}
+}  // namespace
+
+uint32_t PeRuntime::cxx_frame_handler4(X86& c) {
+    uint64_t rec_addr = c.arg(0), establisher = c.arg(1),
+             dc_addr = c.arg(3);
+    uint32_t code = rd_u32(cpu, rec_addr);
+    uint32_t flags = rd_u32(cpu, rec_addr + 4);
+    uint64_t control_pc = cpu.read_int(dc_addr, 8);
+    uint64_t handler_data = cpu.read_int(dc_addr + 0x38, 8);
+    uint64_t base = load_base;
+    uint64_t func_entry_addr = cpu.read_int(dc_addr + 0x10, 8);
+    uint32_t func_begin_rva =
+        func_entry_addr ? rd_u32(cpu, func_entry_addr) : 0;
+    establisher = effective_establisher(establisher);
+    CxxFuncInfo4 info =
+        parse_cxx_func_info4(*this, handler_data, func_begin_rva);
+    if ((info.header & kFh4IsCatch) && info.frame_offset) {
+        // nested exception inside a catch funclet: the parent
+        // establisher is stored in the funclet frame
+        try {
+            uint64_t parent =
+                cpu.read_int(establisher + *info.frame_offset, 8);
+            if (parent) establisher = parent;
+        } catch (...) {
+        }
+    }
+    int32_t state = info.state_for_ip(
+        (int64_t)(control_pc - base - func_begin_rva));
+
+    auto local_unwind_actions = [&](int32_t from_state,
+                                    int32_t to_state) {
+        std::vector<std::function<void(PeRuntime&)>> actions;
+        for (int32_t st = from_state; st > to_state; --st) {
+            if (st < 0 || st >= (int32_t)info.unwind_map.size())
+                continue;
+            Fh4UnwindEntry entry = info.unwind_map[st];
+            if (entry.kind == kFh4UnwindNoHandler ||
+                !entry.handler_rva)
+                continue;
+            actions.push_back(
+                [entry, establisher, base](PeRuntime& rt) {
+                    uint64_t handler = base + entry.handler_rva;
+                    if (entry.kind == kFh4UnwindFrame) {
+                        rt.call_funclet(handler, {0, establisher},
+                                        establisher);
+                    } else if (entry.kind == kFh4UnwindDtorPtr) {
+                        uint64_t obj = rt.cpu.read_int(
+                            establisher + entry.object_offset, 8);
+                        if (obj)
+                            rt.call_guest(handler, {obj, establisher});
+                    } else {  // DTOR_OBJ: this = frame+off
+                        rt.call_guest(
+                            handler,
+                            {establisher + entry.object_offset,
+                             establisher});
+                    }
+                });
+        }
+        return actions;
+    };
+
+    if (flags & (seh::kUnwinding | seh::kExitUnwind)) {
+        for (auto& action : local_unwind_actions(state, -1))
+            action(*this);
+        return seh::kContinueSearch;
+    }
+
+    if (code != seh::kCppExceptionCode && (info.header & kFh4Ehs)) {
+        // /EHs: only C++ exceptions are caught here
+        return seh::kContinueSearch;
+    }
+    uint64_t obj_addr = cpu.read_int(rec_addr + 32 + 8, 8);
+    uint64_t throw_info_addr = cpu.read_int(rec_addr + 32 + 16, 8);
+    std::optional<ThrowInfo> throw_info;
+    if (code == seh::kCppExceptionCode && throw_info_addr)
+        throw_info = parse_throw_info(*this, throw_info_addr);
+
+    for (auto& tb : info.try_blocks) {
+        if (!(tb.try_low <= state && state <= tb.try_high)) continue;
+        for (auto& handler : tb.handlers) {
+            uint32_t adjectives = handler.adjectives;
+            bool is_ellipsis = (adjectives & 0x40) ||
+                               handler.disp_type == 0;
+            std::optional<Catchable> matched;
+            if (throw_info) {
+                if (is_ellipsis) {
+                    if (!throw_info->catchables.empty())
+                        matched = throw_info->catchables[0];
+                } else {
+                    std::optional<std::string> catch_name =
+                        type_name(*this, base + handler.disp_type);
+                    for (auto& catchable : throw_info->catchables) {
+                        if (catchable.type_name == catch_name) {
+                            matched = catchable;
+                            break;
+                        }
+                    }
+                }
+            } else if (!is_ellipsis) {
+                continue;  // /EHa: only catch(...)
+            }
+            if (!matched && !is_ellipsis) continue;
+            std::optional<seh::Frame> signal_frame = dispatch_frame_;
+            seh::ExecuteHandlerSignal target;
+            target.pending =
+                local_unwind_actions(state, tb.catch_level);
+            uint64_t catch_slot =
+                establisher + handler.disp_catch_obj;
+            bool is_reference = adjectives & 0x08;
+            int frame_level = signal_frame ? signal_frame->level : 0;
+            Fh4CatchEntry handler_copy = handler;
+            target.pending.push_back(
+                [matched, handler_copy, catch_slot, obj_addr,
+                 is_reference, is_ellipsis, throw_info_addr,
+                 frame_level, establisher, base](PeRuntime& rt) {
+                    if (matched && !is_ellipsis)
+                        copy_exception_object(rt, catch_slot, obj_addr,
+                                              *matched, is_reference);
+                    rt.cxx_exception_stack_.push_back(
+                        {obj_addr, throw_info_addr,
+                         (uint64_t)(int64_t)frame_level});
+                    uint64_t resume = rt.call_funclet(
+                        base + handler_copy.disp_handler,
+                        {0, establisher}, establisher);
+                    // continuation: the funclet return value wins
+                    // when it is a plausible image address;
+                    // otherwise the recorded continuation address
+                    // (ret_addrs) is used
+                    if (!(base <= resume &&
+                          resume < base + 0x10000000) &&
+                        !handler_copy.ret_addrs.empty())
+                        resume = base + handler_copy.ret_addrs[0];
+                    rt.cxx_resume_addr_ = resume;
+                });
+            target.frame_index =
+                signal_frame ? signal_frame->index : -1;
+            target.target_rip = 0;
+            if (signal_frame)
+                std::memcpy(target.regs, signal_frame->regs,
+                            sizeof(target.regs));
+            else
+                std::memcpy(target.regs, c.reg, sizeof(target.regs));
+            target.rsp = establisher;
+            auto lvl = stack_level(establisher);
+            target.level = lvl ? *lvl
+                               : (signal_frame ? signal_frame->level
+                                               : -1);
+            throw target;
+        }
+    }
+    return seh::kContinueSearch;
+}
+
+// ---- exception-related import stubs (pe_runtime.py) ----
+std::pair<seh::Context, uint64_t> PeRuntime::caller_context(X86& c) {
+    uint64_t rsp = c.reg[4];
+    uint64_t ret = cpu.read_int(rsp, 8);
+    seh::Context ctx;
+    std::memcpy(ctx.regs, c.reg, sizeof(ctx.regs));
+    ctx.regs[4] = rsp + 8;
+    ctx.rip = ret;
+    ctx.rsp = rsp + 8;
+    for (int i = 0; i < 16; ++i) {
+        ctx.xmm[i][0] = c.ymm[i].w[0];
+        ctx.xmm[i][1] = c.ymm[i].w[1];
+    }
+    return {ctx, ret};
+}
+
+void PeRuntime::raise_exception_stub(X86& c) {
+    uint32_t code = (uint32_t)c.arg(0), flags = (uint32_t)c.arg(1);
+    uint64_t nparams = c.arg(2), params_ptr = c.arg(3);
+    seh::GuestExceptionSignal signal;
+    signal.code = code;
+    signal.flags = flags;
+    for (uint64_t i = 0; i < std::min<uint64_t>(nparams, 15); ++i)
+        signal.params.push_back(cpu.read_int(params_ptr + 8 * i, 8));
+    auto [context, ret] = caller_context(c);
+    signal.address = ret;
+    signal.context = context;
+    signal.fault_context = context;
+    throw signal;
+}
+
+void PeRuntime::cxx_throw_exception_stub(X86& c) {
+    uint64_t obj = c.arg(0), throw_info = c.arg(1);
+    if (!obj && !throw_info) {
+        if (cxx_exception_stack_.empty())
+            throw GuestExit(0);  // rethrow with no active exception
+        obj = cxx_exception_stack_.back()[0];
+        throw_info = cxx_exception_stack_.back()[1];
+    }
+    auto [context, ret] = caller_context(c);
+    seh::GuestExceptionSignal signal;
+    signal.code = seh::kCppExceptionCode;
+    signal.flags = seh::kNoncontinuable;
+    signal.address = ret;
+    signal.params = {0x19930520, obj, throw_info, load_base};
+    signal.context = context;
+    signal.fault_context = context;
+    throw signal;
+}
+
+void PeRuntime::rtl_capture_context(X86& c) {
+    auto [context, ret] = caller_context(c);
+    seh::Frame frame;
+    frame.index = 0;
+    frame.rip = ret;
+    frame.rsp = context.rsp;
+    std::memcpy(frame.regs, context.regs, sizeof(frame.regs));
+    frame.establisher = context.rsp;
+    frame.level = 0;
+    frame.xmm = context.xmm;
+    uint64_t addr = dispatcher.write_context(frame);
+    auto bytes = cpu.read(addr, 0x4D0);
+    cpu.write(c.arg(0), bytes.data(), bytes.size());
+}
+
+uint64_t PeRuntime::rtl_lookup_function_entry(X86& c) {
+    const seh::RuntimeFunction* fn =
+        dispatcher.lookup_function(c.arg(0));
+    if (!fn) return 0;
+    if (c.arg(1)) cpu.write_raw_int(c.arg(1), load_base, 8);
+    uint64_t addr = alloc(12, 16);
+    uint32_t fields[3] = {fn->begin_rva, fn->end_rva, fn->unwind_rva};
+    cpu.write(addr, (const uint8_t*)fields, 12);
+    return addr;
+}
+
+uint64_t PeRuntime::rtl_virtual_unwind(X86& c) {
+    // (HandlerType, ImageBase, ControlPc, FunctionEntry,
+    //  ContextRecord, HandlerData*, EstablisherFrame*,
+    //  ContextPointers)
+    uint64_t control_pc = c.arg(2), ctx_addr = c.arg(4);
+    auto [regs, rip] = dispatcher.read_context(ctx_addr);
+    (void)rip;
+    seh::ExceptionDispatcher::VirtualUnwind vu =
+        dispatcher.virtual_unwind(control_pc, regs[4], regs.data());
+    seh::Frame frame;
+    frame.index = 0;
+    frame.rip = vu.caller_rip;
+    frame.rsp = vu.caller_rsp;
+    std::memcpy(frame.regs, vu.caller_regs, sizeof(frame.regs));
+    frame.regs[4] = vu.caller_rsp;
+    frame.establisher = vu.establisher;
+    frame.level = 0;
+    frame.xmm = vu.caller_xmm;
+    uint64_t addr = dispatcher.write_context(frame);
+    auto bytes = cpu.read(addr, 0x4D0);
+    cpu.write(ctx_addr, bytes.data(), bytes.size());
+    if (c.arg(5) && vu.unwind)
+        cpu.write_raw_int(c.arg(5),
+                          vu.unwind->handler_data_rva
+                              ? load_base + vu.unwind->handler_data_rva
+                              : 0,
+                          8);
+    if (c.arg(6)) cpu.write_raw_int(c.arg(6), vu.establisher, 8);
+    return (vu.unwind && vu.unwind->handler_rva)
+               ? load_base + vu.unwind->handler_rva
+               : 0;
+}
+
+void PeRuntime::rtl_unwind_ex(X86& c) {
+    // (TargetFrame, TargetIp, ExceptionRecord, ReturnValue,
+    //  ContextRecord, HistoryTable)
+    uint64_t target_frame = c.arg(0), target_ip = c.arg(1);
+    uint64_t return_value = c.arg(3);
+    if (dispatch_signal_) {
+        seh::ExecuteHandlerSignal target;
+        target.frame_index = -1;
+        target.level = -1;
+        std::memcpy(target.regs, c.reg, sizeof(target.regs));
+        for (auto& frame : dispatch_signal_->frames) {
+            if (frame.establisher == target_frame) {
+                target.frame_index = frame.index;
+                target.level = frame.level;
+                std::memcpy(target.regs, frame.regs,
+                            sizeof(target.regs));
+                break;
+            }
+        }
+        target.target_rip = target_ip;
+        target.rsp = target_frame;
+        target.rax = return_value;
+        throw target;
+    }
+    // direct unwind from guest code: run intermediate handlers
+    auto [context, ret] = caller_context(c);
+    seh::GuestExceptionSignal signal;
+    signal.code = 0;
+    signal.flags = seh::kUnwinding;
+    signal.address = ret;
+    signal.context = context;
+    signal.fault_context = context;
+    dispatcher.build_frames(signal, context, depth_, kHaltAddr);
+    seh::ExecuteHandlerSignal target;
+    target.frame_index = (int)signal.frames.size() - 1;
+    std::memcpy(target.regs, c.reg, sizeof(target.regs));
+    for (auto& frame : signal.frames) {
+        if (frame.establisher == target_frame) {
+            target.frame_index = frame.index;
+            std::memcpy(target.regs, frame.regs, sizeof(target.regs));
+            break;
+        }
+    }
+    target.target_rip = target_ip;
+    target.rsp = target_frame;
+    target.rax = return_value;
+    target.level = -1;
+    dispatcher.unwind_to_target(signal, target);
+    throw target;
 }
 
 // ---- printf-family formatting over guest args (mirrors format_guest) ----
@@ -399,7 +2117,8 @@ PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
         }
     }
     auto [exc_rva, exc_size] = dir(3);
-    if (exc_rva) rep.exception_entries = exc_size / 12;
+    // .pdata for SEH/C++ exception dispatch (dispatcher.load_pdata)
+    rep.exception_entries = dispatcher.load_pdata(exc_rva, exc_size);
     // TLS template setup (mirrors pe_runtime._setup_tls): allocate
     // a TLS index, copy the TLS template into a heap block, publish
     // it in the TEB TLS slots and the _tls_index cell.  Without
@@ -789,7 +2508,50 @@ void PeRuntime::build_stubs() {
     S["_exit"] = S["exit"];
     S["abort"] = [](X86&, bool&) -> int64_t { throw GuestExit(3); };
     S["atexit"] = [this](X86& c, bool& h) { atexit_.push_back(c.arg(0)); h = true; return 0; };
-    S["_onexit"] = S["atexit"];
+    S["_crt_atexit"] = S["atexit"];
+    S["_onexit"] = S["__dllonexit"] = [this](X86& c, bool& h) {
+        atexit_.push_back(c.arg(0));
+        h = true; return (int64_t)c.arg(0);
+    };
+    S["_register_thread_local_exe_atexit_callback"] = S["atexit"];
+    S["_initterm"] = [this](X86& c, bool& h) {
+        for (uint64_t at = c.arg(0); at < c.arg(1); at += 8) {
+            uint64_t fn = cpu.read_int(at, 8);
+            if (fn) call_guest(fn, {});
+        }
+        h = true; return 0;
+    };
+    S["_initterm_e"] = [this](X86& c, bool& h) {
+        for (uint64_t at = c.arg(0); at < c.arg(1); at += 8) {
+            uint64_t fn = cpu.read_int(at, 8);
+            if (fn) {
+                uint64_t result = call_guest(fn, {}) & 0xFFFFFFFFull;
+                if (result) { h = true; return (int64_t)result; }
+            }
+        }
+        h = true; return (int64_t)0;
+    };
+    S["_Init_thread_header"] = [this](X86& c, bool& h) {
+        uint64_t guard = c.arg(0);
+        auto it = init_thread_state_.find(guard);
+        if (it != init_thread_state_.end() && it->second == "done") {
+            cpu.write_raw_int(guard, 0xFFFFFFFFull, 4);
+        } else {
+            init_thread_state_[guard] = "building";
+            cpu.write_raw_int(guard, 0xFFFFFFFFull, 4);
+        }
+        h = true; return 0;
+    };
+    S["_Init_thread_footer"] = [this](X86& c, bool& h) {
+        init_thread_state_[c.arg(0)] = "done";
+        cpu.write_raw_int(c.arg(0), 0xFFFFFFFFull, 4);
+        h = true; return 0;
+    };
+    S["_Init_thread_abort"] = [this](X86& c, bool& h) {
+        init_thread_state_.erase(c.arg(0));
+        cpu.write_raw_int(c.arg(0), 0, 4);
+        h = true; return 0;
+    };
     // setjmp/longjmp: buffer holds rip/rsp/regs snapshot
     S["setjmp"] = S["_setjmp"] = [this](X86& c, bool& h) {
         uint64_t buf = c.arg(0);
@@ -892,26 +2654,83 @@ void PeRuntime::build_stubs() {
         h = true; return 0;
     };
     S["IsDebuggerPresent"] = ret(0);
-    S["RaiseException"] = [](X86& c, bool&) -> int64_t {
-        throw Trap("RaiseException", c.rip);
+    // SEH / C++ exceptions (seh.py + pe_runtime.py): real dispatch
+    // over .pdata, host language handlers, vectored handlers.
+    S["RaiseException"] = [this](X86& c, bool&) -> int64_t {
+        raise_exception_stub(c);
     };
-    S["RtlUnwind"] = ret(0);
-    S["RtlLookupFunctionEntry"] = ret(0);
-    S["__CxxFrameHandler3"] = ret(0);
-    S["_CxxThrowException"] = [](X86& c, bool&) -> int64_t {
-        throw Trap("CxxThrowException", c.rip);
+    S["_CxxThrowException"] = [this](X86& c, bool&) -> int64_t {
+        cxx_throw_exception_stub(c);
     };
-    for (const char* n : {"_initterm", "_initterm_e", "__security_init_cookie",
+    S["__C_specific_handler"] = [this](X86& c, bool& h) {
+        h = true; return (int64_t)c_specific_handler(c);
+    };
+    S["__CxxFrameHandler3"] = [this](X86& c, bool& h) {
+        h = true; return (int64_t)cxx_frame_handler3(c);
+    };
+    S["__CxxFrameHandler4"] = [this](X86& c, bool& h) {
+        h = true; return (int64_t)cxx_frame_handler4(c);
+    };
+    S["__GSHandlerCheck"] = S["__C_specific_handler"];
+    S["__GSHandlerCheck_SEH"] = S["__GSHandlerCheck"];
+    S["__GSHandlerCheck_EH"] = S["__CxxFrameHandler3"];
+    S["__GSHandlerCheck_EH4"] = S["__CxxFrameHandler4"];
+    S["SetUnhandledExceptionFilter"] = [this](X86& c, bool& h) {
+        uint64_t prev = unhandled_filter_;
+        unhandled_filter_ = c.arg(0);
+        h = true; return (int64_t)prev;
+    };
+    auto add_vectored = [this](bool cont) {
+        return [this, cont](X86& c, bool& h) {
+            h = true;
+            return (int64_t)dispatcher.add_vectored_handler(
+                c.arg(0), c.arg(1), cont);
+        };
+    };
+    auto remove_vectored = [this](bool cont) {
+        return [this, cont](X86& c, bool& h) {
+            h = true;
+            return (int64_t)dispatcher.remove_vectored_handler(
+                c.arg(0), cont);
+        };
+    };
+    S["AddVectoredExceptionHandler"] = add_vectored(false);
+    S["RtlAddVectoredExceptionHandler"] =
+        S["AddVectoredExceptionHandler"];
+    S["RemoveVectoredExceptionHandler"] = remove_vectored(false);
+    S["RtlRemoveVectoredExceptionHandler"] =
+        S["RemoveVectoredExceptionHandler"];
+    S["AddVectoredContinueHandler"] = add_vectored(true);
+    S["RtlAddVectoredContinueHandler"] =
+        S["AddVectoredContinueHandler"];
+    S["RemoveVectoredContinueHandler"] = remove_vectored(true);
+    S["RtlRemoveVectoredContinueHandler"] =
+        S["RemoveVectoredContinueHandler"];
+    S["RtlCaptureContext"] = [this](X86& c, bool& h) {
+        rtl_capture_context(c);
+        h = true; return 0;
+    };
+    S["RtlLookupFunctionEntry"] = [this](X86& c, bool& h) {
+        h = true; return (int64_t)rtl_lookup_function_entry(c);
+    };
+    S["RtlVirtualUnwind"] = [this](X86& c, bool& h) {
+        h = true; return (int64_t)rtl_virtual_unwind(c);
+    };
+    S["RtlUnwindEx"] = [this](X86& c, bool&) -> int64_t {
+        rtl_unwind_ex(c);
+    };
+    S["RtlUnwind"] = S["RtlUnwindEx"];
+    for (const char* n : {"__security_init_cookie",
                           "_set_app_type", "__setusermatherr", "_configure_narrow_argv",
                           "_initialize_narrow_environment", "_initialize_onexit_table",
-                          "_register_onexit_function", "_crt_atexit", "_cexit",
+                          "_register_onexit_function", "_cexit",
                           "_c_exit", "__p__commode", "__p__fmode", "_set_fmode",
                           "_get_initial_narrow_environment", "__acrt_iob_func",
                           "__stdio_common_vfprintf", "__stdio_common_vsprintf",
                           "__stdio_common_vsnprintf_s", "_invalid_parameter_noinfo",
                           "_invalid_parameter_noinfo_noreturn", "terminate",
                           "__std_terminate", "_purecall", "_amsg_exit",
-                          "__GSHandlerCheck", "__security_check_cookie",
+                          "__security_check_cookie",
                           "_guard_check_icall", "_guard_dispatch_icall"})
         if (!S.count(n)) S[n] = ret(0);
     // sync / TLS / interlocked
@@ -1161,11 +2980,7 @@ void PeRuntime::build_stubs() {
             h = true; return 1;
         };
     S["LoadLibraryExW"] = S["LoadLibraryExA"] = S["LoadLibraryA"];
-    S["SetUnhandledExceptionFilter"] = ret(0);
     S["UnhandledExceptionFilter"] = ret(0);
-    S["RtlCaptureContext"] = ret(0);
-    S["RtlUnwindEx"] = ret(0);
-    S["RtlVirtualUnwind"] = ret(0);
     S["ShellExecuteA"] = S["ShellExecuteW"] = [this](X86& c, bool& h) {
         debug_output.push_back("ShellExecute: " + cstr(c.arg(2)));
         h = true; return 33;

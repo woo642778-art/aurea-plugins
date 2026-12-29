@@ -59,13 +59,22 @@ Coverage (see SUPPORTED for the enumerated list):
     results, inside the architectural error bound but not
     bit-identical to the hardware approximation, same policy as
     the existing vrcp14ps), vgetexpph/sh, vscalefph/sh,
-    vrndscaleph/sh, vfpclassph/sh.  Arithmetic is single-rounding
-    exact (Fraction) to binary16, subnormals included; NaN inputs
-    are quieted and propagated, invalid operations produce the
-    QNaN 0x7E00.  Embedded broadcast {1to8/16/32} and RN-SAE are
-    supported; directed embedded rounding raises
-    UnsupportedOpcode.  NOT implemented: complex FMA
-    (vfmaddcph/vfmulcph), vgetmantph/sh, vreduceph/sh.
+    vrndscaleph/sh, vfpclassph/sh, complex multiply-add/multiply
+    (vfmaddcph/vfcmaddcph/vfmulcph/vfcmulcph + scalar csh forms;
+    32-bit pair masking/broadcast, rounding at each of the two
+    FMA boundaries per the Intel pseudocode, dest==src register
+    forms reported unsupported instead of #UD), vgetmantph/sh
+    (imm8 interval + sign control, special values per Intel
+    Table 5-20) and vreduceph/sh (exact src - ROUND(2^M*src)*2^-M
+    with the imm8 rounding mode applied to both steps).
+    Arithmetic is single-rounding exact (Fraction) to binary16,
+    subnormals included; NaN inputs are quieted and propagated,
+    invalid operations produce the QNaN 0x7E00.  Embedded
+    broadcast {1to8/16/32} and embedded rounding
+    {rn/rd/ru/rz-sae} are supported on the forms with rounding
+    control (arith/sqrt/FMA/complex/scalef and the 512-bit-source
+    or scalar converts; assembler-verified whitelist, directed
+    forms elsewhere raise UnsupportedOpcode).
   * x87 minimum-plus: fld/fst/fstp/fild/fist/fistp (16/32/64/80-bit),
     fadd/fsub/fmul/fdiv (+reverse/pop forms), fxch, fcomi/fucomi(+p),
     fldz/fld1/fldpi..., fsqrt/fabs/fchs/frndint, trig stubs via math.
@@ -78,9 +87,10 @@ Coverage (see SUPPORTED for the enumerated list):
     set_return_f64/f32 -> xmm0.  If fn returns an int it becomes rax.
 
 NOT supported (raise UnsupportedOpcode with byte+RIP, or Trap):
-  AVX-512 subsets beyond the above (FP16 complex FMA / vgetmant /
-  vreduce, BITALG, VP2INTERSECT, AMX, AVX10 conversions),
-  directed embedded rounding (EVEX LL != 0 with b=1 register form),
+  AVX-512 subsets beyond the above (BITALG, VP2INTERSECT, AMX,
+  AVX10 conversions),
+  EVEX converts outside the implemented subset (vcvtudq2ps/
+  vcvtps2udq/vcvtpd2udq and qq-element converts are not decoded),
   XSAVE/XRSTOR state beyond fxsave/fxrstor xmm area, far
   call/jmp/ret, IN/OUT, privileged ops, MMX register file as such
   (MMX encodings execute on the low 64 bits of the xmm register),
@@ -122,7 +132,7 @@ SUPPORTED = (
     "movs/stos/lods/cmps/scas (8/16/32/64) + rep/repe/repne",
     "cld/std/clc/stc/cmc", "lahf/sahf/pushf/popf",
     "nop + multi-byte nop (0F 1F) + endbr64", "pause",
-    "cpuid stub", "rdtsc/rdtscp stub", "rdrand/rdseed stub",
+    "cpuid (advertised bits = implemented subset; see _cpuid)", "rdtsc/rdtscp stub", "rdrand/rdseed stub",
     "prefetch/clflush/fences (nop)", "ldmxcsr/stmxcsr",
     "fxsave/fxrstor (xmm area)", "xgetbv stub",
     "int3/ud2/int/hlt/div0 -> Trap",
@@ -205,6 +215,8 @@ SUPPORTED = (
     "AVX512-FP16 vmovsh/vmovw, converts ph<->psx/pd/dq/qq/w (+u)",
     "AVX512-FP16 vcvtsh<->ss/sd/si/usi, vrcp/vrsqrt/getexp/scalef",
     "AVX512-FP16 vrndscaleph/sh vfpclassph/sh",
+    "AVX512-FP16 complex vfmaddcph/vfcmaddcph/vfmulcph/vfcmulcph+csh",
+    "AVX512-FP16 vgetmantph/sh vreduceph/sh (imm8 controls)",
     "kmovb/w/d/q kand/kandn/kor/kxor/kxnor/kadd/knot (b/w/d/q)",
     "kortest/ktest kshiftl/kshiftr (b/w/d/q)",
     # x87
@@ -1633,58 +1645,8 @@ class X86Min:
             self._set_reg(idx, int.from_bytes(v.to_bytes(size, "little"),
                                               "big"), size)
             return
-        if op2 == 0xA2:                   # cpuid stub
-            leaf = reg["rax"] & 0xFFFFFFFF
-            if leaf == 0:
-                reg["rax"] = 7
-                reg["rbx"] = 0x756E6547   # "Genu"
-                reg["rdx"] = 0x49656E69   # "ineI"
-                reg["rcx"] = 0x6C65746E   # "ntel"
-            elif leaf == 1:
-                reg["rax"] = 0x000906E9
-                reg["rbx"] = 0x00020800
-                # SSE3, PCLMULQDQ, SSSE3, FMA, SSE4.1, SSE4.2, POPCNT,
-                # AES-NI, OSXSAVE, AVX, F16C, RDRAND
-                reg["rcx"] = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 12) \
-                    | (1 << 19) | (1 << 20) | (1 << 23) | (1 << 25) \
-                    | (1 << 27) | (1 << 28) | (1 << 29) | (1 << 30)
-                # FPU, TSC, MSR, PAE, CX8, APIC, SEP, CMOV, MMX, FXSR,
-                # SSE, SSE2, HTT
-                reg["rdx"] = (1 << 0) | (1 << 4) | (1 << 5) | (1 << 6) \
-                    | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 15) \
-                    | (1 << 23) | (1 << 24) | (1 << 25) | (1 << 26) \
-                    | (1 << 28)
-            elif leaf == 7:
-                sub = reg["rcx"] & 0xFFFFFFFF
-                if sub == 0:
-                    reg["rax"] = 1
-                    # BMI1, AVX2, BMI2, ERMS, AVX512F, AVX512DQ, RDSEED,
-                    # ADX, AVX512IFMA, CLFLUSHOPT, SHA, AVX512CD,
-                    # AVX512BW, AVX512VL
-                    reg["rbx"] = (1 << 3) | (1 << 5) | (1 << 8) | (1 << 9) \
-                        | (1 << 16) | (1 << 17) | (1 << 18) | (1 << 19) \
-                        | (1 << 21) | (1 << 23) | (1 << 28) | (1 << 29) \
-                        | (1 << 30) | (1 << 31)
-                    # AVX512VBMI, AVX512VBMI2, VAES, VPCLMULQDQ,
-                    # AVX512VNNI, AVX512VPOPCNTDQ
-                    reg["rcx"] = (1 << 1) | (1 << 6) | (1 << 9) \
-                        | (1 << 10) | (1 << 11) | (1 << 14)
-                    reg["rdx"] = 0
-                elif sub == 1:
-                    # AVX-VNNI, AVX512-BF16 (EAX); AVX-VNNI-INT8 (EDX)
-                    reg["rax"] = (1 << 4) | (1 << 5)
-                    reg["rbx"] = reg["rcx"] = 0
-                    reg["rdx"] = 1 << 4
-                else:
-                    reg["rax"] = reg["rbx"] = reg["rcx"] = reg["rdx"] = 0
-            elif leaf == 0x80000000:
-                reg["rax"] = 0x80000001
-                reg["rbx"] = reg["rcx"] = reg["rdx"] = 0
-            elif leaf == 0x80000001:
-                reg["rax"] = reg["rbx"] = reg["rcx"] = 0
-                reg["rdx"] = (1 << 29) | (1 << 27)  # LM, RDTSCP
-            else:
-                reg["rax"] = reg["rbx"] = reg["rcx"] = reg["rdx"] = 0
+        if op2 == 0xA2:                   # cpuid
+            self._cpuid()
             return
         if op2 == 0x31:                   # rdtsc
             self._tsc = max(self._tsc + 1000, time.monotonic_ns() // 1000)
@@ -1760,21 +1722,33 @@ class X86Min:
                     else:
                         self.gs_base = reg[REGS[rmv]]
                 return                    # lfence/mfence/sfence/incsspq
-            if digit in (0, 4):           # fxsave / xsave (xmm area)
-                area = bytearray(512)
-                struct.pack_into("<HH", area, 0, self.fpu_cw, self.fpu_sw)
-                struct.pack_into("<I", area, 24, self.mxcsr)
-                for i in range(16):
-                    area[160 + i * 16:176 + i * 16] = \
-                        (self._ymm[i] & ((1 << 128) - 1)).to_bytes(16, "little")
-                self.write(rmv, bytes(area))
-            elif digit in (1, 5):         # fxrstor / xrstor
+            if digit == 0:                # fxsave (legacy 512)
+                self.write(rmv, self._xsave_area(0x3)[:512])
+            elif digit == 4:              # xsave (mask in EDX:EAX)
+                mask = (self.reg["rax"] & 0xFFFFFFFF) | \
+                    ((self.reg["rdx"] & 0xFFFFFFFF) << 32)
+                self.write(rmv, self._xsave_area(mask))
+            elif digit == 1:              # fxrstor
                 area = self.read(rmv, 512)
-                self.fpu_cw, self.fpu_sw = struct.unpack_from("<HH", area, 0)
+                self.fpu_cw, self.fpu_sw = struct.unpack_from(
+                    "<HH", area, 0)
                 self.mxcsr = struct.unpack_from("<I", area, 24)[0]
                 for i in range(16):
-                    self._ymm[i] = int.from_bytes(
+                    low = int.from_bytes(
                         area[160 + i * 16:176 + i * 16], "little")
+                    self._ymm[i] = low
+                    self._zmm[i] = (self._zmm[i]
+                                    & ~((1 << 128) - 1)) | low
+            elif digit == 5:              # xrstor
+                mask = (self.reg["rax"] & 0xFFFFFFFF) | \
+                    ((self.reg["rdx"] & 0xFFFFFFFF) << 32)
+                self._xrstor_area(self.read(rmv, 2432), mask)
+            elif digit == 6 and prefix != 0x66:
+                # xsaveopt (0F AE /6 mem; 66 /6 is clwb, handled
+                # as a nop below): same standard-format area
+                mask = (self.reg["rax"] & 0xFFFFFFFF) | \
+                    ((self.reg["rdx"] & 0xFFFFFFFF) << 32)
+                self.write(rmv, self._xsave_area(mask))
             elif digit == 2:              # ldmxcsr
                 self.mxcsr = self._read_int(rmv, 4)
             elif digit == 3:              # stmxcsr
@@ -1786,6 +1760,166 @@ class X86Min:
                           start, None):
             return
         raise UnsupportedOpcode(op2, start, f"0F {op2:02x}")
+
+    # ---- CPUID / XSAVE -----------------------------------------------------
+    # Advertised feature bits are exactly the implemented subset:
+    # a guest that trusts CPUID must never reach an
+    # UnsupportedOpcode for an advertised feature, and implemented
+    # features are advertised so guests do not needlessly fall
+    # back.  System bits with no user-mode meaning here (MSR, PAE,
+    # APIC, SEP, ...) are clear.  OSXSAVE is set (xgetbv reports
+    # XCR0=0xE7) and XSAVE is implemented for the standard-format
+    # components x87/SSE/AVX/opmask/ZMM_Hi256/Hi16_ZMM.
+    _CPUID = {
+        # (leaf, subleaf): (eax, ebx, ecx, edx)
+        (0, 0): (7, 0x756E6547, 0x6C65746E, 0x49656E69),  # GenuineIntel
+        (1, 0): (
+            0x000906E9, 0x00020800,
+            # SSE3 PCLMULQDQ SSSE3 FMA CMPXCHG16B SSE4.1 SSE4.2
+            # MOVBE POPCNT AES XSAVE OSXSAVE AVX F16C RDRAND
+            (1 << 0) | (1 << 1) | (1 << 9) | (1 << 12) | (1 << 13)
+            | (1 << 19) | (1 << 20) | (1 << 22) | (1 << 23)
+            | (1 << 25) | (1 << 26) | (1 << 27) | (1 << 28)
+            | (1 << 29) | (1 << 30),
+            # FPU TSC CX8 CMOV MMX FXSR CLFSH SSE SSE2 HTT
+            (1 << 0) | (1 << 4) | (1 << 8) | (1 << 15) | (1 << 19)
+            | (1 << 23) | (1 << 24) | (1 << 25) | (1 << 26)
+            | (1 << 28)),
+        (7, 0): (
+            1,                              # max subleaf
+            # FSGSBASE BMI1 AVX2 BMI2 ERMS AVX512F AVX512DQ RDSEED
+            # ADX AVX512IFMA CLFLUSHOPT CLWB AVX512CD SHA
+            # AVX512BW AVX512VL
+            (1 << 0) | (1 << 3) | (1 << 5) | (1 << 8) | (1 << 9)
+            | (1 << 16) | (1 << 17) | (1 << 18) | (1 << 19)
+            | (1 << 21) | (1 << 23) | (1 << 24) | (1 << 28)
+            | (1 << 29) | (1 << 30) | (1 << 31),
+            # AVX512VBMI AVX512VBMI2 GFNI VAES VPCLMULQDQ
+            # AVX512VNNI AVX512BITALG AVX512VPOPCNTDQ
+            (1 << 1) | (1 << 6) | (1 << 8) | (1 << 9) | (1 << 10)
+            | (1 << 11) | (1 << 12) | (1 << 14),
+            1 << 23),                       # AVX512-FP16
+        (7, 1): (
+            (1 << 4) | (1 << 5),            # AVX-VNNI AVX512-BF16
+            0, 0,
+            1 << 4),                        # AVX-VNNI-INT8
+        # XSAVE enumeration: XCR0 valid 0xE7, standard-format area
+        # 2432 bytes (legacy 512 + header 64 + AVX 256 @576 +
+        # opmask 64 @832 + ZMM_Hi256 512 @896 + Hi16_ZMM 1024
+        # @1408); XSAVEOPT supported, XSAVEC/XSAVES not.
+        (0xD, 0): (0xE7, 2432, 2432, 0),
+        (0xD, 1): (1 << 0, 2432, 0, 0),
+        (0xD, 2): (256, 576, 0, 0),         # AVX component
+        (0xD, 3): (64, 832, 0, 0),          # opmask
+        (0xD, 4): (512, 896, 0, 0),         # ZMM_Hi256
+        (0xD, 5): (1024, 1408, 0, 0),       # Hi16_ZMM
+        (0x80000000, 0): (0x80000001, 0, 0, 0),
+        (0x80000001, 0): (
+            0, 0,
+            (1 << 0) | (1 << 5),            # LAHF/SAHF LZCNT
+            (1 << 27) | (1 << 29)),         # RDTSCP LM
+    }
+
+    def _cpuid(self):
+        leaf = self.reg["rax"] & 0xFFFFFFFF
+        sub = self.reg["rcx"] & 0xFFFFFFFF
+        # leaves without subleaf enumeration ignore ECX; leaf 7
+        # and 0xD enumerate by ECX (unknown subleaf -> zeros,
+        # except leaf 7 subleaf > max repeats subleaf 0 EAX=1
+        # semantics are not modelled: zeros are the safe answer)
+        if leaf in (7, 0xD):
+            vals = self._CPUID.get((leaf, sub), (0, 0, 0, 0))
+        else:
+            vals = self._CPUID.get((leaf, 0), (0, 0, 0, 0))
+        (self.reg["rax"], self.reg["rbx"], self.reg["rcx"],
+         self.reg["rdx"]) = vals
+
+    def _xsave_area(self, mask):
+        """Standard-format XSAVE area (2432 bytes) for the
+        components in mask & 0xE7.  Unrequested components are
+        zero-filled and clear in the header XSTATE_BV, as are the
+        x87/SSE legacy fields when their bits are clear (the
+        legacy area is still written, per XSAVE semantics)."""
+        area = bytearray(2432)
+        mask &= 0xE7
+        if mask & 1:                        # x87
+            struct.pack_into("<HH", area, 0, self.fpu_cw,
+                             self.fpu_sw)
+        struct.pack_into("<I", area, 24, self.mxcsr)
+        if mask & 2:                        # SSE xmm0-15 low halves
+            for i in range(16):
+                area[160 + i * 16:176 + i * 16] = \
+                    (self._ymm[i] & ((1 << 128) - 1)).to_bytes(
+                        16, "little")
+        struct.pack_into("<Q", area, 512, mask)   # XSTATE_BV
+        if mask & 4:                        # AVX ymm upper halves
+            for i in range(16):
+                area[576 + i * 16:592 + i * 16] = \
+                    ((self._ymm[i] >> 128)
+                     & ((1 << 128) - 1)).to_bytes(16, "little")
+        if mask & 0x20:                     # opmask k0-7
+            for i in range(8):
+                struct.pack_into("<Q", area, 832 + i * 8, self.k[i])
+        if mask & 0x40:                     # ZMM_Hi256 zmm0-15 top
+            for i in range(16):
+                area[896 + i * 32:928 + i * 32] = \
+                    ((self._zmm[i] >> 256)
+                     & ((1 << 256) - 1)).to_bytes(32, "little")
+        if mask & 0x80:                     # Hi16_ZMM zmm16-31
+            for i in range(16):
+                area[1408 + i * 64:1472 + i * 64] = \
+                    self._zmm[16 + i].to_bytes(64, "little")
+        return bytes(area)
+
+    def _xrstor_area(self, area, mask):
+        """Restore components in mask & XSTATE_BV; components in
+        mask but clear in XSTATE_BV go to their init state
+        (zero, MXCSR/FPU defaults), per XRSTOR semantics."""
+        mask &= 0xE7
+        bv = struct.unpack_from("<Q", area, 512)[0] & 0xE7
+        if mask & 1:
+            if bv & 1:
+                self.fpu_cw, self.fpu_sw = struct.unpack_from(
+                    "<HH", area, 0)
+            else:
+                self.fpu_cw, self.fpu_sw = 0x037F, 0
+        if mask & 2:
+            self.mxcsr = struct.unpack_from("<I", area, 24)[0] \
+                if bv & 2 else 0x1F80
+            for i in range(16):
+                low = int.from_bytes(
+                    area[160 + i * 16:176 + i * 16], "little") \
+                    if bv & 2 else 0
+                self._ymm[i] = (self._ymm[i]
+                                & ~((1 << 128) - 1)) | low
+                self._zmm[i] = (self._zmm[i]
+                                & ~((1 << 128) - 1)) | low
+        if mask & 4:
+            for i in range(16):
+                hi = int.from_bytes(
+                    area[576 + i * 16:592 + i * 16], "little") \
+                    if bv & 4 else 0
+                self._ymm[i] = (self._ymm[i]
+                                & ((1 << 128) - 1)) | (hi << 128)
+                self._zmm[i] = (self._zmm[i]
+                                & ~(((1 << 128) - 1) << 128)) \
+                    | (hi << 128)
+        if mask & 0x20:
+            for i in range(8):
+                self.k[i] = struct.unpack_from(
+                    "<Q", area, 832 + i * 8)[0] if bv & 0x20 else 0
+        if mask & 0x40:
+            for i in range(16):
+                top = int.from_bytes(
+                    area[896 + i * 32:928 + i * 32], "little") \
+                    if bv & 0x40 else 0
+                self._zmm[i] = (self._zmm[i]
+                                & ((1 << 256) - 1)) | (top << 256)
+        if mask & 0x80:
+            for i in range(16):
+                self._zmm[16 + i] = int.from_bytes(
+                    area[1408 + i * 64:1472 + i * 64], "little") \
+                    if bv & 0x80 else 0
 
     # ---- SSE / AVX ---------------------------------------------------------
     @staticmethod
@@ -2564,17 +2698,50 @@ class X86Min:
 
     # ---- FMA / AES / PCLMUL / SHA helpers --------------------------------
     @staticmethod
-    def _fraction_to_f32(exact):
-        """Round an exact Fraction once to float32 (RNE,
-        subnormals included); returns a Python float."""
+    def _round_fraction_to_bits(exact, exp_bits, frac_bits, mode=0,
+                                neg_zero=False):
+        """Round an exact Fraction once to an IEEE binary format
+        (exp_bits/frac_bits: 5/10 binary16, 8/23 binary32, 11/52
+        binary64), subnormals included; returns the bit pattern.
+        mode is the x86 rounding control: 0 RNE, 1 toward -inf
+        (RD), 2 toward +inf (RU), 3 toward zero (RZ) -- the EVEX
+        embedded-rounding LL encoding.  Overflow under a directed
+        mode saturates to the largest finite on the side away from
+        the rounding direction.  exact == 0 yields +0 unless
+        neg_zero (callers model the exact-zero sign rules)."""
         from fractions import Fraction
+        sign_bit = 1 << (exp_bits + frac_bits)
+        bias = (1 << (exp_bits - 1)) - 1
+        emax = bias
+        emin = 1 - bias
+        inf_bits = ((1 << exp_bits) - 1) << frac_bits
+        max_finite = inf_bits - 1
         if exact == 0:
-            return 0.0
-        sign = 1
+            return sign_bit if neg_zero else 0
+        sign = 0
         if exact < 0:
-            sign, exact = -1, -exact
-        # find exponent e with 1 <= exact / 2^e < 2
-        e = exact.numerator.bit_length() - exact.denominator.bit_length()
+            sign, exact = sign_bit, -exact
+
+        def round_up(q, r, den):
+            # whether kept magnitude q increments, given dropped
+            # remainder r/den of one kept ulp (r > 0)
+            if mode == 0:
+                return 2 * r > den or (2 * r == den and q & 1)
+            if mode == 1:                     # toward -inf
+                return bool(sign)
+            if mode == 2:                     # toward +inf
+                return not sign
+            return False                      # toward zero
+
+        def overflow():
+            if mode == 3 or (mode == 1 and not sign) or \
+                    (mode == 2 and sign):
+                return sign | max_finite
+            return sign | inf_bits
+
+        # exponent e with 1 <= exact / 2^e < 2
+        e = exact.numerator.bit_length() - \
+            exact.denominator.bit_length()
         scaled = exact / Fraction(2) ** e
         while scaled >= 2:
             scaled /= 2
@@ -2582,32 +2749,166 @@ class X86Min:
         while scaled < 1:
             scaled *= 2
             e -= 1
-        if e > 127:
-            return sign * float("inf")
-        if e >= -126:
-            mant = scaled * (1 << 23)
+        if e > emax:
+            return overflow()
+        if e >= emin:
+            mant = scaled * (1 << frac_bits)
             q, r = divmod(mant.numerator, mant.denominator)
-            twice = 2 * r
-            if twice > mant.denominator or \
-                    (twice == mant.denominator and q & 1):
+            if r and round_up(q, r, mant.denominator):
                 q += 1
-                if q >> 24:
+                if q >> (frac_bits + 1):
                     q >>= 1
                     e += 1
-                    if e > 127:
-                        return sign * float("inf")
-            return sign * math.ldexp(q, e - 23)
-        # subnormal float32: quantum 2^-149
-        mant = exact * Fraction(2) ** 149
+                    if e > emax:
+                        return overflow()
+            return sign | ((e + bias) << frac_bits) | \
+                (q & ((1 << frac_bits) - 1))
+        # subnormal: quantum 2^(emin-frac_bits)
+        mant = exact * Fraction(2) ** (frac_bits - emin)
         q, r = divmod(mant.numerator, mant.denominator)
-        twice = 2 * r
-        if twice > mant.denominator or \
-                (twice == mant.denominator and q & 1):
+        if r and round_up(q, r, mant.denominator):
             q += 1
-        return sign * math.ldexp(q, -149)
+        return sign | q
 
     @staticmethod
-    def _fma_lane(a, b, c, pd, negate_prod=False, subtract=False):
+    def _fraction_to_f32(exact, mode=0, neg_zero=False):
+        """Round an exact Fraction once to float32; returns a
+        Python float holding the float32 value."""
+        bits = X86Min._round_fraction_to_bits(exact, 8, 23, mode,
+                                              neg_zero)
+        return struct.unpack("<f", bits.to_bytes(4, "little"))[0]
+
+    @staticmethod
+    def _fraction_to_f64(exact, mode=0, neg_zero=False):
+        bits = X86Min._round_fraction_to_bits(exact, 11, 52, mode,
+                                              neg_zero)
+        return struct.unpack("<d", bits.to_bytes(8, "little"))[0]
+
+    @staticmethod
+    def _fp_round_exact(exact, pd, mode, neg_zero=False):
+        if pd:
+            return X86Min._fraction_to_f64(exact, mode, neg_zero)
+        return X86Min._fraction_to_f32(exact, mode, neg_zero)
+
+    @staticmethod
+    def _fp_arith_lane(op, x, y, pd, mode):
+        """One add/sub/mul/div lane rounded once under mode
+        (directed embedded rounding; mode 0 also exact).  NaN
+        inputs propagate as the canonical QNaN the rest of the
+        interpreter produces; invalid operations likewise."""
+        from fractions import Fraction
+        if math.isnan(x) or math.isnan(y):
+            return float("nan")
+        if op in ("add", "sub"):
+            yy = -y if op == "sub" else y
+            if math.isinf(x) or math.isinf(yy):
+                if math.isinf(x) and math.isinf(yy) and \
+                        (x > 0) != (yy > 0):
+                    return float("nan")
+                return x if math.isinf(x) else yy
+            exact = Fraction(x) + Fraction(yy)
+            if exact == 0:
+                x_neg = math.copysign(1.0, x) < 0
+                y_neg = math.copysign(1.0, yy) < 0
+                # -0 iff both terms -0, or (RD only) the exact
+                # zero is a cancellation of opposite signs
+                neg = (x_neg and y_neg) or \
+                    (mode == 1 and x_neg != y_neg)
+                return -0.0 if neg else 0.0
+            return X86Min._fp_round_exact(exact, pd, mode)
+        sign_neg = (math.copysign(1.0, x) < 0) != \
+            (math.copysign(1.0, y) < 0)
+        if op == "mul":
+            if math.isinf(x) or math.isinf(y):
+                if x == 0 or y == 0:
+                    return float("nan")
+                return -float("inf") if sign_neg else float("inf")
+            exact = Fraction(x) * Fraction(y)
+        else:                                 # div
+            if math.isinf(x) and math.isinf(y):
+                return float("nan")
+            if math.isinf(x):
+                return -float("inf") if sign_neg else float("inf")
+            if math.isinf(y):
+                return -0.0 if sign_neg else 0.0
+            if y == 0:
+                if x == 0:
+                    return float("nan")
+                return -float("inf") if sign_neg else float("inf")
+            exact = Fraction(x) / Fraction(y)
+        return X86Min._fp_round_exact(exact, pd, mode,
+                                      neg_zero=sign_neg)
+
+    @staticmethod
+    def _fp_sqrt_lane(y, pd, mode):
+        """Correctly rounded sqrt under mode, by exact neighbour
+        comparison (candidate from float sqrt, refined by squared
+        midpoints; directed modes pick the bracketing neighbour)."""
+        from fractions import Fraction
+        if math.isnan(y):
+            return float("nan")
+        if y < 0:
+            return float("nan")
+        if y == 0 or math.isinf(y):
+            return y
+        exact = Fraction(y)
+        cand = X86Min._fp_round_exact(
+            Fraction(math.sqrt(y)), pd, 0)
+        # candidate bit patterns around the RN result (positive)
+        if pd:
+            base = struct.unpack("<Q", struct.pack("<d", cand))[0]
+            to_val = lambda b: struct.unpack(
+                "<d", b.to_bytes(8, "little"))[0]
+        else:
+            base = struct.unpack("<I", struct.pack("<f", cand))[0]
+            to_val = lambda b: struct.unpack(
+                "<f", b.to_bytes(4, "little"))[0]
+        best = None
+        for delta in range(-3, 4):
+            b = base + delta
+            if b <= 0:
+                continue
+            v = to_val(b)
+            if math.isinf(v):
+                continue
+            sq = Fraction(v) * Fraction(v)
+            if mode == 1 or mode == 3:        # RD/RZ: largest <=
+                if sq <= exact and (best is None or b > best):
+                    best = b
+            elif mode == 2:                   # RU: smallest >=
+                if sq >= exact and (best is None or b < best):
+                    best = b
+            else:                             # RNE via midpoint
+                if best is None:
+                    best = b
+                    continue
+                bv = to_val(best)
+                mid2 = ((Fraction(v) + Fraction(bv)) / 2) ** 2
+                if (v > bv and exact > mid2) or \
+                        (v < bv and exact < mid2) or \
+                        (exact == mid2 and b % 2 == 0
+                         and best % 2 == 1):
+                    best = b
+        return to_val(best)
+
+    @staticmethod
+    def _round_to_int_mode(val, mode):
+        """Round a finite float to an integer under mode
+        (0 RNE, 1 floor, 2 ceil, 3 trunc); exact via Fraction so
+        halfway cases are not double-rounded."""
+        from fractions import Fraction
+        exact = Fraction(val)
+        if mode == 0:
+            return round(exact)
+        if mode == 1:
+            return math.floor(exact)
+        if mode == 2:
+            return math.ceil(exact)
+        return int(exact)
+
+    @staticmethod
+    def _fma_lane(a, b, c, pd, negate_prod=False, subtract=False,
+                  mode=0):
         """Single-rounding fused multiply-add: exact Fraction product+sum,
         rounded once to float64 (pd) or float32 (ps)."""
         from fractions import Fraction
@@ -2634,12 +2935,13 @@ class X86Min:
             prod_neg = (math.copysign(1.0, a) * math.copysign(1.0, b) < 0) \
                 != negate_prod
             add_neg = (math.copysign(1.0, c) < 0) != subtract
-            return -0.0 if (prod_neg and add_neg) else 0.0
-        if pd:
-            return float(exact)          # Fraction->float rounds once
-        return X86Min._fraction_to_f32(exact)
+            neg = (prod_neg and add_neg) or \
+                (mode == 1 and prod_neg != add_neg)
+            return -0.0 if neg else 0.0
+        return X86Min._fp_round_exact(exact, pd, mode)
 
-    def _fma_exec(self, op, dest_vals, src1_vals, src2_vals, pd, scalar):
+    def _fma_exec(self, op, dest_vals, src1_vals, src2_vals, pd, scalar,
+                  mode=0):
         """op 0x96-0xBF FMA family.  dest/src1(vvvv)/src2(rm) lane lists.
         Returns result lane list (scalar: only lane 0 meaningful)."""
         form = (op >> 4) & 3              # 9=132, A=213, B=231
@@ -2667,7 +2969,7 @@ class X86Min:
                 neg, sub = False, (i % 2 == 1)
             else:
                 return None
-            out.append(self._fma_lane(x, y, c, pd, neg, sub))
+            out.append(self._fma_lane(x, y, c, pd, neg, sub, mode))
         return out
 
     # ---- GFNI / binary16 helpers --------------------------------------
@@ -2735,59 +3037,29 @@ class X86Min:
         return (bits & 0x7C00) == 0x7C00 and (bits & 0x03FF) != 0
 
     @staticmethod
-    def _fraction_to_h_bits(exact, neg_zero=False):
-        """Round an exact Fraction once to binary16 (RNE, subnormals
-        included); returns the 16-bit pattern.  exact == 0 yields
-        +0 unless neg_zero."""
-        from fractions import Fraction
-        if exact == 0:
-            return 0x8000 if neg_zero else 0
-        sign = 0
-        if exact < 0:
-            sign, exact = 0x8000, -exact
-        e = exact.numerator.bit_length() - exact.denominator.bit_length()
-        scaled = exact / Fraction(2) ** e
-        while scaled >= 2:
-            scaled /= 2
-            e += 1
-        while scaled < 1:
-            scaled *= 2
-            e -= 1
-        if e > 15:
-            return sign | 0x7C00
-        if e >= -14:
-            mant = scaled * (1 << 10)
-            q, r = divmod(mant.numerator, mant.denominator)
-            twice = 2 * r
-            if twice > mant.denominator or \
-                    (twice == mant.denominator and q & 1):
-                q += 1
-                if q >> 11:
-                    q >>= 1
-                    e += 1
-                    if e > 15:
-                        return sign | 0x7C00
-            return sign | ((e + 15) << 10) | (q & 0x3FF)
-        mant = exact * Fraction(2) ** 24
-        q, r = divmod(mant.numerator, mant.denominator)
-        twice = 2 * r
-        if twice > mant.denominator or \
-                (twice == mant.denominator and q & 1):
-            q += 1
-        return sign | q
+    def _fraction_to_h_bits(exact, neg_zero=False, mode=0):
+        """Round an exact Fraction once to binary16 (subnormals
+        included); returns the 16-bit pattern.  mode is the x86
+        rounding control: 0 RNE, 1 toward -inf, 2 toward +inf,
+        3 toward zero.  exact == 0 yields +0 unless neg_zero
+        (directed modes do not change an exact zero here; callers
+        that model a subtraction set neg_zero themselves)."""
+        return X86Min._round_fraction_to_bits(exact, 5, 10, mode,
+                                              neg_zero)
 
     @staticmethod
-    def _float_to_h_bits(x):
+    def _float_to_h_bits(x, mode=0):
         if math.isnan(x):
             return 0x7E00
         if math.isinf(x):
             return 0xFC00 if x < 0 else 0x7C00
         from fractions import Fraction
         return X86Min._fraction_to_h_bits(
-            Fraction(x), neg_zero=math.copysign(1.0, x) < 0)
+            Fraction(x), neg_zero=math.copysign(1.0, x) < 0,
+            mode=mode)
 
     @staticmethod
-    def _h_arith(op, a_bits, b_bits):
+    def _h_arith(op, a_bits, b_bits, mode=0):
         """Binary16 add/sub/mul/div/min/max with single rounding.
         NaN inputs are quieted and propagated (src1 first, then
         src2 -- the x86 source-NaN rule for these forms); invalid
@@ -2814,9 +3086,13 @@ class X86Min:
                 return a_bits if a_inf else \
                     (b_bits ^ (0x8000 if op == "sub" else 0))
             exact = Fraction(a) + Fraction(bb)
-            neg_zero = exact == 0 and a == 0 and bb == 0 and \
-                math.copysign(1.0, a) < 0 and math.copysign(1.0, bb) < 0
-            return X86Min._fraction_to_h_bits(exact, neg_zero)
+            if exact == 0:
+                a_neg = math.copysign(1.0, a) < 0
+                b_neg = math.copysign(1.0, bb) < 0
+                neg_zero = (a_neg and b_neg) or \
+                    (mode == 1 and a_neg != b_neg)
+                return 0x8000 if neg_zero else 0
+            return X86Min._fraction_to_h_bits(exact, mode=mode)
         if op == "mul":
             sign = (a_bits ^ b_bits) & 0x8000
             if a_inf or b_inf:
@@ -2824,7 +3100,8 @@ class X86Min:
                     return 0x7E00
                 return sign | 0x7C00
             exact = Fraction(a) * Fraction(b)
-            return X86Min._fraction_to_h_bits(exact, neg_zero=bool(sign))
+            return X86Min._fraction_to_h_bits(
+                exact, neg_zero=bool(sign), mode=mode)
         # div
         sign = (a_bits ^ b_bits) & 0x8000
         if a_inf and b_inf:
@@ -2836,10 +3113,11 @@ class X86Min:
         if b == 0:
             return 0x7E00 if a == 0 else sign | 0x7C00
         exact = Fraction(a) / Fraction(b)
-        return X86Min._fraction_to_h_bits(exact, neg_zero=bool(sign))
+        return X86Min._fraction_to_h_bits(
+            exact, neg_zero=bool(sign), mode=mode)
 
     @staticmethod
-    def _h_unary(op, a_bits):
+    def _h_unary(op, a_bits, mode=0):
         """sqrt/rcp/rsqrt/getexp on one binary16 lane.  rcp/rsqrt
         are exact-rounded (see module docstring)."""
         from fractions import Fraction
@@ -2856,22 +3134,33 @@ class X86Min:
             # then exact neighbour comparison via Fraction squares
             cand = X86Min._float_to_h_bits(math.sqrt(a))
             exact = Fraction(a)
-            best = cand
-            for delta in (-2, -1, 1, 2):
+            best = None
+            for delta in range(-3, 4):
                 trial = cand + delta
                 if not 0 < trial < 0x7C00:
                     continue
                 tv = Fraction(X86Min._h_to_float(trial))
-                bv = Fraction(X86Min._h_to_float(best))
-                # compare |sqrt(exact)-tv| vs |sqrt(exact)-bv| via
-                # squared midpoint: tv closer iff exact is on tv's
-                # side of ((tv+bv)/2)^2
-                mid2 = ((tv + bv) / 2) ** 2
-                if (tv > bv and exact > mid2) or \
-                        (tv < bv and exact < mid2) or \
-                        (exact == mid2 and trial % 2 == 0
-                         and best % 2 == 1):
-                    best = trial
+                if mode in (1, 3):            # RD/RZ: largest <=
+                    if tv * tv <= exact and \
+                            (best is None or trial > best):
+                        best = trial
+                elif mode == 2:               # RU: smallest >=
+                    if tv * tv >= exact and \
+                            (best is None or trial < best):
+                        best = trial
+                else:
+                    if best is None:
+                        best = trial
+                        continue
+                    bv = Fraction(X86Min._h_to_float(best))
+                    # compare |sqrt(exact)-tv| vs |sqrt(exact)-bv|
+                    # via squared midpoint ((tv+bv)/2)^2
+                    mid2 = ((tv + bv) / 2) ** 2
+                    if (tv > bv and exact > mid2) or \
+                            (tv < bv and exact < mid2) or \
+                            (exact == mid2 and trial % 2 == 0
+                             and best % 2 == 1):
+                        best = trial
             return best
         if op == "rcp":
             if a == 0:
@@ -2917,7 +3206,7 @@ class X86Min:
 
     @staticmethod
     def _h_fma(a_bits, b_bits, c_bits, negate_prod=False,
-               subtract=False):
+               subtract=False, mode=0):
         """Single-rounding binary16 fused multiply-add."""
         from fractions import Fraction
         for bits in (a_bits, b_bits, c_bits):
@@ -2942,9 +3231,112 @@ class X86Min:
         if negate_prod:
             exact = -exact
         exact += Fraction(add)
-        neg_zero = exact == 0 and prod_sign and \
-            math.copysign(1.0, add) < 0 and a * b == 0 and c == 0
-        return X86Min._fraction_to_h_bits(exact, neg_zero)
+        if exact == 0:
+            add_neg = math.copysign(1.0, add) < 0
+            neg_zero = (prod_sign and add_neg) or \
+                (mode == 1 and prod_sign != add_neg)
+            return 0x8000 if neg_zero else 0
+        return X86Min._fraction_to_h_bits(exact, mode=mode)
+
+    @staticmethod
+    def _h_getmant(bits, imm):
+        """VGETMANTPH/SH one lane.  imm8[1:0] interval ([1,2),
+        [1/2,2), [1/2,1), [3/4,3/2)), imm8[3:2] sign control
+        (00 src sign, 01 positive, 1x QNaN-indefinite for negative
+        inputs).  Special values follow Intel Table 5-20: NaN is
+        quieted, +/-0 and +/-inf map to +/-1 (sign per control,
+        negative inf/negative finite with SC=1x gives the QNaN
+        indefinite 0x7E00).  Caller rejects imm8[7:4] != 0."""
+        if X86Min._h_is_nan(bits):
+            return bits | 0x0200
+        sign = bits & 0x8000
+        exp = (bits >> 10) & 0x1F
+        frac = bits & 0x3FF
+        sc = (imm >> 2) & 3
+        interv = imm & 3
+        out_sign = 0 if sc & 1 else sign
+        if exp == 0x1F or (exp == 0 and frac == 0):
+            # inf or zero
+            if sign and sc & 2 and exp == 0x1F:
+                return 0x7E00
+            return out_sign | 0x3C00          # +/-1.0
+        if sign and sc & 2:
+            return 0x7E00
+        if exp == 0:
+            # subnormal: normalize the fraction into [1,2) and
+            # track the unbiased exponent for the [1/2,2) interval
+            e = -14
+            f = frac
+            while not f & 0x400:
+                f <<= 1
+                e -= 1
+            frac = f & 0x3FF
+        else:
+            e = exp - 15
+        if interv == 0:
+            out_exp = 15
+        elif interv == 1:
+            out_exp = 14 if e & 1 else 15
+        elif interv == 2:
+            out_exp = 14
+        else:
+            out_exp = 14 if frac & 0x200 else 15
+        return out_sign | (out_exp << 10) | frac
+
+    @staticmethod
+    def _h_reduce(bits, imm):
+        """VREDUCEPH/SH one lane: exact src - ROUND(2^M*src)*2^-M,
+        M = imm8[7:4], rounding mode imm8[1:0] (imm8[2] selects
+        MXCSR, which is RN in this interpreter) applied both to
+        the integer rounding and to the final subtraction result
+        rounded to binary16.  NaN is quieted; +/-inf gives +0;
+        an exact zero result is -0 only under round-down."""
+        from fractions import Fraction
+        if X86Min._h_is_nan(bits):
+            return bits | 0x0200
+        exp = (bits >> 10) & 0x1F
+        if exp == 0x1F:
+            return 0                          # +/-inf -> +0
+        mode = 0 if imm & 4 else imm & 3
+        m = (imm >> 4) & 0xF
+        x = Fraction(X86Min._h_to_float(bits))
+        scaled = x * (1 << m)
+        if mode == 0:
+            r = round(scaled)
+        elif mode == 1:
+            r = math.floor(scaled)
+        elif mode == 2:
+            r = math.ceil(scaled)
+        else:
+            r = int(scaled)
+        exact = x - Fraction(r, 1 << m)
+        return X86Min._fraction_to_h_bits(
+            exact, neg_zero=(mode == 1), mode=mode)
+
+    @staticmethod
+    def _h_complex_pair(a, b, c, d, acc_re, acc_im, conjugate,
+                        accumulate, mode=0):
+        """One complex FP16 pair (a+bi) * (c+di), or times the
+        conjugate (c-di) when conjugate, optionally accumulated
+        into (acc_re, acc_im).  Rounding at each FMA boundary per
+        the Intel pseudocode: tmp_re/tmp_im are the first FMA
+        (accumulate) or plain product a*c / b*c (multiply), then
+        re = tmp_re -/+ b*d and im = tmp_im +/- a*d as FMAs."""
+        if accumulate:
+            tmp_re = X86Min._h_fma(a, c, acc_re, mode=mode)
+            tmp_im = X86Min._h_fma(b, c, acc_im, mode=mode)
+        else:
+            tmp_re = X86Min._h_arith("mul", a, c, mode)
+            tmp_im = X86Min._h_arith("mul", b, c, mode)
+        if conjugate:
+            re = X86Min._h_fma(b, d, tmp_re, mode=mode)
+            im = X86Min._h_fma(a, d, tmp_im, negate_prod=True,
+                               mode=mode)
+        else:
+            re = X86Min._h_fma(b, d, tmp_re, negate_prod=True,
+                               mode=mode)
+            im = X86Min._h_fma(a, d, tmp_im, mode=mode)
+        return re, im
 
     @staticmethod
     def _aes_sbox():
@@ -3911,13 +4303,19 @@ class X86Min:
     def _evex_disp_scale(self, map_, op, pp, w, ll, broadcast, u=False):
         width = (128, 256, 512, 512)[ll]
         if broadcast:
-            # FP16 embedded broadcast is a 16-bit element; GFNI
-            # affine (W=1, U=0) broadcasts the 64-bit matrix.
+            # FP16 embedded broadcast is a 16-bit element, except
+            # the complex forms, which broadcast a 32-bit pair;
+            # GFNI affine (W=1, U=0) broadcasts the 64-bit matrix.
+            if u and map_ == 0x38 and op in (0x56, 0x57, 0xD6, 0xD7) \
+                    and pp in (2, 3):
+                return 4
             if u or (map_ == 0x3A
-                     and op in (0x08, 0x0A, 0x66, 0x67, 0xC2)):
+                     and op in (0x08, 0x0A, 0x26, 0x27, 0x56, 0x57,
+                                0x66, 0x67, 0xC2)):
                 return 2
             return 8 if w else 4
-        if map_ == 0x3A and ((op in (0x0A, 0x67) and pp == 0)
+        if map_ == 0x3A and ((op in (0x0A, 0x27, 0x57, 0x67)
+                              and pp == 0)
                              or (op == 0xC2 and pp == 2)):
             return 2                      # scalar sh (map 3A, U=0)
         if u:
@@ -3941,6 +4339,8 @@ class X86Min:
             if map_ == 0x38 and op in (0x4D, 0x4F, 0x43, 0x2D):
                 return 2                      # scalar rcp/rsqrt/getexp/
                                               # scalef sh
+            if map_ == 0x38 and op in (0x57, 0xD7) and pp in (2, 3):
+                return 4                      # scalar complex pair
             if map_ == 0x3A and op in (0x0A, 0x67):
                 return 2                      # vrndscalesh / vfpclasssh
             if map_ == 0x38 and op == 0x13:
@@ -4089,17 +4489,28 @@ class X86Min:
             ridx, is_reg, rmv = self._decode_evex_modrm(
                 r_ext, x_ext, b_ext, seg_base, addr32, scale,
                 imm_len=imm_len)
+        er_mode = None
         if broadcast and is_reg:
-            if ll != 0:
+            # Embedded rounding {rn/rd/ru/rz-sae}: LL is the
+            # rounding mode, packed forms are 512-bit, scalar
+            # forms stay 128-bit.  Directed modes (LL != 0) exist
+            # only on instructions with rounding control; on any
+            # other form the encoding is #UD on hardware, reported
+            # here as UnsupportedOpcode instead of silently
+            # executing with RN.  RN-SAE (LL == 0) stays accepted
+            # on the wider set it was accepted on before.
+            if ll != 0 and not self._evex_er_allowed(
+                    map_, op, pp, w, u_bit):
                 raise UnsupportedOpcode(
-                    op, start, "EVEX embedded rounding (non-RN)")
-            # RN-SAE: LL was the rounding mode; packed forms are
-            # 512-bit, scalar forms stay 128-bit.
+                    op, start,
+                    "EVEX directed embedded rounding on form "
+                    "without rounding control")
+            er_mode = ll
             width = 128 if self._evex_is_scalar(map_, op, pp, u_bit) \
                 else 512
             broadcast = False
         ctx = {"prefix": prefix, "pp": pp, "w": w, "ll": ll,
-               "u": u_bit,
+               "u": u_bit, "er": er_mode,
                "width": width, "ridx": ridx, "rm": (is_reg, rmv),
                "src1": src1_idx, "mask": mask_idx, "zeroing": zeroing,
                "broadcast": broadcast, "start": start, "op": op,
@@ -4129,23 +4540,100 @@ class X86Min:
                     (op in (0x78, 0x79) and pp == 2)
             if map_ == 0x38:
                 return op in (0x4D, 0x4F, 0x43, 0x2D) or \
-                    (op == 0x13 and pp == 0)
-            return op in (0x0A, 0x67)
+                    (op == 0x13 and pp == 0) or \
+                    (op in (0x57, 0xD7) and pp in (2, 3))
+            return op in (0x0A, 0x27, 0x57, 0x67)
         if map_ == 0x3A:
-            return op in (0x0A, 0x67) or (op == 0xC2 and pp == 2)
+            return op in (0x0A, 0x27, 0x57, 0x67) or \
+                (op == 0xC2 and pp == 2)
         return map_ == 0x0F and pp in (2, 3) and op in (
             0x10, 0x11, 0x2A, 0x2C, 0x2D, 0x51, 0x52, 0x53, 0x58,
             0x59, 0x5A, 0x5C, 0x5D, 0x5E, 0x5F, 0xC2)
+
+    @staticmethod
+    def _evex_er_allowed(map_, op, pp, w, u_bit):
+        """Forms with EVEX rounding control ({rd/ru/rz-sae}) among
+        the implemented subset.  Width-changing converts use LL
+        for the vector length, so they cannot carry ER; min/max,
+        compares, rcp/rsqrt14, getexp/getmant/reduce/fpclass and
+        truncating converts are {sae}-only on hardware."""
+        if u_bit:                             # AVX512-FP16
+            if map_ == 0x0F:
+                if op in (0x51, 0x58, 0x59, 0x5C, 0x5E) \
+                        and pp in (0, 2) and not w:
+                    return True               # arith/sqrt ph+sh
+                # vcvtsi2sh/vcvtusi2sh are {sae}-only (assembler-
+                # verified), as are the ps/pd si2ss/sd forms below
+                if op == 0x2D and pp == 2:
+                    return True               # vcvtsh2si
+                if op == 0x79 and pp == 2:
+                    return True               # vcvtsh2usi
+                if op == 0x1D and pp == 0 and not w:
+                    return True               # vcvtss2sh
+                if op == 0x5A and pp == 3 and w:
+                    return True               # vcvtsd2sh
+                if op == 0x1D and pp == 1 and not w:
+                    return True               # vcvtps2phx (src 512)
+                if op == 0x5A and pp == 1 and w:
+                    return True               # vcvtpd2ph (src 512)
+                if op == 0x5B and pp == 0 and not w:
+                    return True               # vcvtdq2ph (qq: sae)
+                if op == 0x5B and pp == 1 and not w:
+                    return True               # vcvtph2dq
+                if op == 0x7A and pp == 3 and not w:
+                    return True               # vcvtudq2ph (uqq: sae)
+                if op == 0x79 and pp == 0 and not w:
+                    return True               # vcvtph2udq (uqq: sae)
+                return False
+            if map_ == 0x38:
+                if pp in (2, 3) and op in (0x56, 0x57, 0xD6, 0xD7) \
+                        and not w:
+                    return True               # complex FMA/mul
+                if pp == 1 and 0x96 <= op <= 0xBF \
+                        and (op & 0x0F) >= 0x6 and not w:
+                    return True               # FMA ph/sh
+                if op in (0x2C, 0x2D) and pp == 1 and not w:
+                    return True               # vscalefph/sh
+                return False
+            return False
+        if map_ == 0x0F:
+            if op in (0x51, 0x58, 0x59, 0x5C, 0x5E):
+                return True                   # arith/sqrt ps/pd/ss/sd
+            if op == 0x5A and pp == 3:
+                return True                   # vcvtsd2ss
+            if op == 0x5A and pp == 1:
+                return True                   # vcvtpd2ps (src 512)
+            if op == 0xE6 and pp == 3:
+                return True                   # vcvtpd2dq (src 512)
+            if op == 0x5B and pp in (0, 1):
+                return True                   # vcvtdq2ps/vcvtps2dq
+            if op == 0x2D and pp in (2, 3):
+                return True                   # vcvtss/sd2si
+            return False
+        if map_ == 0x38:
+            if pp == 1 and 0x96 <= op <= 0xBF and (op & 0x0F) >= 0x6:
+                return True                   # FMA ps/pd/ss/sd
+            if op == 0x2C and pp == 1:
+                return True                   # vscalefps/pd
+            return False
+        return False
 
     # EVEX operand helpers -------------------------------------------------
     def _evex_src2(self, ctx, width=None):
         width = width or ctx["width"]
         is_reg, rmv = ctx["rm"]
         if ctx["broadcast"] and not is_reg:
-            elem = 16 if ctx.get("u") or (
-                ctx.get("map") == 0x3A
-                and ctx.get("op") in (0x08, 0x0A, 0x66, 0x67, 0xC2)) \
-                else (64 if ctx["w"] else 32)
+            if ctx.get("u") and ctx.get("map") == 0x38 and \
+                    ctx.get("op") in (0x56, 0x57, 0xD6, 0xD7) and \
+                    ctx.get("pp") in (2, 3):
+                elem = 32                 # complex pair broadcast
+            else:
+                elem = 16 if ctx.get("u") or (
+                    ctx.get("map") == 0x3A
+                    and ctx.get("op") in (0x08, 0x0A, 0x26, 0x27,
+                                          0x56, 0x57, 0x66, 0x67,
+                                          0xC2)) \
+                    else (64 if ctx["w"] else 32)
             v = self._read_int(rmv, elem // 8)
             return self._pack_lanes([v] * (width // elem), elem, width)
         if is_reg:
@@ -4204,6 +4692,17 @@ class X86Min:
         self._zmm[ctx["ridx"]] = ((base & ~0xFFFF) | low) \
             & ((1 << 128) - 1)
 
+    def _evex_scalar_dest32(self, ctx, low_val):
+        """Complex scalar dest: low 32-bit pair from low_val
+        (writemask bit0 applies), bits 127:32 from src1."""
+        base = self._evex_src1(ctx, 128)
+        if ctx["mask"] and not (self.k[ctx["mask"]] & 1):
+            low = 0 if ctx["zeroing"] else base & 0xFFFFFFFF
+        else:
+            low = low_val & 0xFFFFFFFF
+        self._zmm[ctx["ridx"]] = ((base & ~0xFFFFFFFF) | low) \
+            & ((1 << 128) - 1)
+
     def _evex_exec(self, ctx, map_, op):
         prefix, width, w = ctx["prefix"], ctx["width"], ctx["w"]
         is_reg, rmv = ctx["rm"]
@@ -4222,10 +4721,12 @@ class X86Min:
                                     lane, width)
 
         if ctx.get("u") or (map_ == 0x3A and not w
-                            and op in (0x08, 0x0A, 0x66, 0x67, 0xC2)
+                            and op in (0x08, 0x0A, 0x26, 0x27, 0x56,
+                                       0x57, 0x66, 0x67, 0xC2)
                             and ctx["pp"] in (0, 2)):
-            # map-3A FP16 forms (vcmpph/vrndscaleph/vfpclassph)
-            # encode with U=0 and pp=0/2, unlike the U=1 forms
+            # map-3A FP16 forms (vcmpph/vrndscaleph/vfpclassph/
+            # vgetmantph/vreduceph) encode with U=0 and pp=0/2,
+            # unlike the U=1 forms
             return self._evex_fp16(ctx, map_, op)
         # ---- gather (0F38 90-93) / scatter (0F38 A0-A3): VSIB forms
         # decoded in _exec_evex_inner.
@@ -4241,17 +4742,18 @@ class X86Min:
         return self._evex_3a(ctx, op, fp_lanes, lane_op)
 
     def _evex_fp16(self, ctx, map_, op):
-        """AVX512-FP16 (EVEX.U=1).  Returns False for forms outside
-        the implemented subset (complex FMA, vgetmant, vreduce,
-        invalid pp/W/LL combinations), which the caller reports as
-        UnsupportedOpcode."""
+        """AVX512-FP16 (EVEX.U=1, plus the U=0 map-3A imm8 forms).
+        Returns False for forms outside the implemented subset
+        (invalid pp/W/LL combinations, complex dest==src), which
+        the caller reports as UnsupportedOpcode."""
         from fractions import Fraction
         pp, w, width, ll = ctx["pp"], ctx["w"], ctx["width"], ctx["ll"]
         is_reg, rmv = ctx["rm"]
         scalar = self._evex_is_scalar(map_, op, pp, ctx.get("u"))
-        if scalar and ll != 0 and not ctx["broadcast"]:
-            # LL must be 0 for scalar forms (RN-SAE already folded
-            # LL into width in _exec_evex_inner)
+        er = ctx.get("er") or 0
+        if scalar and ll != 0 and ctx.get("er") is None:
+            # LL must be 0 for scalar forms (embedded rounding
+            # already folded LL into ctx["er"]/width)
             if width != 128:
                 return False
 
@@ -4277,19 +4779,20 @@ class X86Min:
                 if pp == 2:                   # scalar sh
                     b = src2_lanes(128)[0]
                     if op == 0x51:
-                        r = self._h_unary("sqrt", b)
+                        r = self._h_unary("sqrt", b, er)
                     else:
                         a = self._lanes(self._evex_src1(ctx, 128),
                                         128, 16)[0]
-                        r = self._h_arith(names[op], a, b)
+                        r = self._h_arith(names[op], a, b, er)
                     self._evex_scalar_dest16(ctx, r)
                 else:                         # packed ph
                     bv = src2_lanes()
                     if op == 0x51:
-                        out = [self._h_unary("sqrt", y) for y in bv]
+                        out = [self._h_unary("sqrt", y, er)
+                               for y in bv]
                     else:
                         av = src1_lanes()
-                        out = [self._h_arith(names[op], x, y)
+                        out = [self._h_arith(names[op], x, y, er)
                                for x, y in zip(av, bv)]
                     set_packed(out)
                 return True
@@ -4359,14 +4862,16 @@ class X86Min:
                     else self._read_int(rmv, size)
                 val = _sext(src, size * 8)
                 self._evex_scalar_dest16(
-                    ctx, self._fraction_to_h_bits(Fraction(val)))
+                    ctx, self._fraction_to_h_bits(
+                        Fraction(val), mode=er))
                 return True
             if op == 0x7B and pp == 2:        # vcvtusi2sh
                 size = 8 if w else 4
                 src = self._get_reg(rmv, size, True) if is_reg \
                     else self._read_int(rmv, size)
                 self._evex_scalar_dest16(
-                    ctx, self._fraction_to_h_bits(Fraction(src)))
+                    ctx, self._fraction_to_h_bits(
+                        Fraction(src), mode=er))
                 return True
             if op in (0x2C, 0x2D) and pp == 2 and not ctx["broadcast"]:
                 # vcvttsh2si / vcvtsh2si
@@ -4377,7 +4882,8 @@ class X86Min:
                 if math.isnan(val) or math.isinf(val):
                     result = lo
                 else:
-                    result = int(val) if op == 0x2C else round(val)
+                    result = int(val) if op == 0x2C else \
+                        self._round_to_int_mode(val, er)
                     if not lo <= result <= -lo - 1:
                         result = lo
                 self._set_reg(ctx["ridx"], result, size, True)
@@ -4387,12 +4893,19 @@ class X86Min:
                 bits = src2_lanes(128)[0]
                 val = self._h_to_float(bits)
                 size = 8 if w else 4
-                if math.isnan(val) or math.isinf(val) or val < -0.5:
+                if math.isnan(val) or math.isinf(val) or \
+                        (op == 0x78 and val < -0.5) or \
+                        (op != 0x78 and er == 0 and val < -0.5):
                     result = 1 << (size * 8 - 1)
                 else:
-                    result = int(val) if op == 0x78 else round(val)
+                    result = int(val) if op == 0x78 else \
+                        self._round_to_int_mode(val, er)
                     if result < 0:
-                        result = 0
+                        # only reachable as -0.x truncating to 0
+                        # in the trunc form; a directed/RN result
+                        # below 0 is out of range (indefinite)
+                        result = 0 if op == 0x78 else \
+                            1 << (size * 8 - 1)
                     if result > (1 << (size * 8)) - 1:
                         result = 1 << (size * 8 - 1)
                 self._set_reg(ctx["ridx"], result, size, True)
@@ -4408,14 +4921,15 @@ class X86Min:
                 else:
                     r = self._fraction_to_h_bits(
                         Fraction(val),
-                        neg_zero=math.copysign(1.0, val) < 0)
+                        neg_zero=math.copysign(1.0, val) < 0,
+                        mode=er)
                 self._evex_scalar_dest16(ctx, r)
                 return True
             if op == 0x1D and pp == 1 and not w:
                 # vcvtps2phx: LL = source width, dest half as wide
                 vals = self._fp_unpack(self._evex_src2(ctx), width,
                                        False)
-                out = [self._float_to_h_bits(v) for v in vals]
+                out = [self._float_to_h_bits(v, er) for v in vals]
                 set_packed(out, 16, dest_width=width // 2)
                 return True
             if op == 0x5A:
@@ -4428,7 +4942,7 @@ class X86Min:
                 if pp == 1 and w:             # vcvtpd2ph
                     vals = self._fp_unpack(self._evex_src2(ctx), width,
                                            True)
-                    out = [self._float_to_h_bits(v) for v in vals]
+                    out = [self._float_to_h_bits(v, er) for v in vals]
                     set_packed(out, 16, dest_width=width // 4)
                     return True
                 if pp == 2 and not w:         # vcvtsh2sd
@@ -4446,7 +4960,7 @@ class X86Min:
                     val = struct.unpack(
                         "<d", raw.to_bytes(8, "little"))[0]
                     self._evex_scalar_dest16(
-                        ctx, self._float_to_h_bits(val))
+                        ctx, self._float_to_h_bits(val, er))
                     return True
                 return False
             # packed int<->ph converts (op/pp/W table in docstring
@@ -4479,8 +4993,8 @@ class X86Min:
                 if direction == "to_ph":
                     ints = self._lanes(self._evex_src2(ctx), width,
                                        lane, signed=signed)
-                    out = [self._fraction_to_h_bits(Fraction(v))
-                           for v in ints]
+                    out = [self._fraction_to_h_bits(
+                        Fraction(v), mode=er) for v in ints]
                     set_packed(out, 16,
                                dest_width=width * 16 // lane)
                 else:
@@ -4494,16 +5008,19 @@ class X86Min:
                             if math.isnan(val) or math.isinf(val):
                                 out.append(lo)
                                 continue
-                            r = int(val) if trunc else round(val)
+                            r = int(val) if trunc else \
+                                self._round_to_int_mode(val, er)
                             out.append(r if lo <= r <= -lo - 1 else lo)
                         else:
                             if math.isnan(val) or math.isinf(val) \
-                                    or val < -0.5:
+                                    or (er == 0 and val < -0.5):
                                 out.append(1 << (lane - 1))
                                 continue
-                            r = int(val) if trunc else round(val)
+                            r = int(val) if trunc else \
+                                self._round_to_int_mode(val, er)
                             if r < 0:
-                                r = 0
+                                r = 0 if er == 0 else \
+                                    1 << (lane - 1)
                             out.append(
                                 r if r <= (1 << lane) - 1
                                 else 1 << (lane - 1))
@@ -4512,6 +5029,39 @@ class X86Min:
             return False
         # ---------------- map 38 ----------------
         if map_ == 0x38:
+            if pp in (2, 3) and op in (0x56, 0x57, 0xD6, 0xD7) \
+                    and not w:
+                # complex multiply-add/multiply: pp=F3 normal,
+                # pp=F2 conjugate-of-src2; op 56/57 accumulate
+                # into dest, D6/D7 multiply only; 57/D7 are the
+                # scalar (low pair) forms.  Masking/broadcast are
+                # per 32-bit pair.  Architecturally dest must
+                # differ from both source registers (#UD); report
+                # unsupported instead of executing a form whose
+                # hardware result is a fault.
+                if ctx["ridx"] == ctx["src1"] or \
+                        (is_reg and ctx["ridx"] == rmv):
+                    return False
+                conjugate = pp == 3
+                accumulate = op in (0x56, 0x57)
+                dest = self._lanes(self._evex_dest_old(ctx), width, 16)
+                s1 = src1_lanes()
+                s2 = src2_lanes()
+                out = []
+                for i in range(0, len(s1), 2):
+                    re, im = self._h_complex_pair(
+                        s1[i], s1[i + 1], s2[i], s2[i + 1],
+                        dest[i], dest[i + 1], conjugate, accumulate,
+                        er)
+                    out += [re, im]
+                if op in (0x57, 0xD7):
+                    self._evex_scalar_dest32(
+                        ctx, out[0] | (out[1] << 16))
+                else:
+                    set_packed([out[i] | (out[i + 1] << 16)
+                                for i in range(0, len(out), 2)],
+                               lane=32)
+                return True
             if pp == 1 and 0x96 <= op <= 0xBF and (op & 0x0F) >= 0x6 \
                     and not w:
                 # FMA ph/sh, same form/kind layout as ps/pd
@@ -4543,7 +5093,7 @@ class X86Min:
                         neg, sub = False, (i % 2 == 1)
                     else:
                         return False
-                    out.append(self._h_fma(a, b, c, neg, sub))
+                    out.append(self._h_fma(a, b, c, neg, sub, er))
                 if scalar_fma:
                     self._evex_scalar_dest16(ctx, out[0])
                 else:
@@ -4602,7 +5152,8 @@ class X86Min:
                     exp = math.floor(b)
                     exact = Fraction(a) * Fraction(2) ** exp
                     return self._fraction_to_h_bits(
-                        exact, neg_zero=bool(a_bits & 0x8000))
+                        exact, neg_zero=bool(a_bits & 0x8000),
+                        mode=er)
                 if op == 0x2D:
                     a = self._lanes(self._evex_src1(ctx, 128), 128,
                                     16)[0]
@@ -4615,6 +5166,26 @@ class X86Min:
             return False
         # ---------------- map 3A ----------------
         if map_ == 0x3A:
+            if op in (0x26, 0x27) and pp == 0 and not w:
+                imm = self._fetch1()          # vgetmantph/sh
+                if imm & 0xF0:
+                    return False              # imm8[7:4] must be 0
+                if op == 0x27:
+                    self._evex_scalar_dest16(
+                        ctx, self._h_getmant(src2_lanes(128)[0], imm))
+                else:
+                    set_packed([self._h_getmant(y, imm)
+                                for y in src2_lanes()])
+                return True
+            if op in (0x56, 0x57) and pp == 0 and not w:
+                imm = self._fetch1()          # vreduceph/sh
+                if op == 0x57:
+                    self._evex_scalar_dest16(
+                        ctx, self._h_reduce(src2_lanes(128)[0], imm))
+                else:
+                    set_packed([self._h_reduce(y, imm)
+                                for y in src2_lanes()])
+                return True
             if op == 0xC2 and pp in (0, 2) and not w:
                 imm = self._fetch1() & 31     # vcmpph / vcmpsh -> k
                 if pp == 2:
@@ -4871,7 +5442,13 @@ class X86Min:
             size = 8 if w else 4
             src = self._get_reg(rmv, size, True) if is_reg \
                 else self._read_int(rmv, size)
-            val = float(_sext(src, size * 8))
+            er = ctx.get("er") or 0
+            if er:
+                from fractions import Fraction
+                val = self._fp_round_exact(
+                    Fraction(_sext(src, size * 8)), spd, er)
+            else:
+                val = float(_sext(src, size * 8))
             self._evex_scalar_dest(
                 ctx, self._f64_bits(val) if spd else self._f32_bits(val),
                 spd)
@@ -4883,7 +5460,8 @@ class X86Min:
             if math.isnan(val) or math.isinf(val):
                 result = 1 << (size * 8 - 1)
             else:
-                result = int(val) if op == 0x2C else round(val)
+                result = int(val) if op == 0x2C else \
+                    self._round_to_int_mode(val, ctx.get("er") or 0)
                 lo = -(1 << (size * 8 - 1))
                 if not lo <= result <= -lo - 1:
                     result = lo
@@ -4906,7 +5484,7 @@ class X86Min:
                 self.zf = True
                 self.pf = self.cf = False
             return True
-        if 0x51 <= op <= 0x5F:
+        if 0x51 <= op <= 0x5F or op == 0xE6:
             return self._evex_fp(ctx, op, fp_lanes)
         if op in (0x14, 0x15) and prefix in (0, 0x66):   # vunpckl/h
             fpd = prefix == 0x66
@@ -5072,6 +5650,34 @@ class X86Min:
 
     def _evex_fp(self, ctx, op, fp_lanes):
         prefix, width, w = ctx["prefix"], ctx["width"], ctx["w"]
+        if op == 0xE6:
+            # vcvtdq2pd (F3, src half width) / vcvttpd2dq (66) /
+            # vcvtpd2dq (F2, rounding control incl. ER at src 512)
+            er = ctx.get("er") or 0
+            if prefix == 0xF3:
+                ints = self._lanes(self._evex_src2(ctx, width // 2),
+                                   width // 2, 32, signed=True)
+                self._evex_set_dest(
+                    ctx, self._fp_pack([float(i) for i in ints],
+                                       width, True), 64)
+                return True
+            if prefix in (0x66, 0xF2):
+                vals = fp_lanes(self._evex_src2(ctx), True)
+                ints = []
+                for val in vals:
+                    if math.isnan(val) or math.isinf(val):
+                        ints.append(-2**31)
+                    else:
+                        r = int(val) if prefix == 0x66 else \
+                            self._round_to_int_mode(val, er)
+                        ints.append(r if -2**31 <= r < 2**31
+                                    else -2**31)
+                out_w = width // 2
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(ints, 32, out_w), 32,
+                    width=out_w)
+                return True
+            return False
         if op in (0x54, 0x55, 0x56, 0x57):        # vand/andn/or/xor ps/pd
             if prefix not in (0, 0x66):
                 return False
@@ -5088,6 +5694,13 @@ class X86Min:
                                     64)
             elif prefix == 0x66:                  # vcvtpd2ps
                 vals = fp_lanes(self._evex_src2(ctx), True)
+                er = ctx.get("er") or 0
+                if er:
+                    from fractions import Fraction
+                    vals = [self._fraction_to_f32(
+                        Fraction(v), er,
+                        neg_zero=math.copysign(1.0, v) < 0)
+                        if math.isfinite(v) else v for v in vals]
                 out_w = width // 2
                 self._evex_set_dest(
                     ctx, self._fp_pack(vals, out_w, False), 32,
@@ -5099,25 +5712,38 @@ class X86Min:
             else:                                 # vcvtsd2ss
                 val = self._fp_unpack(self._evex_src2(ctx, 128), 128,
                                       True)[0]
+                er = ctx.get("er") or 0
+                if er and math.isfinite(val):
+                    from fractions import Fraction
+                    val = self._fraction_to_f32(
+                        Fraction(val), er,
+                        neg_zero=math.copysign(1.0, val) < 0)
                 self._evex_scalar_dest(ctx, self._f32_bits(val), False)
             return True
         if op == 0x5B:                            # cvtdq2ps/ps2dq/tps2dq
+            er = ctx.get("er") or 0
             if prefix == 0:
                 ints = self._lanes(self._evex_src2(ctx), width, 32,
                                    signed=True)
+                if er:
+                    from fractions import Fraction
+                    vals = [self._fraction_to_f32(Fraction(i), er)
+                            for i in ints]
+                else:
+                    vals = [float(i) for i in ints]
                 self._evex_set_dest(
-                    ctx, self._fp_pack([float(i) for i in ints], width,
-                                       False), 32)
+                    ctx, self._fp_pack(vals, width, False), 32)
             elif prefix in (0x66, 0xF3):
                 vals = fp_lanes(self._evex_src2(ctx), False)
                 ints = []
                 for val in vals:
-                    if math.isnan(val) or math.isinf(val) \
-                            or not (-2**31 <= val < 2**31):
+                    if math.isnan(val) or math.isinf(val):
                         ints.append(-2**31)
                     else:
-                        ints.append(int(val) if prefix == 0xF3
-                                    else round(val))
+                        r = int(val) if prefix == 0xF3 else \
+                            self._round_to_int_mode(val, er)
+                        ints.append(r if -2**31 <= r < 2**31
+                                    else -2**31)
                 self._evex_set_dest(
                     ctx, self._pack_lanes(ints, 32, width), 32)
             else:
@@ -5149,6 +5775,23 @@ class X86Min:
             return False
         a = fp_lanes(self._evex_src1(ctx), pd)
         b = fp_lanes(self._evex_src2(ctx), pd)
+        er = ctx.get("er") or 0
+        if er and op in (0x51, 0x58, 0x59, 0x5C, 0x5E):
+            names = {0x58: "add", 0x59: "mul", 0x5C: "sub",
+                     0x5E: "div"}
+            if op == 0x51:
+                out = [self._fp_sqrt_lane(y, pd, er) for y in b]
+            else:
+                out = [self._fp_arith_lane(names[op], x, y, pd, er)
+                       for x, y in zip(a, b)]
+            result = self._fp_pack(out, width, pd)
+            if scalar:
+                lane = 64 if pd else 32
+                self._evex_scalar_dest(
+                    ctx, result & ((1 << lane) - 1), pd)
+            else:
+                self._evex_set_dest(ctx, result, 64 if pd else 32)
+            return True
         out = []
         for x, y in zip(a, b):
             if op == 0x51:
@@ -5321,7 +5964,8 @@ class X86Min:
             dest = fp_lanes(self._evex_dest_old(ctx), pd)
             s1 = fp_lanes(self._evex_src1(ctx), pd)
             s2 = fp_lanes(self._evex_src2(ctx), pd)
-            out = self._fma_exec(op, dest, s1, s2, pd, scalar)
+            out = self._fma_exec(op, dest, s1, s2, pd, scalar,
+                                 ctx.get("er") or 0)
             if out is None:
                 return False
             result = self._fp_pack(out, width, pd)
@@ -5660,12 +6304,25 @@ class X86Min:
             pd = bool(w)
             av = fp_lanes(a, pd)
             bv = fp_lanes(b, pd)
+            er = ctx.get("er") or 0
             out = []
             for x, y in zip(av, bv):
                 if math.isnan(x) or math.isnan(y):
                     out.append(float("nan"))
                 elif math.isinf(x) or x == 0:
                     out.append(x)
+                elif er:
+                    from fractions import Fraction
+                    if math.isinf(y):
+                        out.append(math.copysign(float("inf"), x)
+                                   if y > 0 else
+                                   math.copysign(0.0, x))
+                    else:
+                        exact = Fraction(x) * \
+                            Fraction(2) ** math.floor(y)
+                        out.append(self._fp_round_exact(
+                            exact, pd, er,
+                            neg_zero=math.copysign(1.0, x) < 0))
                 else:
                     exp = math.floor(y) if not math.isinf(y) else y
                     try:

@@ -38,6 +38,12 @@ def main():
           f"{len(result.skipped)} skipped)",
           result.wasSuccessful() and result.testsRun >= 6)
 
+    suite = unittest.TestLoader().loadTestsFromName("test_gpu_kernel")
+    result = unittest.TextTestRunner(verbosity=0).run(suite)
+    check(f"gpu kernel dispatch tests ({result.testsRun} run, "
+          f"{len(result.skipped)} skipped)",
+          result.wasSuccessful() and result.testsRun >= 11)
+
     suite = unittest.TestLoader().loadTestsFromName(
         "residual.tests.test_residual.DesktopCepServerTest")
     result = unittest.TextTestRunner(verbosity=0).run(suite)

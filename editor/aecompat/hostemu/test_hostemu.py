@@ -269,11 +269,12 @@ class TestX86Min(unittest.TestCase):
 
     def test_unsupported_opcode_reported(self):
         cpu = X86Min()
-        # vaddph with directed embedded rounding is outside the
-        # implemented subset (RN-SAE only) and must be reported,
-        # not silently mis-executed. (Plain vaddph is implemented
-        # since the AVX512-FP16 slice, 2026-12-29.)
-        cpu.load(bytes([0x62, 0xF5, 0x6C, 0x38, 0x58, 0xCB, 0xC3]))
+        # vminph with directed embedded rounding: min has no
+        # rounding control ({sae}-only on hardware), so the
+        # encoding must be reported, not silently mis-executed.
+        # (vaddph {rd-sae} executes since the directed-rounding
+        # slice, 2026-12-29; see test_evex_rounding_cpuid.)
+        cpu.load(bytes([0x62, 0xF5, 0x6C, 0x38, 0x5D, 0xCB, 0xC3]))
         with self.assertRaises(UnsupportedOpcode):
             cpu.run()
 

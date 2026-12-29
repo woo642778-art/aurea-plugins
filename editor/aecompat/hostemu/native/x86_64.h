@@ -34,9 +34,14 @@ struct Trap : std::runtime_error {
         : std::runtime_error("trap " + k), kind(std::move(k)), rip(r) {}
 };
 struct GuestMemoryError : std::runtime_error {
-    explicit GuestMemoryError(uint64_t va)
-        : std::runtime_error("guest VA not mapped / bad perm"), va(va) {}
+    // perm is the access that faulted ('r'/'w'/'x', 0 = raw/host
+    // access), mirroring x86_min.GuestMemoryError.perm; the SEH
+    // dispatcher uses it for the access-violation parameter kind.
+    explicit GuestMemoryError(uint64_t va, char perm = 0)
+        : std::runtime_error("guest VA not mapped / bad perm"), va(va),
+          perm(perm) {}
     uint64_t va;
+    char perm;
 };
 
 // 256-bit vector register as 4x64 lanes (little-endian lane order).
@@ -197,6 +202,8 @@ class X86 {
         int src1 = 0;                 // vvvv | V'<<4 (0-31)
         int mask = 0;                 // aaa opmask index (0 = none)
         bool zeroing = false, broadcast = false;
+        int er = -1;  // embedded rounding mode 0-3, -1 none
+        bool u = false;               // EVEX.U: AVX512-FP16 forms
         uint64_t start = 0;
         int op = 0, map = 0;          // map: 0x0F / 0x38 / 0x3A
         bool vsib = false;
@@ -206,6 +213,7 @@ class X86 {
     void exec_evex(uint64_t start, uint64_t seg_base, bool addr32);
     bool evex_exec(EvexCtx& c);
     bool evex_0f(EvexCtx& c);
+    bool evex_fp16(EvexCtx& c);       // AVX512-FP16 (U bit + map-3A)
     bool evex_fp(EvexCtx& c);
     bool evex_packed_int(EvexCtx& c);
     bool evex_38(EvexCtx& c);
@@ -220,6 +228,12 @@ class X86 {
                        int width_bits = -1);
     void evex_set_dest_k(EvexCtx& c, uint64_t bits);
     void evex_scalar_dest(EvexCtx& c, uint64_t low_val, bool pd);
+    // FP16 scalar dest: low 16 bits (or 32-bit complex pair) from
+    // low_val with writemask bit0, upper bits from *base (src1
+    // when base is null), bits above 128 zeroed.
+    void evex_scalar_dest16(EvexCtx& c, uint64_t low_val,
+                            const Vec512* base = nullptr);
+    void evex_scalar_dest32(EvexCtx& c, uint64_t low_val);
     void exec_x87(int op, int rex, bool rex_present, uint64_t seg_base,
                   bool addr32, uint64_t start);
     Vec256 vec_src(const Rm& rm, int bytes) const;  // reg or mem load

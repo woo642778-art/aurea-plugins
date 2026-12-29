@@ -7,7 +7,9 @@ regs/flags/ymm/zmm/k/memory dumps must match exactly (bit-for-bit,
 including float lanes).
 
 Also: PE end-to-end (sample.aex via build_sample_pe) in C++ vs Python
-NativeAEHost, with timing comparison at 128x128.
+NativeAEHost, with timing comparison at 128x128, and SEH / C++
+exception parity (exception sample PE + synthetic FuncInfo4 /
+vectored-handler / Rtl* images) vs Python seh.py.
 
 Run: python3 golden_test.py [-v]   (builds hostemu_cli with g++ first)
 """
@@ -78,6 +80,14 @@ def i32x16(*v):
 
 def u64x8(*v):
     return struct.pack("<8Q", *v)
+
+
+def hb(x):
+    return struct.unpack("<H", struct.pack("<e", x))[0]
+
+
+def h16(*vals):
+    return struct.pack("<%dH" % len(vals), *vals)
 
 
 # (name, asm, init) init keys: regs{idx:val}, ymm{idx:32bytes},
@@ -663,9 +673,8 @@ CASES = [
       "mem": {DATA + 64: struct.pack("<16H", *([0x3C00] * 16))},
       "dumps": [(DATA, 48)]}),
     # EVEX embedded rounding, directed mode (LL=1, b=1, reg src):
-    # unsupported in both.  (The old U-bit/FP16 case is gone:
-    # Python implements AVX512-FP16 now, C++ does not yet -- see
-    # README-native residuals; that gap is not a golden case.)
+    # unsupported in both (RN-SAE is implemented; FP16 directed
+    # rounding has its own case below).
     ("evex_embedded_rounding_unsupported",
      ".byte 0x62,0xf1,0x74,0x38,0x58,0xc2\n ret",
      {"zmm": {1: f32x16(*range(16)), 2: f32x16(*([1.0] * 16))}}),
@@ -679,6 +688,132 @@ CASES = [
      {"zmm": {0: bytes([0xAA] * 64), 17: bytes([0xCC] * 64)}}),
     ("cpuid_xgetbv", "mov eax, 7\n xor ecx, ecx\n cpuid\n mov rbx, rax\n mov eax, 1\n cpuid\n xor ecx, ecx\n xgetbv\n ret",
      {}),
+    # CPUID full table (advertised = implemented) + XSAVE area
+    ("cpuid_all_leaves",
+     "mov rdi, 0x20000\n"
+     "mov eax, 0\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi], rax\n mov [rdi+8], rbx\n mov [rdi+16], rcx\n mov [rdi+24], rdx\n"
+     "mov eax, 1\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi+32], rax\n mov [rdi+40], rbx\n mov [rdi+48], rcx\n mov [rdi+56], rdx\n"
+     "mov eax, 7\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi+64], rax\n mov [rdi+72], rbx\n mov [rdi+80], rcx\n mov [rdi+88], rdx\n"
+     "mov eax, 7\n mov ecx, 1\n cpuid\n"
+     "mov [rdi+96], rax\n mov [rdi+104], rbx\n mov [rdi+112], rcx\n mov [rdi+120], rdx\n"
+     "mov eax, 13\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi+128], rax\n mov [rdi+136], rbx\n mov [rdi+144], rcx\n mov [rdi+152], rdx\n"
+     "mov eax, 13\n mov ecx, 5\n cpuid\n"
+     "mov [rdi+160], rax\n mov [rdi+168], rbx\n mov [rdi+176], rcx\n mov [rdi+184], rdx\n"
+     "mov eax, 0x80000001\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi+192], rax\n mov [rdi+200], rbx\n mov [rdi+208], rcx\n mov [rdi+216], rdx\n"
+     "ret",
+     {"dumps": [(DATA, 224)]}),
+    ("xsave_xrstor_roundtrip",
+     "mov rbx, 0x20000\n mov eax, 0xe7\n xor edx, edx\n"
+     "xsave [rbx]\n"
+     "vpxord zmm0, zmm0, zmm0\n vpxord zmm17, zmm17, zmm17\n"
+     "kxorw k1, k1, k1\n"
+     "mov eax, 0xe7\n xor edx, edx\n xrstor [rbx]\n ret",
+     {"zmm": {0: bytes(range(64)), 17: bytes(range(64, 128))},
+      "k": {1: 0xBEEF}, "dumps": [(DATA, 2432)]}),
+    ("xsave_partial_mask",
+     "mov rbx, 0x20000\n mov eax, 2\n xor edx, edx\n"
+     "xsaveopt [rbx]\n"
+     "mov eax, 0xe7\n xor edx, edx\n xrstor [rbx]\n ret",
+     {"zmm": {0: bytes([0xFF] * 64), 20: bytes([0x77] * 64)},
+      "k": {2: 0x1234}, "dumps": [(DATA, 2432)]}),
+    # EVEX directed embedded rounding {rd/ru/rz-sae}
+    ("er_vaddps_ru", "vaddps zmm0, zmm1, zmm2, {ru-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.0, -1.0, 3.4028235e38, 0.0] * 4)),
+              2: f32x16(*([2.0 ** -24, -(2.0 ** -24),
+                            3.4028235e38, -0.0] * 4))}}),
+    ("er_vaddps_rd", "vaddps zmm0, zmm1, zmm2, {rd-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.0, -1.0, 0.0, -0.0] * 4)),
+              2: f32x16(*([2.0 ** -24, -(2.0 ** -24), -0.0,
+                            0.0] * 4))}}),
+    ("er_vaddpd_rz", "vaddpd zmm0, zmm1, zmm2, {rz-sae}\n ret",
+     {"zmm": {1: f64x8(*([1.0, -1.0] * 4)),
+              2: f64x8(*([2.0 ** -53, -(2.0 ** -53)] * 4))}}),
+    ("er_vaddss_ru", "vaddss xmm0, xmm1, xmm2, {ru-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.0] + [9.0] * 15)),
+              2: f32x16(*([2.0 ** -24] + [0.0] * 15))}}),
+    ("er_vsqrtps_rd", "vsqrtps zmm0, zmm1, {rd-sae}\n ret",
+     {"zmm": {1: f32x16(*([2.0, 3.0, 0.5, 4.0] * 4))}}),
+    ("er_vsqrtpd_ru", "vsqrtpd zmm0, zmm1, {ru-sae}\n ret",
+     {"zmm": {1: f64x8(*([2.0, 3.0] * 4))}}),
+    ("er_vfmadd213ps_ru",
+     "vfmadd213ps zmm0, zmm1, zmm2, {ru-sae}\n ret",
+     {"zmm": {0: f32x16(*([0.5, -9999.0] * 8)),
+              1: f32x16(*([1.0000001, 100.0] * 8)),
+              2: f32x16(*([1.0000002, 100.0] * 8))}}),
+    ("er_vfmadd213pd_rd",
+     "vfmadd213pd zmm0, zmm1, zmm2, {rd-sae}\n ret",
+     {"zmm": {0: f64x8(*([0.1] * 8)), 1: f64x8(*([1.1] * 8)),
+              2: f64x8(*([2.2] * 8))}}),
+    ("er_vaddph_rd", "vaddph zmm0, zmm1, zmm2, {rd-sae}\n ret",
+     {"zmm": {1: h16(*([hb(1.0), hb(-1.0), hb(65504.0), 0] * 8)),
+              2: h16(*([hb(2.0 ** -11), hb(-(2.0 ** -11)),
+                         hb(65504.0), 0x8000] * 8))}}),
+    ("er_vaddsh_ru", "vaddsh xmm0, xmm1, xmm2, {ru-sae}\n ret",
+     {"zmm": {1: h16(hb(1.0)) + bytes(62),
+              2: h16(hb(2.0 ** -12)) + bytes(62)}}),
+    ("er_vsqrtph_ru", "vsqrtph zmm0, zmm1, {ru-sae}\n ret",
+     {"zmm": {1: h16(*([hb(2.0), hb(3.0)] * 16))}}),
+    ("er_vfmadd213ph_rz",
+     "vfmadd213ph zmm0, zmm1, zmm2, {rz-sae}\n ret",
+     {"zmm": {0: h16(*([hb(0.5)] * 32)),
+              1: h16(*([hb(1.5)] * 32)),
+              2: h16(*([hb(2.25)] * 32))}}),
+    ("er_vcvtps2dq_rd", "vcvtps2dq zmm0, zmm1, {rd-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.9, -1.1, 2.5, -2.5] * 4))}}),
+    ("er_vcvtdq2ps_ru", "vcvtdq2ps zmm0, zmm1, {ru-sae}\n ret",
+     {"zmm": {1: i32x16(*([2 ** 24 + 1, -(2 ** 24 + 1)] * 8))}}),
+    ("er_vcvtpd2ps_rz", "vcvtpd2ps ymm0, zmm1, {rz-sae}\n ret",
+     {"zmm": {1: f64x8(*([1.0 + 2.0 ** -25, -1.0] * 4))}}),
+    ("er_vcvtpd2dq_ru", "vcvtpd2dq ymm0, zmm1, {ru-sae}\n ret",
+     {"zmm": {1: f64x8(*([-1.9, 2.5] * 4))}}),
+    ("er_vcvtdq2pd", "vcvtdq2pd zmm0, ymm1\n ret",
+     {"zmm": {1: i32x16(*([3, -4] * 8))}}),
+    ("er_vcvtsd2ss_rd", "vcvtsd2ss xmm0, xmm1, xmm2, {rd-sae}\n ret",
+     {"zmm": {1: bytes([0xBB] * 64),
+              2: struct.pack("<d", 1.0 + 2.0 ** -25) + bytes(56)}}),
+    ("er_vcvtss2si_ru", "vcvtss2si eax, xmm1, {ru-sae}\n ret",
+     {"zmm": {1: f32x16(*([-1.1] + [0.0] * 15))}}),
+    ("er_vscalefps_rd", "vscalefps zmm0, zmm1, zmm2, {rd-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.5, -1.5] * 8)),
+              2: f32x16(*([200.0, 200.0] * 8))}}),
+    ("er_vscalefph_ru", "vscalefph zmm0, zmm1, zmm2, {ru-sae}\n ret",
+     {"zmm": {1: h16(*([hb(1.5)] * 32)),
+              2: h16(*([hb(20.0)] * 32))}}),
+    ("er_vcvtss2sh_rd", "vcvtss2sh xmm0, xmm1, xmm2, {rd-sae}\n ret",
+     {"zmm": {1: bytes([0xCC] * 64),
+              2: struct.pack("<f", 1.0 + 2.0 ** -12) + bytes(60)}}),
+    ("er_vcvtsd2sh_ru", "vcvtsd2sh xmm0, xmm1, xmm2, {ru-sae}\n ret",
+     {"zmm": {1: bytes([0xCC] * 64),
+              2: struct.pack("<d", 1.0 + 2.0 ** -12) + bytes(56)}}),
+    ("er_vcvtps2phx_rd", "vcvtps2phx ymm0, zmm1, {rd-sae}\n ret",
+     {"zmm": {1: f32x16(*([1.0 + 2.0 ** -12, -1.0] * 8))}}),
+    ("er_vcvtpd2ph_ru", "vcvtpd2ph xmm0, zmm1, {ru-sae}\n ret",
+     {"zmm": {1: f64x8(*([1.0 + 2.0 ** -12, -1.0] * 4))}}),
+    ("er_vcvtdq2ph_rd", "vcvtdq2ph ymm0, zmm1, {rd-sae}\n ret",
+     {"zmm": {1: i32x16(*([2049, -2049] * 8))}}),
+    ("er_vcvtph2dq_ru", "vcvtph2dq zmm0, ymm1, {ru-sae}\n ret",
+     {"zmm": {1: h16(*([hb(1.9), hb(-1.1)] * 8)) + bytes(32)}}),
+    ("er_vcvtudq2ph_rd", "vcvtudq2ph ymm0, zmm1, {rd-sae}\n ret",
+     {"zmm": {1: i32x16(*([2049, 7] * 8))}}),
+    ("er_vcvtph2udq_ru", "vcvtph2udq zmm0, ymm1, {ru-sae}\n ret",
+     {"zmm": {1: h16(*([hb(1.9), hb(-0.1)] * 8)) + bytes(32)}}),
+    ("er_vcvtsh2si_rd", "vcvtsh2si eax, xmm1, {rd-sae}\n ret",
+     {"zmm": {1: h16(hb(-1.1)) + bytes(62)}}),
+    ("er_vcvtsh2usi_ru", "vcvtsh2usi eax, xmm1, {ru-sae}\n ret",
+     {"zmm": {1: h16(hb(-0.1)) + bytes(62)}}),
+    ("er_vfmaddcph_rd", "vfmaddcph zmm0, zmm1, zmm2, {rd-sae}\n ret",
+     {"zmm": {0: h16(*([0] * 32)),
+              1: h16(*([hb(1.0), 0] * 16)),
+              2: h16(*([hb(1.0 + 2.0 ** -11), 0] * 16))}}),
+    # directed rounding on a form without rounding control:
+    # both interpreters must report it, not execute it
+    ("er_vminps_rd_rejected",
+     ".byte 0x62, 0xf1, 0x74, 0x38, 0x5d, 0xc2\n ret", {}),
     # RIP-relative + immediate: the displacement base is the end of
     # the whole instruction, immediate included.  Code loads at
     # 0x10000, DATA=0x20000, so disp = 0x10000 - insn_len.  The
@@ -733,6 +868,244 @@ CASES = [
               + bytes(16),
               1: f32x4(1, 2, 3, 4), 2: f32x4(5, 6, 7, 8),
               3: f64x2(1.5, 2.5), 4: f64x2(3.5, 4.5)}}),
+    # ---- GFNI (legacy / VEX / EVEX; Python native-verified) ----
+    ("gfni_legacy",
+     "gf2p8mulb xmm0, xmm1\n gf2p8affineqb xmm2, xmm3, 0x63\n"
+     " gf2p8affineinvqb xmm4, xmm5, 0x5a\n ret",
+     {"ymm": {0: bytes(range(32)), 1: bytes(range(100, 132)),
+              2: bytes(range(32, 64)), 3: bytes(range(200, 232)),
+              4: bytes([0x53, 0xca, 0, 0xff] * 8),
+              5: bytes(range(16)) + bytes([0xAA] * 16)}}),
+    ("gfni_vex",
+     "vgf2p8mulb ymm0, ymm1, ymm2\n"
+     " vgf2p8affineqb xmm3, xmm1, xmm2, 1\n"
+     " vgf2p8affineinvqb ymm4, ymm1, ymm2, 0xff\n ret",
+     {"ymm": {1: bytes(range(32)), 2: bytes(range(255, 223, -1)),
+              3: bytes([0xBB] * 32), 4: bytes([0xCC] * 32)}}),
+    ("gfni_evex",
+     "vgf2p8mulb zmm0, zmm1, zmm2\n"
+     " vgf2p8affineqb ymm3, ymm1, ymm2, 0x63\n"
+     " vgf2p8affineinvqb xmm4, xmm1, xmm2, 0\n ret",
+     {"zmm": {1: bytes(range(64)), 2: bytes(range(64, 128)),
+              3: bytes([0xDD] * 64), 4: bytes([0xEE] * 64)}}),
+    ("gfni_evex_mask_bcast_mem",
+     "vgf2p8mulb zmm0{k1}{z}, zmm1, [rbx]\n"
+     " vgf2p8affineqb zmm3{k2}, zmm1, qword ptr [rbx + 64]{1to8}, 0x63\n"
+     " vgf2p8affineinvqb zmm4, zmm1, [rbx + 128], 0x5a\n ret",
+     {"regs": {3: DATA}, "k": {1: 0xAAAAAAAAAAAAAAAA, 2: 0x5555},
+      "zmm": {0: bytes([0x11] * 64), 1: bytes(range(64)),
+              3: bytes([0x22] * 64)},
+      "mem": {DATA: bytes(range(100, 164)),
+              DATA + 64: struct.pack("<Q", 0x0123456789ABCDEF),
+              DATA + 128: bytes(range(64))}}),
+    # ---- AVX512-FP16 (EVEX.U) ----
+    ("fp16_packed_arith",
+     "vaddph zmm0, zmm1, zmm2\n vsubph zmm3, zmm1, zmm2\n"
+     " vmulph zmm4, zmm1, zmm2\n vdivph zmm5, zmm1, zmm2\n"
+     " vminph zmm6, zmm1, zmm2\n vmaxph zmm7, zmm1, zmm2\n ret",
+     {"zmm": {1: h16(*([hb(1.5), hb(-2.0), hb(0.1), hb(100.0),
+                        hb(0.0), 0x8000, hb(65504.0), 0x0001] * 4)),
+              2: h16(*([hb(2.25), hb(0.5), hb(0.2), hb(-3.0),
+                        hb(5.0), hb(5.0), hb(2.0), hb(1.5)] * 4))}}),
+    ("fp16_packed_special",
+     "vaddph zmm0, zmm1, zmm2\n vmulph zmm3, zmm1, zmm2\n"
+     " vdivph zmm4, zmm1, zmm2\n vminph zmm5, zmm1, zmm2\n"
+     " vmaxph zmm6, zmm1, zmm2\n vsubph zmm7, zmm1, zmm2\n ret",
+     {"zmm": {1: h16(*([0x7D00, 0x7E11, 0x7C00, 0xFC00,
+                        0x0000, 0x8000, 0x7BFF, 0x03FF] * 4)),
+              2: h16(*([hb(1.0), hb(2.0), 0xFC00, 0x7C00,
+                        0x7C00, 0x0000, hb(2.0), hb(0.5)] * 4))}}),
+    ("fp16_sqrt_rcp_rsqrt",
+     "vsqrtph zmm0, zmm1\n vrcpph zmm3, zmm1\n vrsqrtph zmm4, zmm1\n"
+     " vsqrtph ymm5, ymm1\n ret",
+     {"zmm": {1: h16(*([hb(4.0), hb(2.0), hb(0.5), hb(-1.0),
+                        0x0000, 0x8000, 0x7C00, 0x0001] * 4))}}),
+    ("fp16_scalar",
+     "vaddsh xmm0, xmm1, xmm2\n vmulsh xmm3, xmm1, xmm2\n"
+     " vsqrtsh xmm4, xmm1, xmm2\n vrcpsh xmm5, xmm1, xmm2\n vrsqrtsh xmm6, xmm1, xmm2\n"
+     " vcomish xmm1, xmm2\n ret",
+     {"zmm": {1: h16(hb(1.5), hb(9.0), hb(8.0), hb(7.0)) + bytes(56),
+              2: h16(hb(2.25), hb(9.0), hb(8.0), hb(7.0)) + bytes(56)}}),
+    ("fp16_ucomish_nan",
+     "vucomish xmm1, xmm2\n ret",
+     {"zmm": {1: h16(0x7E00) + bytes(62),
+              2: h16(hb(1.0)) + bytes(62)}}),
+    ("fp16_mask_bcast_disp8",
+     "vaddph zmm0{k1}{z}, zmm1, zmm2\n"
+     " vaddph zmm3{k2}, zmm1, word ptr [rbx]{1to32}\n"
+     " vaddph zmm4, zmm1, word ptr [rbx + 64]{1to32}\n"
+     " vaddph ymm5, ymm1, [rbx + 128]\n"
+     " vaddph xmm6, xmm1, [rbx + 192]\n ret",
+     {"regs": {3: DATA}, "k": {1: 0x55555555, 2: 0x33333333},
+      "zmm": {0: h16(*([hb(9.0)] * 32)),
+              1: h16(*([hb(1.0), hb(2.0)] * 16)),
+              2: h16(*([hb(0.5)] * 32)),
+              3: h16(*([hb(7.0)] * 32))},
+      "mem": {DATA: struct.pack("<H", hb(0.25)),
+              DATA + 64: struct.pack("<H", hb(-0.75)),
+              DATA + 128: h16(*([hb(3.0)] * 16)),
+              DATA + 192: h16(*([hb(4.0)] * 8))}}),
+    ("fp16_rn_sae",
+     ".byte 0x62,0xf5,0x74,0x18,0x58,0xc2\n"   # vaddph zmm0{rn-sae}
+     " .byte 0x62,0xf5,0x76,0x18,0x58,0xc2\n ret",  # vaddsh xmm0{rn-sae}
+     {"zmm": {1: h16(*([hb(1.5)] * 32)), 2: h16(*([hb(2.25)] * 32))}}),
+    ("fp16_directed_rounding_unsupported",
+     ".byte 0x62,0xf5,0x74,0x38,0x58,0xc2\n ret",  # vaddph {rd-sae}
+     {"zmm": {1: h16(*([hb(1.5)] * 32)), 2: h16(*([hb(2.25)] * 32))}}),
+    ("fp16_fma",
+     "vfmadd132ph zmm0, zmm1, zmm2\n vfmadd213ph zmm3, zmm1, zmm2\n"
+     " vfmadd231ph zmm4, zmm1, zmm2\n vfmsub132ph zmm5, zmm1, zmm2\n"
+     " vfnmadd231ph zmm6, zmm1, zmm2\n vfmaddsub132ph zmm7, zmm1, zmm2\n"
+     " vfmsubadd231ph zmm8, zmm1, zmm2\n"
+     " vfmadd132sh xmm9, xmm1, xmm2\n ret",
+     {"zmm": {0: h16(*([hb(0.5), hb(-0.5)] * 16)),
+              1: h16(*([hb(1.5), hb(2.0), 0x7C00, hb(0.0)] * 8)),
+              2: h16(*([hb(2.25), hb(-3.0), hb(0.0), 0xFC00] * 8)),
+              3: h16(*([hb(1.0)] * 32)), 4: h16(*([hb(-1.0)] * 32)),
+              5: h16(*([hb(2.0)] * 32)), 6: h16(*([hb(3.0)] * 32)),
+              7: h16(*([hb(0.25)] * 32)), 8: h16(*([hb(-0.25)] * 32)),
+              9: h16(hb(10.0), hb(9.0)) + bytes(60)}}),
+    ("fp16_cmp_fpclass",
+     "vcmpph k1, zmm1, zmm2, 1\n vcmpph k2, zmm1, zmm2, 3\n"
+     " vcmpsh k3, xmm1, xmm2, 0\n vfpclassph k4, zmm1, 0xff\n"
+     " vfpclasssh k5, xmm1, 0x41\n ret",
+     {"zmm": {1: h16(*([hb(1.0), hb(-1.0), 0x7E00, 0x7D00,
+                        0x0000, 0x8000, 0x7C00, 0x0001] * 4)),
+              2: h16(*([hb(2.0), hb(-2.0), hb(1.0), hb(1.0),
+                        0x8000, 0x0000, 0xFC00, hb(1.0)] * 4))}}),
+    ("fp16_getexp_scalef",
+     "vgetexpph zmm0, zmm1\n vscalefph zmm3, zmm1, zmm2\n"
+     " vgetexpsh xmm4, xmm9, xmm1\n vscalefsh xmm5, xmm1, xmm2\n ret",
+     {"zmm": {1: h16(*([hb(4.0), hb(2.0), hb(0.5), hb(-1.0),
+                        0x0000, 0x7C00, 0x0001, hb(100.0)] * 4)),
+              2: h16(*([hb(2.0), hb(-1.5), hb(0.0), hb(3.7),
+                        hb(1.0), hb(1.0), hb(20.0), hb(-20.0)] * 4)),
+              9: h16(hb(9.0), hb(8.0)) + bytes(60)}}),
+    ("fp16_rndscale",
+     "vrndscaleph zmm0, zmm1, 0\n vrndscaleph zmm3, zmm1, 0x21\n"
+     " vrndscaleph zmm4, zmm1, 0x12\n vrndscalesh xmm5, xmm9, xmm1, 0x03\n"
+     " ret",
+     {"zmm": {1: h16(*([hb(2.5), hb(3.5), hb(-2.5), hb(0.25),
+                        hb(-0.75), 0x7C00, 0x8000, hb(100.5)] * 4)),
+              9: h16(hb(9.0), hb(8.0)) + bytes(60)}}),
+    ("fp16_cvt_ps_pd",
+     "vcvtph2psx zmm0, ymm1\n vcvtps2phx ymm3, zmm2\n"
+     " vcvtph2pd zmm4, xmm1\n vcvtpd2ph xmm5, zmm6\n ret",
+     {"zmm": {1: h16(*([hb(1.5), hb(-2.5), 0x7E11, 0xFC00,
+                        0x0001, 0x8000, hb(65504.0), hb(0.1)] * 4)),
+              2: f32x16(1.0, -2.5, 1e30, 65520.0, -0.0, 0.1,
+                        6.1e-5, 3.0, *([1.25] * 8)),
+              6: f64x8(1.5, -0.1, 1e300, -0.0, 65504.0, 2.5,
+                       0.333333333333, -100.0)}}),
+    ("fp16_cvt_scalar",
+     "vcvtss2sh xmm0, xmm1, xmm2\n vcvtsh2ss xmm3, xmm1, xmm4\n"
+     " vcvtsh2sd xmm5, xmm1, xmm4\n vcvtsd2sh xmm6, xmm1, xmm7\n ret",
+     {"zmm": {1: h16(hb(9.0), hb(8.0)) + bytes(60),
+              2: struct.pack("<f", 1.25) + bytes(60),
+              4: h16(hb(-3.5), hb(8.0)) + bytes(60),
+              7: struct.pack("<d", 0.1) + bytes(56)}}),
+    ("fp16_cvt_int_packed",
+     "vcvtph2dq zmm0, ymm1\n vcvttph2dq zmm3, ymm1\n"
+     " vcvtph2udq zmm4, ymm1\n vcvttph2udq zmm5, ymm1\n"
+     " vcvtdq2ph ymm6, zmm7\n vcvtudq2ph ymm8, zmm7\n ret",
+     {"zmm": {1: h16(*([hb(1.5), hb(-1.5), hb(2.5), hb(-0.4),
+                        0x7C00, 0x7E00, hb(100.0), hb(-100.0)] * 4)),
+              7: i32x16(0, 1, -1, 1000, -1000, 65504, 100000,
+                        -2147483648, *([42] * 8))}}),
+    ("fp16_cvt_int_wide",
+     "vcvtph2qq zmm0, xmm1\n vcvttph2qq zmm3, xmm1\n"
+     " vcvtph2uqq zmm4, xmm1\n vcvttph2uqq zmm5, xmm1\n"
+     " vcvtqq2ph xmm6, zmm7\n vcvtuqq2ph xmm8, zmm7\n ret",
+     {"zmm": {1: h16(hb(1.5), hb(-1.5), hb(-0.4), 0x7C00,
+                     hb(100.0), hb(-100.0), 0x7E00, hb(0.5))
+              + bytes(48),
+              7: u64x8(0, 1, 0xFFFFFFFFFFFFFFFF, 100000,
+                       0x8000000000000000, 65504, 42, 7)}}),
+    ("fp16_cvt_int_word",
+     "vcvtph2w zmm0, zmm1\n vcvtph2uw zmm3, zmm1\n"
+     " vcvttph2w zmm4, zmm1\n vcvttph2uw zmm5, zmm1\n"
+     " vcvtw2ph zmm6, zmm1\n vcvtuw2ph zmm7, zmm1\n ret",
+     {"zmm": {1: h16(*([hb(1.5), hb(-1.5), hb(40000.0), hb(-40000.0),
+                        0x7C00, hb(-0.4), hb(0.5), hb(65504.0)] * 4))}}),
+    ("fp16_cvt_scalar_int",
+     "vcvtsi2sh xmm0, xmm1, eax\n vcvtusi2sh xmm3, xmm1, rax\n"
+     " vcvtsh2si ecx, xmm2\n vcvttsh2si edx, xmm2\n"
+     " vcvtsh2usi ebx, xmm2\n vcvttsh2usi esi, xmm2\n"
+     " vcvtsh2si r8, xmm2\n vcvtsh2usi r9, xmm2\n ret",
+     {"regs": {0: 1000},
+      "zmm": {1: h16(hb(9.0), hb(8.0)) + bytes(60),
+              2: h16(hb(-2.5), hb(8.0)) + bytes(60)}}),
+    ("fp16_mov",
+     "vmovsh xmm0, xmm1, xmm2\n vmovsh xmm3, [rbx]\n"
+     " vmovsh word ptr [rbx + 16], xmm0\n vmovw xmm4, eax\n"
+     " vmovw ecx, xmm4\n vmovw xmm5, xmm2\n"
+     " vmovw word ptr [rbx + 18], xmm5\n vmovw xmm6, [rbx + 32]\n ret",
+     {"regs": {3: DATA, 0: 0x12345678},
+      "zmm": {1: h16(hb(9.0), hb(8.0)) + bytes(60),
+              2: h16(hb(2.5), hb(7.0)) + bytes(60),
+              4: bytes([0xAA] * 64), 6: bytes([0xBB] * 64)},
+      "mem": {DATA: struct.pack("<H", hb(3.5)),
+              DATA + 32: struct.pack("<H", 0xBEEF)},
+      "dumps": [(DATA + 16, 8)]}),
+    ("fp16_complex_packed",
+     "vfmaddcph zmm0, zmm1, zmm2\n vfcmaddcph zmm3, zmm1, zmm2\n"
+     " vfmulcph zmm4, zmm1, zmm2\n vfcmulcph zmm5, zmm1, zmm2\n ret",
+     {"zmm": {0: h16(*([hb(10.0), hb(20.0)] * 16)),
+              1: h16(*([hb(1.0), hb(2.0), hb(0.5), hb(-1.5)] * 8)),
+              2: h16(*([hb(3.0), hb(4.0), hb(-2.0), hb(0.25)] * 8)),
+              3: h16(*([hb(-5.0), hb(5.0)] * 16))}}),
+    ("fp16_complex_scalar_mask_bcast",
+     "vfmaddcsh xmm0, xmm1, xmm2\n"
+     " vfcmulcsh xmm3{k1}, xmm1, dword ptr [rbx]\n"
+     " vfmaddcph zmm4{k2}{z}, zmm1, dword ptr [rbx + 16]{1to16}\n"
+     " vfmulcph ymm5, ymm1, [rbx + 64]\n ret",
+     {"regs": {3: DATA}, "k": {1: 1, 2: 0x5555},
+      "zmm": {0: h16(hb(10.0), hb(20.0), hb(7.0), hb(8.0))
+              + bytes(56),
+              1: h16(*([hb(1.0), hb(2.0)] * 16)),
+              2: h16(hb(3.0), hb(4.0)) + bytes(60),
+              4: h16(*([hb(1.0), hb(1.0)] * 16))},
+      "mem": {DATA: h16(hb(3.0), hb(4.0)),
+              DATA + 16: h16(hb(-1.0), hb(0.5)),
+              DATA + 64: h16(*([hb(2.0), hb(-1.0)] * 8))}}),
+    ("fp16_complex_dest_src_unsupported",
+     "vfmaddcph zmm1, zmm1, zmm2\n ret",
+     {"zmm": {1: h16(*([hb(1.0)] * 32)), 2: h16(*([hb(2.0)] * 32))}}),
+    ("fp16_getmant",
+     "vgetmantph zmm0, zmm1, 0\n vgetmantph zmm3, zmm1, 1\n"
+     " vgetmantph zmm4, zmm1, 2\n vgetmantph zmm5, zmm1, 3\n"
+     " vgetmantph zmm6, zmm1, 4\n vgetmantph zmm7, zmm1, 8\n"
+     " vgetmantsh xmm8, xmm9, xmm1, 0x0c\n ret",
+     {"zmm": {1: h16(*([hb(-6.0), hb(6.0), 0x7C00, 0xFC00,
+                        0x0000, 0x8000, hb(3.0), hb(0.75),
+                        0x0001, 0x7D00, hb(1.5), hb(-0.1),
+                        0x03FF, hb(100.0), hb(-100.0), hb(2.0)] * 2)),
+              9: h16(hb(9.0), hb(8.0)) + bytes(60)}}),
+    ("fp16_getmant_bcast_disp",
+     "vgetmantph zmm0, word ptr [rbx]{1to32}, 8\n"
+     " vgetmantsh xmm3, xmm1, word ptr [rbx + 64], 0\n ret",
+     {"regs": {3: DATA},
+      "zmm": {1: h16(hb(9.0), hb(8.0)) + bytes(60)},
+      "mem": {DATA: struct.pack("<H", hb(-6.0)),
+              DATA + 64: struct.pack("<H", hb(6.0))}}),
+    ("fp16_reduce",
+     "vreduceph zmm0, zmm1, 0\n vreduceph zmm3, zmm1, 1\n"
+     " vreduceph zmm4, zmm1, 2\n vreduceph zmm5, zmm1, 3\n"
+     " vreduceph zmm6, zmm1, 0x10\n vreduceph zmm7, zmm1, 0xf1\n"
+     " vreduceph zmm8, zmm1, 0xf2\n vreducesh xmm9, xmm10, xmm1, 0x21\n"
+     " ret",
+     {"zmm": {1: h16(*([hb(2.25), hb(-2.25), 0x7C00, 0xFC00,
+                        0x0000, 0x8000, hb(100.5), hb(0.4),
+                        hb(-0.4), 0x7E00, hb(3.0), hb(5.0),
+                        0x0001, hb(0.1), hb(-0.1), hb(65504.0)] * 2)),
+              10: h16(hb(9.0), hb(8.0)) + bytes(60)}}),
+    ("fp16_reduce_bcast_disp",
+     "vreduceph zmm0, word ptr [rbx]{1to32}, 0x10\n"
+     " vreducesh xmm3, xmm1, word ptr [rbx + 64], 1\n ret",
+     {"regs": {3: DATA},
+      "zmm": {1: h16(hb(9.0), hb(8.0)) + bytes(60)},
+      "mem": {DATA: struct.pack("<H", hb(2.25)),
+              DATA + 64: struct.pack("<H", hb(-2.25))}}),
     # traps / unsupported (error class must match)
     ("trap_int3", "int3\n ret", {}),
     ("trap_ud2", "ud2\n ret", {}),
@@ -891,6 +1264,475 @@ class TestPeEndToEnd(unittest.TestCase):
               f"{py_exec / py_s / 1e3:.0f}k instr/s); "
               f"speedup {py_s / native['render_s']:.0f}x")
         host.shutdown()
+
+
+# ----------------------------------------------------------------------
+# SEH / C++ exception parity: native C++ dispatcher (pe_pf.cpp seh
+# port) vs Python seh.py + pe_runtime.py.  Two drivers:
+#   * the real exception sample PE (exception_plugin.c/.cpp built by
+#     build_sample_pe.build_exception_sample: __try/__except/
+#     __finally, divide-by-zero trap, C++ throw/catch incl. base
+#     adjustment, rethrow, CRT startup, TLS) called export by export
+#     through hostemu_cli `call`;
+#   * synthetic images (hand-built FuncInfo4 tables and vectored-
+#     handler guest code, same construction as
+#     test_seh_fh4_vectored.py) run through hostemu_cli `image`.
+# Results, scratch cells, missing-handler count and the dispatch
+# log (code+kind sequence) must match Python exactly.
+# ----------------------------------------------------------------------
+class TestSehPeEndToEnd(unittest.TestCase):
+    CALLS = ["get_static_value", "get_dllmain_reason",
+             "seh_raise_test", "seh_nested_test",
+             "seh_div0_test:0", "seh_div0_test:4",
+             "seh_unhandled_test", "cxx_value_test",
+             "cxx_ellipsis_test", "cxx_rethrow_test",
+             "cxx_polymorphic_test", "local_static_test",
+             "local_static_test", "tls_test", "tls_test",
+             "get_atexit_ran"]
+
+    @classmethod
+    def setUpClass(cls):
+        build_cli()
+        import build_sample_pe
+        cls._td = tempfile.TemporaryDirectory()
+        cls.pe_path = build_sample_pe.build_exception_sample(
+            cls._td.name)
+        if cls.pe_path is None:
+            raise unittest.SkipTest(
+                "clang/ld.lld unavailable (not-run)")
+
+    def test_exception_sample_native_vs_python(self):
+        out = subprocess.run(
+            [CLI, "call", self.pe_path] + self.CALLS,
+            capture_output=True, text=True, check=True)
+        native = json.loads(out.stdout)
+        import seh
+        from pe_runtime import PERuntime
+        with open(self.pe_path, "rb") as f:
+            data = f.read()
+        rt = PERuntime()
+        report = rt.load_pe(data)
+        results = []
+        for spec in self.CALLS:
+            name, _, arg = spec.partition(":")
+            args = [int(arg)] if arg else []
+            try:
+                results.append({
+                    "name": name,
+                    "result": rt.call_guest(
+                        rt.resolve_export(name), args) & 0xFFFFFFFF})
+            except seh.UnhandledGuestException as e:
+                results.append({"name": name,
+                                "unhandled": "%08x" % e.code})
+        self.assertEqual(native["exception_entries"],
+                         report["exception_entries"])
+        self.assertGreater(native["exception_entries"], 0)
+        self.assertEqual(native["missing_imports"],
+                         len(report["missing_imports"]))
+        self.assertEqual(native["results"], results)
+        # known values (test_native_pe.TestExceptionPE)
+        by_name = {}
+        for r in results:
+            by_name.setdefault(r["name"], []).append(
+                r.get("result", r.get("unhandled")))
+        self.assertEqual(by_name["seh_raise_test"], [101])
+        self.assertEqual(by_name["seh_nested_test"], [55])
+        self.assertEqual(by_name["seh_div0_test"], [7, 25])
+        self.assertEqual(by_name["seh_unhandled_test"], ["e0000003"])
+        self.assertEqual(by_name["cxx_polymorphic_test"], [42])
+        self.assertEqual(native["missing_handlers"],
+                         len(rt.missing_handlers))
+        self.assertEqual(
+            native["dispatch_log"],
+            [{"code": "%08x" % code, "kind": kind}
+             for code, _addr, kind, *_rest
+             in rt.dispatcher.dispatch_log])
+
+
+_SEH_BASE = 0x180000000
+_SEH_TRAMP = 0x7F1000000000
+
+
+def _enc_uint(v):
+    """FuncInfo4 compressed unsigned integer (test_seh_fh4_vectored)."""
+    if v < 0x80:
+        return bytes([v << 1])
+    if v < 0x4000:
+        return bytes([((v & 0x3F) << 2) | 1, v >> 6])
+    if v < 0x200000:
+        return bytes([((v & 0x1F) << 3) | 3, (v >> 5) & 0xFF,
+                      v >> 13])
+    if v < 0x10000000:
+        return bytes([((v & 0xF) << 4) | 7, (v >> 4) & 0xFF,
+                      (v >> 12) & 0xFF, v >> 20])
+    return bytes([((v & 7) << 5) | 15, (v >> 3) & 0xFF,
+                  (v >> 11) & 0xFF, (v >> 19) & 0xFF, v >> 27])
+
+
+class _SehImage:
+    """Synthetic guest image; trampoline placeholders use the same
+    allocation order/addresses as both runtimes' register_host."""
+
+    def __init__(self):
+        self.data = bytearray(0x10000)
+        self.scratch = 0x8000
+        self.tramps = []
+        self.pdata = []
+        self.ops = []
+
+    def write(self, rva, blob):
+        self.data[rva:rva + len(blob)] = blob
+
+    def tramp(self, name):
+        if name not in self.tramps:
+            self.tramps.append(name)
+        return _SEH_TRAMP + 0x10 * self.tramps.index(name)
+
+    def thunk(self, rva, name):
+        self.write(rva, b"\x48\xB8" + struct.pack(
+            "<Q", self.tramp(name)) + b"\xFF\xE0")
+
+    def call_host(self, addr):
+        return b"\x48\xB8" + struct.pack("<Q", addr) + b"\xFF\xD0"
+
+
+def _seh_build_fh4(ehs=True, typed=True):
+    import seh
+    img = _SehImage()
+    # dtor_obj / frame funclet / catch funclet (see
+    # test_seh_fh4_vectored.TestFuncInfo4Dispatch._build)
+    img.write(0x1300, bytes([0x8B, 0x01, 0x48, 0x8D, 0x0D, 0, 0, 0, 0,
+                             0x01, 0x01, 0xC3]))
+    img.write(0x1300 + 5, struct.pack(
+        "<i", (_SEH_BASE + img.scratch) - (_SEH_BASE + 0x1300 + 9)))
+    img.write(0x1200, bytes([0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0x81, 0x41,
+                             0x08, 0xE8, 0x03, 0, 0, 0xC3]))
+    img.write(0x1200 + 3, struct.pack(
+        "<i", (_SEH_BASE + img.scratch) - (_SEH_BASE + 0x1200 + 7)))
+    img.write(0x1400, bytes([0x8B, 0x4A, 0x30, 0x4C, 0x8D, 0x05, 0, 0,
+                             0, 0, 0x41, 0x89, 0x48, 0x10, 0x31, 0xC0,
+                             0xC3]))
+    img.write(0x1400 + 6, struct.pack(
+        "<i", (_SEH_BASE + img.scratch) - (_SEH_BASE + 0x1400 + 10)))
+    img.thunk(0x2000, "__CxxFrameHandler4")
+    img.write(0x5000, bytes(16) + b".?AVMyErr@@\0")
+    img.write(0x5100, struct.pack("<IIiiiiI", 0, 0x5000, 0, -1, 0, 4, 0))
+    img.write(0x5200, struct.pack("<iI", 1, 0x5100))
+    img.write(0x5300, struct.pack("<IIII", 0, 0, 0, 0x5200))
+    img.write(0x5400, struct.pack("<i", 4242))
+    e0 = _enc_uint(seh.FH4_UNWIND_FRAME) + struct.pack("<I", 0x1200)
+    e1 = _enc_uint(seh.FH4_UNWIND_DTOR_OBJ | (len(e0) << 2)) \
+        + struct.pack("<I", 0x1300) + _enc_uint(0x20)
+    img.write(0x4100, _enc_uint(2) + e0 + e1)
+    if typed:
+        catch = _enc_uint(1) + bytes([0x17]) + _enc_uint(0) \
+            + struct.pack("<I", 0x5000) + _enc_uint(0x30) \
+            + struct.pack("<I", 0x1400) + _enc_uint(0x40)
+    else:
+        catch = _enc_uint(1) + bytes([0x14]) + _enc_uint(0x30) \
+            + struct.pack("<I", 0x1400) + _enc_uint(0x40)
+    img.write(0x4200, catch)
+    img.write(0x4250, _enc_uint(1) + _enc_uint(0) + _enc_uint(1)
+              + _enc_uint(0) + struct.pack("<I", 0x4200))
+    img.write(0x4280, _enc_uint(2) + _enc_uint(0) + _enc_uint(0)
+              + _enc_uint(0x10) + _enc_uint(2))
+    header = 0x18 | (0x20 if ehs else 0)
+    unwind = bytes([1 | (3 << 3), 4, 1, 0, 4, 0x82, 0, 0]) \
+        + struct.pack("<I", 0x2000) \
+        + bytes([header]) + struct.pack("<III", 0x4100, 0x4250, 0x4280)
+    img.write(0x4080, unwind)
+    img.pdata.append((0x1000, 0x1100, 0x4080))
+    code = bytearray()
+    code += b"\x48\x83\xEC\x48"
+    code += b"\xC7\x44\x24\x20\x07\x00\x00\x00"
+    code += b"\x90" * (0x10 - len(code))
+    if typed:
+        code += b"\x48\xB9" + struct.pack("<Q", _SEH_BASE + 0x5400)
+        code += b"\x48\xBA" + struct.pack("<Q", _SEH_BASE + 0x5300)
+        code += img.call_host(img.tramp("_CxxThrowException"))
+    else:
+        code += b"\xB9\x09\x00\x00\xE0\x31\xD2\x45\x31\xC0\x45\x31\xC9"
+        code += img.call_host(img.tramp("RaiseException"))
+    code += b"\xB8\x6F\x00\x00\x00\xEB\x05"
+    code += b"\x90" * (0x40 - len(code))
+    code += b"\xB8\x37\x00\x00\x00\x48\x83\xC4\x48\xC3"
+    img.write(0x1000, bytes(code))
+    return img
+
+
+def _seh_vec_handler(img, rva, note, resume_rva=None):
+    code = bytearray()
+    code += b"\x48\x8D\x05\x00\x00\x00\x00"
+    code += b"\x44\x8B\x40\x18"
+    code += b"\x42\xC7\x44\x80\x20" + struct.pack("<i", note)
+    code += b"\xFF\x40\x18"
+    if resume_rva is not None:
+        code += b"\x48\x8B\x41\x08"
+        lea_at = len(code)
+        code += b"\x48\x8D\x15\x00\x00\x00\x00"
+        code += b"\x48\x89\x90\xF8\x00\x00\x00"
+        code += b"\xB8\xFF\xFF\xFF\xFF\xC3"
+        code[lea_at + 3:lea_at + 7] = struct.pack(
+            "<i", (_SEH_BASE + resume_rva)
+            - (_SEH_BASE + rva + lea_at + 7))
+    else:
+        code += b"\x31\xC0\xC3"
+    code[3:7] = struct.pack(
+        "<i", (_SEH_BASE + img.scratch) - (_SEH_BASE + rva + 7))
+    img.write(rva, bytes(code))
+    return _SEH_BASE + rva
+
+
+def _seh_raise_code(img, code_val, resume_rva):
+    code = bytearray()
+    code += b"\xB9" + struct.pack("<I", code_val) \
+        + b"\x31\xD2\x45\x31\xC0\x45\x31\xC9"
+    code += img.call_host(img.tramp("RaiseException"))
+    code += b"\xB8\x6F\x00\x00\x00\xEB\x05"
+    code += b"\x90" * ((resume_rva - 0x1000) - len(code))
+    code += b"\xB8\x4D\x00\x00\x00\xC3"
+    return bytes(code)
+
+
+def _seh_build_vec_order():
+    img = _SehImage()
+    resume = 0x1100
+    h1 = _seh_vec_handler(img, 0x1500, 1)
+    h2 = _seh_vec_handler(img, 0x1600, 2)
+    h3 = _seh_vec_handler(img, 0x1700, 3, resume)
+    code = bytearray()
+    for first, handler in ((0, h1), (1, h2), (0, h3)):
+        code += b"\xB9" + struct.pack("<I", first)
+        code += b"\x48\xBA" + struct.pack("<Q", handler)
+        code += img.call_host(img.tramp("AddVectoredExceptionHandler"))
+    code += b"\xB9\x01\x00\x00\xE0\x31\xD2\x45\x31\xC0\x45\x31\xC9"
+    code += img.call_host(img.tramp("RaiseException"))
+    code += b"\xB8\x6F\x00\x00\x00\xEB\x05"
+    code += b"\x90" * (resume - 0x1000 - len(code))
+    code += b"\xB8\x4D\x00\x00\x00\xC3"
+    img.write(0x1000, bytes(code))
+    return img
+
+
+def _seh_build_vec_continue():
+    img = _SehImage()
+    cont = _seh_vec_handler(img, 0x1500, 5, 0x1040)
+    img.ops.append(("vec", 0, cont, 1))
+    img.write(0x1000, _seh_raise_code(img, 0xE0000003, 0x1040))
+    return img
+
+
+def _seh_build_filter():
+    img = _SehImage()
+    filt = _seh_vec_handler(img, 0x1500, 6, 0x1040)
+    img.ops.append(("filter", filt))
+    img.write(0x1000, _seh_raise_code(img, 0xE0000003, 0x1040))
+    return img
+
+
+def _seh_build_vec_remove():
+    img = _SehImage()
+    handler = _seh_vec_handler(img, 0x1500, 9, 0x1040)
+    img.ops.append(("vec", 0, handler, 0))
+    img.ops.append(("vecremove", 0x1000, 0))  # first handle issued
+    code = b"\xB9\x02\x00\x00\xE0\x31\xD2\x45\x31\xC0\x45\x31\xC9" \
+        + img.call_host(img.tramp("RaiseException")) + b"\xC3"
+    img.write(0x1000, code)
+    return img
+
+
+def _seh_build_rtl():
+    """RtlLookupFunctionEntry / RtlCaptureContext /
+    RtlVirtualUnwind / RtlUnwindEx from guest code, results in
+    scratch cells (establisher, handler data, context rip/rsp)."""
+    img = _SehImage()
+    img.thunk(0x2000, "__C_specific_handler")
+    img.write(0x1200, bytes([0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0xFF, 0x40,
+                             0x40, 0xC3]))
+    img.write(0x1200 + 3, struct.pack(
+        "<i", (_SEH_BASE + img.scratch) - (_SEH_BASE + 0x1200 + 7)))
+    unwind = bytes([1 | (3 << 3), 4, 1, 0, 4, 0x82, 0, 0]) \
+        + struct.pack("<I", 0x2000) \
+        + struct.pack("<IIIII", 1, 0x1000, 0x1100, 0x1200, 0)
+    img.write(0x4080, unwind)
+    img.pdata.append((0x1000, 0x1100, 0x4080))
+    s = _SEH_BASE + img.scratch
+    asm = f"""
+    sub rsp, 0x48
+    mov rcx, {_SEH_BASE + 0x1000}
+    mov rdx, {s}
+    mov rax, {img.tramp("RtlLookupFunctionEntry")}
+    call rax
+    mov rcx, rax
+    mov rax, {s}
+    mov edx, [rcx]
+    mov [rax+8], edx
+    mov edx, [rcx+4]
+    mov [rax+16], edx
+    mov edx, [rcx+8]
+    mov [rax+24], edx
+    mov rcx, {s + 0x100}
+    mov rax, {img.tramp("RtlCaptureContext")}
+    call rax
+    mov rax, {s}
+    mov rdx, [rax+0x1F8]
+    mov rcx, {_SEH_BASE}
+    sub rdx, rcx
+    mov [rax+32], rdx
+    mov rdx, [rax+0x198]
+    mov [rax+40], rdx
+    xor ecx, ecx
+    mov rdx, {_SEH_BASE}
+    mov r8, {_SEH_BASE + 0x1010}
+    xor r9d, r9d
+    mov rax, {s + 0x100}
+    mov [rsp+32], rax
+    mov rax, {s + 48}
+    mov [rsp+40], rax
+    mov rax, {s + 56}
+    mov [rsp+48], rax
+    mov qword ptr [rsp+56], 0
+    mov rax, {img.tramp("RtlVirtualUnwind")}
+    call rax
+    mov rcx, {s}
+    mov [rcx+72], rax
+    mov rdx, [rcx+0x1F8]
+    mov [rcx+80], rdx
+    mov rdx, [rcx+0x198]
+    mov [rcx+88], rdx
+    mov rcx, [rcx+56]
+    lea rdx, [rip+resume]
+    xor r8d, r8d
+    mov r9d, 99
+    mov qword ptr [rsp+32], 0
+    mov qword ptr [rsp+40], 0
+    mov rax, {img.tramp("RtlUnwindEx")}
+    call rax
+    mov eax, 111
+    ret
+    resume:
+    add rsp, 0x48
+    ret
+    """
+    img.write(0x1000, assemble(asm))
+    return img
+
+
+def _seh_build_access_violation(write=True):
+    """__try { *(int*)0xDEAD0000 = 1 / read } __except (filter
+    checks code == 0xC0000005 and params[0] == 1 (write)): the
+    write fault is handled, the read fault is not."""
+    img = _SehImage()
+    img.thunk(0x2000, "__C_specific_handler")
+    img.write(0x1300, bytes([
+        0x48, 0x8B, 0x01,                    # mov rax, [rcx]
+        0x81, 0x38, 0x05, 0x00, 0x00, 0xC0,  # cmp dword [rax], code
+        0x75, 0x0E,                          # jne no
+        0x48, 0x83, 0x78, 0x20, 0x01,        # cmp qword [rax+32], 1
+        0x75, 0x06,                          # jne no
+        0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3,  # mov eax, 1; ret
+        0x31, 0xC0, 0xC3]))                  # no: xor eax, eax; ret
+    unwind = bytes([1 | (3 << 3), 4, 1, 0, 4, 0x82, 0, 0]) \
+        + struct.pack("<I", 0x2000) \
+        + struct.pack("<IIIII", 1, 0x1000, 0x1100, 0x1300, 0x1040)
+    img.write(0x4080, unwind)
+    img.pdata.append((0x1000, 0x1100, 0x4080))
+    code = bytearray()
+    code += b"\x48\x83\xEC\x48"
+    code += b"\x48\xB8" + struct.pack("<Q", 0xDEAD0000)
+    code += b"\xC7\x00\x01\x00\x00\x00" if write else b"\x8B\x00"
+    code += b"\xB8\x6F\x00\x00\x00\xEB\x05"
+    code += b"\x90" * (0x40 - len(code))
+    code += b"\xB8\x42\x00\x00\x00\x48\x83\xC4\x48\xC3"
+    img.write(0x1000, bytes(code))
+    return img
+
+
+class TestSehSynthetic(unittest.TestCase):
+    CASES = [
+        ("fh4_typed", lambda: _seh_build_fh4(True, True), [0, 8, 16]),
+        ("fh4_eha_ellipsis", lambda: _seh_build_fh4(False, False),
+         [0, 8, 16]),
+        ("fh4_ehs_reject", lambda: _seh_build_fh4(True, False),
+         [0, 8, 16]),
+        ("vectored_order", _seh_build_vec_order, [24, 32, 40, 48]),
+        ("vectored_continue", _seh_build_vec_continue, [24, 32]),
+        ("unhandled_filter", _seh_build_filter, [24, 32]),
+        ("vectored_remove", _seh_build_vec_remove, [24]),
+        ("access_violation_write",
+         lambda: _seh_build_access_violation(True), []),
+        ("access_violation_read",
+         lambda: _seh_build_access_violation(False), []),
+        ("rtl_unwind_family", _seh_build_rtl,
+         [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88]),
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        build_cli()
+
+    def _run_python(self, img, cells):
+        import seh
+        from pe_runtime import PERuntime
+        rt = PERuntime()
+        rt.load_base = _SEH_BASE
+        rt.cpu.map_region(_SEH_BASE, bytes(img.data), "rwx")
+        for name in img.tramps:
+            rt.register_host(name, rt._stubs[name])
+        for begin, end, unwind in img.pdata:
+            rt.dispatcher.functions.append(
+                seh.RuntimeFunction(begin, end, unwind))
+        for op in img.ops:
+            if op[0] == "vec":
+                rt.dispatcher.add_vectored_handler(
+                    op[1], op[2], bool(op[3]))
+            elif op[0] == "vecremove":
+                rt.dispatcher.remove_vectored_handler(
+                    op[1], bool(op[2]))
+            elif op[0] == "filter":
+                rt._unhandled_filter = op[1]
+        try:
+            result = {"result": rt.call_guest(_SEH_BASE + 0x1000, [])
+                      & 0xFFFFFFFF}
+        except seh.UnhandledGuestException as e:
+            result = {"unhandled": "%08x" % e.code}
+        return {
+            "results": [result],
+            "cells": [struct.unpack(
+                "<q", rt.mem.read(_SEH_BASE + img.scratch + off, 8))[0]
+                for off in cells],
+            "missing_handlers": len(rt.missing_handlers),
+            "dispatch_log": [
+                {"code": "%08x" % code, "kind": kind}
+                for code, _addr, kind, *_rest
+                in rt.dispatcher.dispatch_log],
+        }
+
+    def _run_native(self, img, cells):
+        lines = [f"IMAGE {_SEH_BASE:x} {bytes(img.data).hex()}"]
+        lines += [f"TRAMP {name}" for name in img.tramps]
+        lines += [f"PDATA {b:x} {e:x} {u:x}" for b, e, u in img.pdata]
+        for op in img.ops:
+            if op[0] == "vec":
+                lines.append(f"VEC {op[1]} {op[2]:x} {op[3]}")
+            elif op[0] == "vecremove":
+                lines.append(f"VECREMOVE {op[1]:x} {op[2]}")
+            elif op[0] == "filter":
+                lines.append(f"FILTER {op[1]:x}")
+        lines.append(f"CALL {_SEH_BASE + 0x1000:x}")
+        lines += [f"CELL {_SEH_BASE + img.scratch + off:x}"
+                  for off in cells]
+        out = subprocess.run([CLI, "image"],
+                             input="\n".join(lines).encode(),
+                             capture_output=True, check=True)
+        return json.loads(out.stdout)
+
+    def test_synthetic_seh_native_vs_python(self):
+        for name, build, cells in self.CASES:
+            with self.subTest(case=name):
+                img = build()
+                self.assertEqual(self._run_native(img, cells),
+                                 self._run_python(img, cells), name)
 
 
 if __name__ == "__main__":

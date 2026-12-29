@@ -6,7 +6,7 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
 
 ## 파일
 
-- `x86_64.h/.cpp` (222 + 5,664줄) — x86-64 인터프리터 코어. 희소
+- `x86_64.h/.cpp` (242 + 6,946줄) — x86-64 인터프리터 코어. 희소
   페이지 메모리(권한 검사), ModRM/SIB 전 형태, 정수 코어 전체,
   SSE~SSE4.1, AVX VEX 128/256, x87 최소+, 문자열 명령, 호스트
   트램펄린(Win64 arg/set_return). 여기에 Python에만 있던 명령군을
@@ -28,6 +28,23 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
     (EVEX+VEX, 포화 변형), BF16(vdpbf16ps — 정확한 정수 연산으로
     단일 반올림, vcvtneps2bf16, vcvtne2ps2bf16; EVEX+VEX), IFMA
     vpmadd52l/huq, CD vpconflictd/q.
+  - GFNI 3종(gf2p8mulb/gf2p8affineqb/gf2p8affineinvqb:
+    레거시 SSE+VEX 128/256+EVEX 128/256/512, 바이트 writemask,
+    affine qword broadcast)과 AVX512-FP16(EVEX.U) 전체 부분집합을
+    Python과 동일 의미로 이식했다(2026-12-29 작업 B): packed/
+    scalar 산술·sqrt·min/max, FMA 132/213/231+addsub, cmp→k,
+    comish/ucomish, movsh/movw, ph↔psx/pd·int↔ph(16/32/64,
+    signed/unsigned, trunc)·sh↔ss/sd/si/usi 변환,
+    rcp/rsqrt(하드웨어 근사가 아닌 정확 반올림 — Python 정책),
+    getexp/scalef/rndscale/fpclass, 그리고 Python+C++ 양쪽에
+    신규 추가한 complex FMA(vfmaddcph/vfcmaddcph/vfmulcph/
+    vfcmulcph+scalar csh, 32비트 쌍 마스킹/broadcast, dest가
+    src 레지스터와 겹치면 #UD 대신 unsupported 보고),
+    vgetmantph/sh(구간·sign control), vreduceph/sh(imm8 directed
+    rounding 포함). half 연산은 정수 정확 연산(단일 반올림,
+    subnormal 포함)이라 호스트 long double 폭과 무관하다.
+    directed embedded rounding({rd-sae} 등)은 양쪽 다
+    `UnsupportedOpcode`로 남겼다.
   - CPUID/XGETBV는 Python 스텁과 동일하게 광고한다(구현된 기능
     기준: leaf1 PCLMUL/FMA/AES/F16C 등, leaf7 BMI/AVX512F·DQ·BW·VL/
     ADX/SHA/VAES/VPCLMULQDQ, xgetbv=0xE7).
@@ -47,6 +64,22 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   않고 `send()`가 거부, what_gpu=NONE, GPU Device Suite 미서빙+
   기록). 모르는 임포트/suite는 `missing_imports`/
   `missing_suites`에 기록한다 — 지어내지 않는다.
+  SEH/C++ 예외 언와인딩(`../seh.py` 이식, 2026-12-29): .pdata
+  RUNTIME_FUNCTION/.xdata UNWIND_INFO 파싱(언와인드 코드·체인·
+  핸들러), RtlVirtualUnwind 등가 1프레임 언와인드, 2단계 디스패치
+  (탐색: 언어 핸들러 호출, 언와인드: EXCEPTION_UNWINDING으로
+  finally/로컬 언와인드 후 핸들러 재개), 호스트
+  `__C_specific_handler`(스코프 테이블)·`__CxxFrameHandler3`
+  (FuncInfo·ThrowInfo/CatchableType 매칭·베이스 조정·catch 슬롯
+  복사·소멸자 funclet)·`__CxxFrameHandler4`(FuncInfo4 압축 형식·
+  분리 코드·/EHa catch(...)), vectored exception/continue
+  핸들러, unhandled-exception 필터, RaiseException/
+  _CxxThrowException(재던지기 포함), RtlCaptureContext/
+  RtlLookupFunctionEntry/RtlVirtualUnwind/RtlUnwind(Ex) 스텁.
+  `call_guest`가 Trap/GuestMemoryError를 게스트 예외로 변환해
+  세그먼트 단위로 디스패치한다(Python과 동일 구조). 한계도
+  Python과 동일하게 기록: collided-unwind는 continue-search로
+  처리, 가드 페이지/스택 오버플로 복구·BBT 플래그 해석 없음.
 - `ae_hostemu_jni.cpp` + `AeNativePlugin.kt` — 호스트 연결부.
   `probe(bytes)`(로드→ABOUT→GLOBAL_SETUP→PARAMS_SETUP JSON 리포트),
   `render(bytes,w,h,pixels,paramValues)`. 패치 0036이 코어를
@@ -58,7 +91,8 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   `ios/native/exports.txt`에 `_Java_app_absentmotion_aecompat_*`를
   추가한다(iOS 정적 링크). 0036 내장 `x86_64.cpp/.h` 사본은
   슬라이스 C에서 새 인터프리터로 교체했다.
-- `hostemu_cli.cpp` — 골든/벤치 드라이버 (`case`, `pe` 모드).
+- `hostemu_cli.cpp` — 골든/벤치 드라이버 (`case`, `pe`, `call`,
+  `image` 모드; 뒤 둘은 SEH 골든용).
   프로토콜에 `ZMM`/`K` 입력과 JSON `zmm`(32개)/`k`(8개) 출력 포함.
 - `golden_test.py` — Python 대조 골든 테스트 + PE 종단/성능 비교.
 - `CMakeLists.txt` — 로컬 빌드 + 단독 iOS 정적 라이브러리 준비
@@ -66,18 +100,39 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   `libaehostemu.a`, 예외/RTTI·hidden visibility·PIC). 호스트
   빌드는 패치 0036/0042의 타깃을 쓴다.
 
-## 검증 (2026-12-28 실측, 로컬 g++ 13.3 -O2)
+## 검증 (2026-12-28~29 실측, 로컬 g++ 13.3 -O2)
 
-- 골든: 어셈블리 케이스 **221종**(정수/메모리/문자열/SSE~SSE4.1/
+- 골든: 어셈블리 케이스 **251종**(정수/메모리/문자열/SSE~SSE4.1/
   AVX256/x87/FMA/BMI/AES/PCLMUL/SHA/VEX gather/k-op/EVEX 전 영역/
   scatter/compress·expand/VBMI·VBMI2/VNNI·VNNI-INT8/BF16/IFMA/
   vpconflict/포화 pmov/embedded rounding RN·directed unsupported/
   EVEX directed embedded rounding unsupported/RIP-relative+immediate
   전 형태/pblendvb·blendvps·pd/cpuid·xgetbv/vzeroupper·all의
-  zmm/트랩)을
+  zmm/트랩 + 2026-12-29 GFNI 4종·FP16 26종: packed/scalar 산술·
+  특수값(SNaN/QNaN/inf/±0/subnormal)·FMA·변환 전 계열·마스킹/
+  broadcast/disp8/RN-SAE·complex·getmant·reduce·directed
+  unsupported)을
   Python `X86Min`과 C++ 양쪽에서 실행해 레지스터·rip·플래그·
   ymm·zmm·k·x87 스택·메모리 덤프·에러 클래스가 비트 단위 일치.
-  전체 실행 37.0초, 실패 0.
+  TestGolden 251케이스 통과(22.8초), 실패 0.
+- FP16/GFNI 랜덤 검증(2026-12-29): 독립 정확 참조(순서표 탐색
+  반올림+Fraction) 대조 4,000 lane 집합(arith/div/FMA 3형/
+  sqrt/rcp/complex 4형/getmant imm 8종/reduce imm 10종) 실패 0.
+  Python 대 C++ 랜덤 zmm 상태 비교 600회 실행(packed mix/
+  complex·getmant·reduce/변환/GFNI 각 150회, 명령당 32 lane)
+  비트 일치, 실패 0. getmant/reduce imm 의미는 호스트 네이티브
+  vgetmantps/vreduceps 실행으로 교차 확인(구간·sign control·
+  inf→+0·RD 정확 0의 -0 부호). 호스트 CPU에 AVX512-FP16이 없어
+  FP16 명령 자체의 네이티브 실행 대조는 not-run.
+- SEH/C++ 예외 (2026-12-29): 예외 샘플 PE(exception_plugin.c/.cpp,
+  .pdata 54엔트리)를 익스포트 16회 호출(__try/__except/__finally·
+  0나눗셈 트랩·C++ throw/catch·베이스 조정·재던지기·CRT 스타트업·
+  TLS)해 결과·미처리 코드(0xE0000003)·dispatch 로그 8건이 Python과
+  일치. 합성 이미지 10케이스(FuncInfo4 typed/EHa/EHs 거부, 액세스
+  위반 읽기/쓰기 필터, vectored 순서·continue·제거, unhandled
+  필터, RtlLookup/Capture/
+  VirtualUnwind/UnwindEx 셀 값)도 결과·스크래치 셀·로그 일치.
+  골든 전체 4테스트 통과(251케이스+PE+SEH 2종, 2026-12-29 재실행).
 - PE 종단: `build_sample_pe.py`의 실제 PE32+ sample.aex를
   DllMain→ABOUT→GLOBAL_SETUP→PARAMS_SETUP(파라미터 4개)→
   SEQUENCE_SETUP→FRAME_SETUP→RENDER→FRAME_SETDOWN 구동, 픽셀
@@ -88,13 +143,22 @@ Python 인터프리터(`../x86_min.py`, `../pe_runtime.py`, `../pf_abi.py`,
   3.1초/프레임 수준(명령 수 비례 추정, 실측 아님).
 - 패치: 0036(`x86_64.cpp/.h` 내장 사본 교체)+0042+0043(재생성)
   시리즈를 빈 트리에 적용하면 네이티브 소스 4파일과 바이트 단위
-  동일함을 확인 (2026-12-29).
+  동일함을 확인 (2026-12-29). 이후 GFNI/FP16 이식분은 0036
+  내장 `x86_64.cpp`(6,946줄)/`x86_64.h`(242줄) 사본을 다시
+  교체했고, 추출본이 소스와 동일하며 해당 섹션 단독
+  `git apply`가 적용됨을 확인했다. 후속 패치 중
+  `ae_hostemu/x86_64.*`를 수정하는 패치는 없다(0042는 CMake
+  참조만).
 - 로컬 CMake 빌드: `libaehostemu.a`(795KB) + `hostemu_cli` 생성
   확인. ARM64/iOS 크로스 컴파일은 이 머신에 iOS SDK/libc++가
   없어 not-run(소스에 인라인 asm·x86 인트린식 없음,
   `__uint128_t`/`__builtin_*`만 사용 — clang arm64 지원 범위).
 
 ## Python과의 의도적 divergence / Python 테이블 quirk
+
+- SEH continue-execution 대상 프레임이 다른 call_guest 레벨에
+  속하면 Python은 결과 튜플을 raise해 TypeError가 되지만, C++는
+  `ContinueExecutionSignal`로 소유 레벨까지 전달해 재개한다.
 
 비트 일치는 Python 참조 구현 기준이며, 아래는 그 기준을 따른
 결과다(아키텍처와 다를 수 있음):
@@ -151,11 +215,16 @@ AcquireSuite 실패→게스트 C++ 예외. (3) TLS 템플릿 셋업 누락으�
 ## 잔여 / not-run
 
 - 실제 서드파티 .aex 커버리지는 Flinch 1건만 실측. SEH/C++
-  예외 언와인딩은 Python만 구현, C++는 미구현(RaiseException/
-  _CxxThrowException은 Trap). AVX-512 FP16(U bit)은 Python만
-  구현, C++는 unsupported. GFNI/BITALG/VP2INTERSECT/AMX 등은
-  양쪽 다 unsupported로 보고. GPU 커널 실행 미구현(CPU 폴백
-  계약).
+  예외 언와인딩은 C++ 이식 완료(위 검증; 실제 MSVC FH4 바이너리
+  대조는 Python과 마찬가지로 미실측 — 합성 테이블로 검증).
+  AVX512-FP16·GFNI는 Python+C++ 양쪽 구현 완료(위 검증).
+  directed embedded rounding({rd/ru/rz-sae})은 양쪽 다
+  unsupported로 보고(reduce/rndscale 내부 imm8 directed
+  rounding은 구현). FP16 무효 연산 QNaN은 Python 관례대로
+  0x7E00이며, 실하드웨어 기본 NaN은 0xFE00으로 알려져 있어
+  (Intel 포럼/SDE 보고) 하드웨어 대조 시 차이가 날 수 있다.
+  BITALG/VP2INTERSECT/AMX 등은 양쪽 다 unsupported로 보고.
+  GPU 커널 실행 미구현(CPU 폴백 계약).
 - Kotlin 컴파일·JUnit, Android/iOS 빌드(IPA), 디바이스 실행
   not-run. iOS 링크 설정은 패치 0042 + 로컬 CMake까지 준비됐고,
   실제 iOS 빌드에서 AmEngine 링크·심볼 해소 확인이 남았다.

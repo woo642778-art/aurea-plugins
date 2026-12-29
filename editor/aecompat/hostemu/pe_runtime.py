@@ -112,7 +112,13 @@ class PERuntime:
     # ------------------------------------------------------- trampolines
     def register_host(self, name, fn):
         if name in self._tramp_cache:
-            return self._tramp_cache[name]
+            # Re-registration replaces the implementation at the
+            # same trampoline address (register_import after load
+            # depends on this; first-wins would silently keep the
+            # missing-import stub).
+            addr = self._tramp_cache[name]
+            self.cpu.register_host(addr, fn)
+            return addr
         addr = self._tramp_next
         self._tramp_next += 0x10
         self.cpu.map_region(addr, b"\xc3" + bytes(15))
@@ -706,6 +712,27 @@ class PERuntime:
         "_onexitbegin": 0,
         "_onexitend": 0,
     }
+
+    def register_import(self, name, fn):
+        """Register/replace a host implementation for an imported
+        symbol (e.g. OpenCL cl* entry points from gpu_device).
+        Works before load_pe (normal import resolution) and after
+        (patches the already-written IAT slots for that name and
+        clears its missing_imports records).  This is how an
+        emulated device intercepts guest kernel registration
+        without the runtime knowing about GPUs."""
+        self._stubs[name] = fn
+        if self.pe is None:
+            return
+        label_suffix = f"!{name}"
+        self.missing_imports = [
+            m for m in self.missing_imports
+            if not m.endswith(label_suffix)]
+        for imp in self.pe.imports:
+            if imp.name == name:
+                stub = self._import_stub(imp.dll, imp.name, imp.ordinal)
+                self.mem.write(self.load_base + imp.iat_rva,
+                               struct.pack("<Q", stub))
 
     def _import_stub(self, dll, name, ordinal):
         label = f"{dll}!{name if name else '#' + str(ordinal)}"

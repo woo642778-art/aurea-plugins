@@ -1,6 +1,12 @@
 // hostemu_cli -- golden-test / benchmark driver for the native port.
 //   hostemu_cli case        : read case protocol on stdin (see golden_test.py)
 //   hostemu_cli pe <file> <w> <h> <gain> <invert> <channels>
+//   hostemu_cli call <file> <export[:arg]>...   (SEH golden driver:
+//     load PE, call each export in order, JSON results; an unhandled
+//     guest exception is reported as {"unhandled":"<code hex>"})
+//   hostemu_cli image      : synthetic-image SEH driver on stdin
+//     (IMAGE/TRAMP/PDATA/VEC/VECREMOVE/FILTER/CALL/CELL lines; see
+//     golden_test.py TestSehSynthetic)
 //                           : load PE, drive PF lifecycle, render w*h
 //                             float pixels, print JSON-ish report + timing
 #include "pe_pf.h"
@@ -212,11 +218,155 @@ int run_pe(int argc, char** argv) {
     host.shutdown();
     return 0;
 }
+
+int run_call(int argc, char** argv) {
+    // call <file> <export[:arg]>...
+    std::ifstream f(argv[2], std::ios::binary);
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
+                              std::istreambuf_iterator<char>());
+    PeRuntime rt;
+    PeReport rep = rt.load_pe(data);
+    printf("{\"exception_entries\":%d,\"missing_imports\":%zu,"
+           "\"results\":[",
+           rep.exception_entries, rt.missing_imports.size());
+    for (int i = 3; i < argc; ++i) {
+        std::string spec = argv[i];
+        std::string name = spec;
+        std::vector<uint64_t> args;
+        size_t colon = spec.find(':');
+        if (colon != std::string::npos) {
+            name = spec.substr(0, colon);
+            args.push_back(
+                (uint64_t)std::stoll(spec.substr(colon + 1)));
+        }
+        if (i > 3) printf(",");
+        auto addr = rt.resolve_export(name);
+        if (!addr) {
+            printf("{\"name\":\"%s\",\"error\":\"no export\"}",
+                   name.c_str());
+            continue;
+        }
+        try {
+            uint64_t result = rt.call_guest(*addr, args) & 0xFFFFFFFFull;
+            printf("{\"name\":\"%s\",\"result\":%llu}", name.c_str(),
+                   (unsigned long long)result);
+        } catch (const seh::UnhandledGuestException& e) {
+            printf("{\"name\":\"%s\",\"unhandled\":\"%08x\"}",
+                   name.c_str(), e.code);
+        }
+    }
+    printf("],\"missing_handlers\":%zu,\"dispatch_log\":[",
+           rt.missing_handlers().size());
+    bool first = true;
+    for (auto& e : rt.dispatcher.dispatch_log) {
+        printf("%s{\"code\":\"%08x\",\"kind\":\"%s\"}", first ? "" : ",",
+               e.code, e.kind.c_str());
+        first = false;
+    }
+    printf("]}\n");
+    return 0;
+}
+
+int run_image() {
+    PeRuntime rt;
+    std::string line;
+    std::vector<std::string> results, cells;
+    while (std::getline(std::cin, line)) {
+        std::istringstream iss(line);
+        std::string cmd;
+        iss >> cmd;
+        if (cmd == "IMAGE") {
+            std::string base_s, h;
+            iss >> base_s >> h;
+            uint64_t base = std::stoull(base_s, nullptr, 16);
+            auto bytes = unhex(h);
+            rt.load_base = base;
+            rt.cpu.map_region(base, bytes.data(), bytes.size(), "rwx");
+        } else if (cmd == "TRAMP") {
+            std::string name;
+            iss >> name;
+            rt.host_trampoline(name);
+        } else if (cmd == "PDATA") {
+            std::string b, e, u;
+            iss >> b >> e >> u;
+            seh::RuntimeFunction fn;
+            fn.begin_rva = (uint32_t)std::stoul(b, nullptr, 16);
+            fn.end_rva = (uint32_t)std::stoul(e, nullptr, 16);
+            fn.unwind_rva = (uint32_t)std::stoul(u, nullptr, 16);
+            rt.dispatcher.functions.push_back(fn);
+        } else if (cmd == "VEC") {
+            int first, cont;
+            std::string addr_s;
+            iss >> first >> addr_s >> cont;
+            rt.dispatcher.add_vectored_handler(
+                first, std::stoull(addr_s, nullptr, 16), cont != 0);
+        } else if (cmd == "VECREMOVE") {
+            std::string handle_s;
+            int cont;
+            iss >> handle_s >> cont;
+            rt.dispatcher.remove_vectored_handler(
+                std::stoull(handle_s, nullptr, 16), cont != 0);
+        } else if (cmd == "FILTER") {
+            std::string addr_s;
+            iss >> addr_s;
+            // SetUnhandledExceptionFilter through the stub trampoline
+            uint64_t tramp = rt.host_trampoline(
+                "SetUnhandledExceptionFilter");
+            rt.call_guest(tramp, {std::stoull(addr_s, nullptr, 16)});
+        } else if (cmd == "CALL") {
+            std::string addr_s;
+            iss >> addr_s;
+            uint64_t addr = std::stoull(addr_s, nullptr, 16);
+            char buf[128];
+            try {
+                uint64_t result = rt.call_guest(addr, {}) & 0xFFFFFFFFull;
+                snprintf(buf, sizeof(buf), "{\"result\":%llu}",
+                         (unsigned long long)result);
+            } catch (const seh::UnhandledGuestException& e) {
+                snprintf(buf, sizeof(buf), "{\"unhandled\":\"%08x\"}",
+                         e.code);
+            } catch (const std::exception& e) {
+                snprintf(buf, sizeof(buf), "{\"error\":\"%s\"}", e.what());
+            }
+            results.push_back(buf);
+        } else if (cmd == "CELL") {
+            std::string addr_s;
+            iss >> addr_s;
+            uint64_t addr = std::stoull(addr_s, nullptr, 16);
+            char buf[64];
+            try {
+                int64_t v = (int64_t)rt.cpu.read_int(addr, 8);
+                snprintf(buf, sizeof(buf), "%lld", (long long)v);
+            } catch (...) {
+                snprintf(buf, sizeof(buf), "\"ERR\"");
+            }
+            cells.push_back(buf);
+        }
+    }
+    printf("{\"results\":[");
+    for (size_t i = 0; i < results.size(); ++i)
+        printf("%s%s", i ? "," : "", results[i].c_str());
+    printf("],\"cells\":[");
+    for (size_t i = 0; i < cells.size(); ++i)
+        printf("%s%s", i ? "," : "", cells[i].c_str());
+    printf("],\"missing_handlers\":%zu,\"dispatch_log\":[",
+           rt.missing_handlers().size());
+    bool first = true;
+    for (auto& e : rt.dispatcher.dispatch_log) {
+        printf("%s{\"code\":\"%08x\",\"kind\":\"%s\"}", first ? "" : ",",
+               e.code, e.kind.c_str());
+        first = false;
+    }
+    printf("]}\n");
+    return 0;
+}
 }  // namespace
 int main(int argc, char** argv) {
     try {
         if (argc >= 2 && std::string(argv[1]) == "case") return run_case();
         if (argc >= 8 && std::string(argv[1]) == "pe") return run_pe(argc, argv);
+        if (argc >= 4 && std::string(argv[1]) == "call") return run_call(argc, argv);
+        if (argc >= 2 && std::string(argv[1]) == "image") return run_image();
     } catch (const GuestMemoryError& e) {
         printf("{\"error\":\"mem %llx\"}\n", (unsigned long long)e.va);
         return 1;
@@ -228,6 +378,6 @@ int main(int argc, char** argv) {
         printf("{\"error\":\"%s\"}\n", e.what());
         return 1;
     }
-    fprintf(stderr, "usage: hostemu_cli case|pe ...\n");
+    fprintf(stderr, "usage: hostemu_cli case|pe|call|image ...\n");
     return 2;
 }

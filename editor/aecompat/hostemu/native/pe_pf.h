@@ -9,6 +9,8 @@
 // substitution anywhere: the guest binary itself executes.
 #pragma once
 #include "x86_64.h"
+#include <array>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -20,6 +22,232 @@ struct GuestExit : std::runtime_error {
     int code;
     explicit GuestExit(int c) : std::runtime_error("guest exit"), code(c) {}
 };
+
+class PeRuntime;
+
+// ---- SEH / C++ exception dispatch (port of ../seh.py) ----
+// Two-phase dispatch over .pdata RUNTIME_FUNCTION / .xdata
+// UNWIND_INFO: search phase calling language handlers (guest code
+// or the host __C_specific_handler / __CxxFrameHandler3 /
+// __CxxFrameHandler4 implementations), unwind phase calling
+// handlers with EXCEPTION_UNWINDING (finally funclets / C++ local
+// unwind), then resuming at the handler target.  Vectored
+// exception/continue handlers and the unhandled-exception filter
+// run at the same points as in the Python reference.  Guest bytes
+// are only interpreted; no host code is generated.
+namespace seh {
+
+// EXCEPTION_RECORD flags
+constexpr uint32_t kNoncontinuable = 0x1;
+constexpr uint32_t kUnwinding = 0x2;
+constexpr uint32_t kExitUnwind = 0x4;
+constexpr uint32_t kStackInvalid = 0x8;
+constexpr uint32_t kNestedCall = 0x10;
+constexpr uint32_t kTargetUnwind = 0x20;
+constexpr uint32_t kCollidedUnwind = 0x40;
+// handler dispositions
+constexpr uint32_t kContinueExecution = 0;
+constexpr uint32_t kContinueSearch = 1;
+constexpr uint32_t kNestedException = 2;
+constexpr uint32_t kCollidedUnwindDisp = 3;
+// well-known exception codes
+constexpr uint32_t kAccessViolation = 0xC0000005;
+constexpr uint32_t kBreakpoint = 0x80000003;
+constexpr uint32_t kIllegalInstruction = 0xC000001D;
+constexpr uint32_t kIntDivideByZero = 0xC0000094;
+constexpr uint32_t kIntOverflow = 0xC0000095;
+constexpr uint32_t kStackOverflow = 0xC00000FD;
+constexpr uint32_t kCppExceptionCode = 0xE06D7363;
+
+using XmmSet = std::array<std::array<uint64_t, 2>, 16>;
+
+struct Context {
+    uint64_t regs[16] = {};
+    uint64_t rip = 0, rsp = 0;
+    XmmSet xmm{};
+};
+
+struct RuntimeFunction {
+    uint32_t begin_rva = 0, end_rva = 0, unwind_rva = 0;
+};
+
+struct UnwindInfo {
+    int version = 0, flags = 0, prolog_size = 0;
+    int frame_register = 0, frame_offset = 0;  // offset scaled by 16
+    // (code_offset, op, op_info) triples
+    std::vector<std::array<int, 3>> codes;
+    uint32_t handler_rva = 0, handler_data_rva = 0;
+    std::optional<RuntimeFunction> chained;
+};
+
+struct Frame {
+    int index = 0;
+    uint64_t rip = 0, rsp = 0;
+    uint64_t regs[16] = {};
+    uint64_t establisher = 0;
+    int level = 0;  // call_guest depth owning the frame
+    std::optional<RuntimeFunction> function;
+    std::optional<UnwindInfo> unwind;
+    uint64_t handler_addr = 0, handler_data_addr = 0;
+    uint64_t caller_rip = 0, caller_rsp = 0;
+    uint64_t caller_regs[16] = {};
+    XmmSet xmm{};
+};
+
+// A language handler chose to execute a handler block.  Carries the
+// resume state plus pending actions (finally funclets, C++ local-
+// unwind destructor funclets, catch funclet) that the dispatcher
+// runs during the unwind phase, in frame order.
+struct ExecuteHandlerSignal : std::exception {
+    int frame_index = -1;
+    uint64_t target_rip = 0;
+    uint64_t regs[16] = {};
+    uint64_t rsp = 0;
+    std::optional<uint64_t> rax;
+    std::vector<std::function<void(PeRuntime&)>> pending;
+    bool pending_done = false;
+    int level = -1;  // call_guest depth owning the target
+    const char* what() const noexcept override {
+        return "execute handler";
+    }
+};
+
+// Continue-execution whose target frame belongs to another
+// call_guest level; thrown so the owning level can resume.  (The
+// Python reference raises the result tuple here, which surfaces as
+// a TypeError; this port carries it to the owning level instead.)
+struct ContinueExecutionSignal : std::exception {
+    uint64_t regs[16] = {};
+    uint64_t rip = 0;
+    int level = -1;
+    const char* what() const noexcept override {
+        return "continue execution";
+    }
+};
+
+// An exception raised in guest code, carrying its context.  Raised
+// by the RaiseException/_CxxThrowException import stubs and by
+// call_guest converting interpreter Trap/GuestMemoryError.  The
+// dispatcher state (frames built, search position, target) travels
+// with the signal as it propagates through nested call_guest
+// levels.
+struct GuestExceptionSignal : std::exception {
+    uint32_t code = 0, flags = 0;
+    uint64_t address = 0;
+    std::vector<uint64_t> params;
+    std::optional<Context> context;        // next segment to build
+    std::optional<Context> fault_context;  // original faulting context
+    std::vector<Frame> frames;
+    size_t search_pos = 0;
+    int segments_done = 0;
+    std::optional<ExecuteHandlerSignal> target;
+    std::string unhandled_reason;
+    bool vectored_done = false;   // vectored handlers ran already
+    bool continue_done = false;   // continue handlers ran already
+    const char* what() const noexcept override {
+        return "guest exception";
+    }
+};
+
+struct UnhandledGuestException : std::exception {
+    GuestExceptionSignal signal;
+    uint32_t code = 0;
+    explicit UnhandledGuestException(GuestExceptionSignal s)
+        : signal(std::move(s)), code(signal.code) {}
+    const char* what() const noexcept override {
+        return "unhandled guest exception";
+    }
+};
+
+struct DispatchLogEntry {
+    uint32_t code = 0;
+    uint64_t addr = 0;      // frame RIP or handler address
+    std::string kind;       // execute-handler / vectored / ...
+    int64_t result = 0;     // handler return, when has_result
+    bool has_result = false;
+};
+
+// Result of one dispatch segment: nothing, continue-execution, or
+// an execute-handler target (Python: None / tuple /
+// ExecuteHandlerSignal).
+struct DispatchResult {
+    enum Kind { None, Continue, Execute } kind = None;
+    uint64_t regs[16] = {};
+    uint64_t rip = 0;
+    int level = -1;
+    ExecuteHandlerSignal target;
+};
+
+class ExceptionDispatcher {
+  public:
+    explicit ExceptionDispatcher(PeRuntime* rt) : rt_(rt) {}
+    std::vector<RuntimeFunction> functions;  // sorted .pdata entries
+    std::vector<std::string> missing_handlers;
+    std::vector<DispatchLogEntry> dispatch_log;
+    // vectored handlers: (handle, guest addr) in call order
+    std::vector<std::pair<uint64_t, uint64_t>> vectored_handlers;
+    std::vector<std::pair<uint64_t, uint64_t>> continue_handlers;
+
+    // Parse the exception directory of the just-mapped image.
+    // Returns the RUNTIME_FUNCTION count (Python load_pdata).
+    int load_pdata(uint32_t exc_rva, uint32_t exc_size);
+    const RuntimeFunction* lookup_function(uint64_t rip) const;
+    std::optional<UnwindInfo> unwind_info_for(
+        const RuntimeFunction& fn) const;
+    // RtlVirtualUnwind equivalent for one frame.  Returns false
+    // when the unwind itself faulted (Python raises; build_frames
+    // catches).  Outputs mirror the Python tuple.
+    struct VirtualUnwind {
+        uint64_t establisher = 0, caller_rip = 0, caller_rsp = 0;
+        uint64_t caller_regs[16] = {};
+        XmmSet caller_xmm{};
+        std::optional<RuntimeFunction> function;
+        std::optional<UnwindInfo> unwind;
+    };
+    VirtualUnwind virtual_unwind(uint64_t rip, uint64_t rsp,
+                                 const uint64_t regs[16],
+                                 const XmmSet* xmm = nullptr) const;
+    void build_frames(GuestExceptionSignal& signal,
+                      const Context& context, int level,
+                      uint64_t halt_addr);
+    uint64_t add_vectored_handler(uint64_t first, uint64_t addr,
+                                  bool continue_handler = false);
+    uint64_t remove_vectored_handler(uint64_t handle,
+                                     bool continue_handler = false);
+    // Run vectored (or continue) handlers once per signal; a
+    // Continue result means EXCEPTION_CONTINUE_EXECUTION.
+    DispatchResult run_vectored_handlers(GuestExceptionSignal& signal,
+                                         int level,
+                                         bool continue_handler = false);
+    DispatchResult dispatch_search(GuestExceptionSignal& signal);
+    void unwind_to_target(GuestExceptionSignal& signal,
+                          ExecuteHandlerSignal& target);
+    // guest record/context writers (also used by the Rtl* stubs and
+    // the unhandled filter)
+    uint64_t write_exception_record(const GuestExceptionSignal& signal,
+                                    std::optional<uint32_t> flags_override
+                                        = std::nullopt);
+    uint64_t write_context(const Frame& frame);
+    // (regs, rip) read back from a guest CONTEXT
+    std::pair<std::array<uint64_t, 16>, uint64_t> read_context(
+        uint64_t addr) const;
+
+  private:
+    PeRuntime* rt_;
+    uint64_t next_vectored_handle_ = 0x1000;
+    uint64_t write_dispatcher_context(const Frame& frame,
+                                      uint64_t context_addr,
+                                      uint64_t exception_record_addr);
+    // _apply_unwind: returns (establisher, caller_rip, caller_rsp),
+    // updating regs/xmm in place.
+    std::array<uint64_t, 3> apply_unwind(const RuntimeFunction& fn,
+                                         const UnwindInfo* info,
+                                         uint64_t rip, uint64_t rsp,
+                                         uint64_t regs[16],
+                                         XmmSet& xmm) const;
+};
+
+}  // namespace seh
 
 struct PeReport {
     bool is_64 = false;
@@ -38,6 +266,12 @@ class PeRuntime {
     std::map<std::string, uint64_t> exports;
     uint64_t load_base = 0;
     bool strict_imports = false;
+    // SEH / C++ exception dispatch state (see seh namespace above;
+    // mirrors pe_runtime.PERuntime.dispatcher / missing_handlers).
+    seh::ExceptionDispatcher dispatcher{this};
+    const std::vector<std::string>& missing_handlers() const {
+        return dispatcher.missing_handlers;
+    }
 
     PeRuntime();
     uint64_t alloc(uint64_t size, uint64_t align = 16);
@@ -45,6 +279,11 @@ class PeRuntime {
     uint64_t alloc_bytes(const uint8_t* data, size_t size);
     uint64_t alloc_cstr(const std::string& s);
     uint64_t register_host(const std::string& name, X86::HostFn fn);
+    // Trampoline address for a named import stub (mirrors the
+    // Python tests' register_host(name, rt._stubs[name])); 0 when
+    // the stub does not exist.  Allocation order matches Python:
+    // kTrampBase + 0x10 per new name.
+    uint64_t host_trampoline(const std::string& name);
     PeReport load_pe(const std::vector<uint8_t>& data,
                      std::optional<uint64_t> base = std::nullopt,
                      bool run_entry = true);
@@ -74,6 +313,54 @@ class PeRuntime {
     void build_stubs();
     uint64_t import_stub(const std::string& dll, const std::string& name,
                          int ordinal);
+    // ---- SEH / C++ exceptions (pe_runtime.py + seh.py) ----
+    friend class seh::ExceptionDispatcher;
+    // (signal, frame) of the handler currently being called, for
+    // the host language handlers; mirrors _dispatch_current (set
+    // before the handler call, cleared after, even when nested).
+    seh::GuestExceptionSignal* dispatch_signal_ = nullptr;
+    std::optional<seh::Frame> dispatch_frame_;
+    // (object, throw_info, level) of catches currently executing
+    std::vector<std::array<uint64_t, 3>> cxx_exception_stack_;
+    std::vector<uint64_t> active_establishers_;
+    uint64_t cxx_resume_addr_ = 0;
+    uint64_t unhandled_filter_ = 0;
+    std::map<uint64_t, std::string> init_thread_state_;
+    seh::Context snapshot_context(std::optional<uint64_t> rip
+                                  = std::nullopt) const;
+    seh::GuestExceptionSignal trap_signal(const Trap& exc) const;
+    seh::GuestExceptionSignal trap_signal(
+        const GuestMemoryError& exc) const;
+    // search (+unwind) for one call_guest segment
+    seh::DispatchResult dispatch(seh::GuestExceptionSignal& signal,
+                                 int level,
+                                 const std::optional<seh::Context>&
+                                     continuation);
+    seh::DispatchResult run_unhandled_filter(
+        seh::GuestExceptionSignal& signal, int level);
+    bool apply_execute_target(seh::ExecuteHandlerSignal& target,
+                              int level);
+    void apply_target(const seh::ExecuteHandlerSignal& target);
+    bool resume(seh::DispatchResult& result, int level);
+    // call a filter/finally/catch/destructor funclet, recording the
+    // parent establisher frame (seh.call_funclet)
+    uint64_t call_funclet(uint64_t addr,
+                          const std::vector<uint64_t>& args,
+                          uint64_t establisher);
+    uint64_t effective_establisher(uint64_t establisher) const;
+    // host language handlers; return the disposition, or throw
+    // ExecuteHandlerSignal when a handler block is chosen
+    uint32_t c_specific_handler(X86& cpu);
+    uint32_t cxx_frame_handler3(X86& cpu);
+    uint32_t cxx_frame_handler4(X86& cpu);
+    // exception-related import stubs (pe_runtime.py)
+    std::pair<seh::Context, uint64_t> caller_context(X86& cpu);
+    [[noreturn]] void raise_exception_stub(X86& cpu);
+    [[noreturn]] void cxx_throw_exception_stub(X86& cpu);
+    void rtl_capture_context(X86& cpu);
+    uint64_t rtl_lookup_function_entry(X86& cpu);
+    uint64_t rtl_virtual_unwind(X86& cpu);
+    [[noreturn]] void rtl_unwind_ex(X86& cpu);
 };
 
 // ---- PF ABI (offsets identical to pf_abi.py / ae_minimal.h) ----
