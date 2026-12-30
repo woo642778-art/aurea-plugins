@@ -1,8 +1,7 @@
 diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
-index 4abe679..8b58cea 100644
 --- a/shared/cpp/ae_hostemu/pe_pf.cpp
 +++ b/shared/cpp/ae_hostemu/pe_pf.cpp
-@@ -77,7 +77,16 @@ uint64_t PeRuntime::alloc_cstr(const std::string& s) {
+@@ -77,7 +77,16 @@
  }
  uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
      auto it = tramp_cache_.find(name);
@@ -20,10 +19,11 @@ index 4abe679..8b58cea 100644
      uint64_t addr = tramp_next_;
      tramp_next_ += 0x10;
      cpu.map_region(addr, 0x10, "rx");
-@@ -87,6 +96,35 @@ uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
+@@ -86,6 +95,35 @@
+     cpu.register_host(addr, std::move(fn));
      tramp_cache_[name] = addr;
      return addr;
- }
++}
 +void PeRuntime::register_import(const std::string& name, X86::HostFn fn) {
 +    // Mirrors pe_runtime.PERuntime.register_import: this is how
 +    // an emulated device intercepts guest kernel registration
@@ -52,11 +52,10 @@ index 4abe679..8b58cea 100644
 +        it = stubs_.find(name.substr(1));
 +    if (it == stubs_.end()) return 0;
 +    return register_host(name, it->second);
-+}
+ }
  std::string PeRuntime::cstr(uint64_t addr, size_t limit) const {
      if (!addr) return "";
-     return cpu.read_cstr(addr, limit);
-@@ -112,13 +150,43 @@ std::string PeRuntime::wcstr(uint64_t addr, size_t limit) const {
+@@ -112,13 +150,43 @@
  uint64_t PeRuntime::call_guest(uint64_t addr,
                                 const std::vector<uint64_t>& args,
                                 uint64_t max_steps) {
@@ -100,7 +99,7 @@ index 4abe679..8b58cea 100644
      uint64_t result = 0;
      try {
          uint64_t stack_top = kStackBase + kStackSize - depth_ * 0x200000ull;
-@@ -134,19 +202,102 @@ uint64_t PeRuntime::call_guest(uint64_t addr,
+@@ -134,19 +202,102 @@
          cpu.write_raw_int(rsp, kHaltAddr, 8);
          cpu.reg[4] = rsp;
          cpu.rip = addr;
@@ -205,24 +204,10 @@ index 4abe679..8b58cea 100644
      cpu.rip = saved_rip;
      cpu.zf = zf; cpu.sf = sf; cpu.cf = cf; cpu.of = of;
      return result;
-@@ -168,202 +319,1802 @@ std::optional<uint64_t> PeRuntime::resolve_export(const std::string& name) const
+@@ -168,8 +319,1618 @@
      return std::nullopt;
  }
  
--// ---- printf-family formatting over guest args (mirrors format_guest) ----
--std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
--    std::string out;
--    int argi = first;
--    for (size_t i = 0; i < fmt.size();) {
--        if (fmt[i] != '%') { out += fmt[i++]; continue; }
--        size_t j = i + 1;
--        std::string spec = "%";
--        while (j < fmt.size() && std::string("-+ #0").find(fmt[j]) != std::string::npos)
--            spec += fmt[j++];
--        while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
--        if (j < fmt.size() && fmt[j] == '.') {
--            spec += fmt[j++];
--            while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
 +// ---- SEH / C++ exception dispatch (port of ../seh.py and the
 +// exception parts of ../pe_runtime.py; semantics mirror the Python
 +// reference, including its recorded limits: collided-unwind beyond
@@ -286,60 +271,18 @@ index 4abe679..8b58cea 100644
 +            std::memcpy(&fn.end_rva, tail.data() + 4, 4);
 +            std::memcpy(&fn.unwind_rva, tail.data() + 8, 4);
 +            info.chained = fn;
-         }
--        std::string length;
--        while (j < fmt.size() && std::string("hlzjtL").find(fmt[j]) != std::string::npos)
--            length += fmt[j++];
--        if (j >= fmt.size()) break;
--        char conv = fmt[j++];
--        if (conv == '%') { out += '%'; i = j; continue; }
--        uint64_t bits = c.arg(argi++);
--        char buf[512];
--        bool ll = length.find("ll") != std::string::npos || length == "z";
--        if (conv == 'd' || conv == 'i') {
--            std::string s = spec + (ll ? "lld" : "d");
--            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (long long)bits);
--            else snprintf(buf, sizeof(buf), s.c_str(), s32(bits));
--            out += buf;
--        } else if (conv == 'u' || conv == 'x' || conv == 'X' || conv == 'o') {
--            std::string s = spec + (ll ? "ll" : "") + conv;
--            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (unsigned long long)bits);
--            else snprintf(buf, sizeof(buf), s.c_str(), (unsigned)(bits & 0xFFFFFFFFull));
--            out += buf;
--        } else if (std::string("feEgGaA").find(conv) != std::string::npos) {
--            std::string s = spec + conv;
--            snprintf(buf, sizeof(buf), s.c_str(), f64bits(bits));
--            out += buf;
--        } else if (conv == 'c') {
--            out += (char)(bits & 0xFF);
--        } else if (conv == 's') {
--            out += length.find('l') != std::string::npos ? wcstr(bits) : cstr(bits);
--        } else if (conv == 'p') {
--            snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)bits);
--            out += buf;
--        } else if (conv == 'n') {
--            if (bits) cpu.write_raw_int(bits, out.size(), 4);
--        } else {
--            out += '%'; out += conv;
++        }
 +    } else if (info.flags & (kUnwFlagEhandler | kUnwFlagUhandler)) {
 +        std::vector<uint8_t> tail = read_rva(tail_rva, 4);
 +        if (tail.size() == 4) {
 +            std::memcpy(&info.handler_rva, tail.data(), 4);
 +            info.handler_data_rva = tail_rva + 4;
-         }
--        i = j;
-     }
--    return out;
++        }
++    }
 +    return info;
- }
++}
 +}  // namespace
- 
--// ---- PE parsing / loading ----
--namespace {
--struct Section { uint32_t vsize, va, raw_size, raw_ptr, chars; };
--struct Import { std::string dll, name; int ordinal; uint32_t iat_rva; };
--uint16_t rd16(const std::vector<uint8_t>& d, size_t o) {
--    return d[o] | (d[o + 1] << 8);
++
 +int ExceptionDispatcher::load_pdata(uint32_t exc_rva, uint32_t exc_size) {
 +    functions.clear();
 +    if (!exc_rva) return 0;
@@ -357,9 +300,7 @@ index 4abe679..8b58cea 100644
 +                  return a.begin_rva < b.begin_rva;
 +              });
 +    return (int)functions.size();
- }
--uint32_t rd32(const std::vector<uint8_t>& d, size_t o) {
--    return rd16(d, o) | ((uint32_t)rd16(d, o + 2) << 16);
++}
 +
 +const RuntimeFunction* ExceptionDispatcher::lookup_function(
 +    uint64_t rip) const {
@@ -375,37 +316,13 @@ index 4abe679..8b58cea 100644
 +        else return &fn;
 +    }
 +    return nullptr;
- }
--uint64_t rd64(const std::vector<uint8_t>& d, size_t o) {
--    return rd32(d, o) | ((uint64_t)rd32(d, o + 4) << 32);
++}
 +
 +std::optional<UnwindInfo> ExceptionDispatcher::unwind_info_for(
 +    const RuntimeFunction& fn) const {
 +    return parse_unwind_info(rt_->cpu, rt_->load_base, fn.unwind_rva);
- }
--}  // namespace
- 
--PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
--                            std::optional<uint64_t> base_opt, bool run_entry) {
--    if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
--        throw std::runtime_error("not a PE (no MZ)");
--    size_t pe_off = rd32(data, 0x3C);
--    if (pe_off + 24 > data.size() || std::memcmp(&data[pe_off], "PE\0\0", 4))
--        throw std::runtime_error("not a PE (no PE signature)");
--    PeReport rep;
--    rep.machine = rd16(data, pe_off + 4);
--    int nsect = rd16(data, pe_off + 6);
--    size_t opt = pe_off + 24;
--    uint16_t opt_magic = rd16(data, opt);
--    rep.is_64 = opt_magic == 0x20B;
--    if (!rep.is_64) throw std::runtime_error("PE32 (32-bit) guest not supported");
--    uint32_t entry_rva = rd32(data, opt + 16);
--    uint64_t image_base = rd64(data, opt + 24);
--    uint32_t size_image = rd32(data, opt + 56);
--    size_t dirs = opt + 112;
--    auto dir = [&](int i) {
--        return std::pair<uint32_t, uint32_t>{rd32(data, dirs + 8 * i),
--                                             rd32(data, dirs + 8 * i + 4)};
++}
++
 +ExceptionDispatcher::VirtualUnwind ExceptionDispatcher::virtual_unwind(
 +    uint64_t rip, uint64_t rsp, const uint64_t regs[16],
 +    const XmmSet* xmm) const {
@@ -457,14 +374,7 @@ index 4abe679..8b58cea 100644
 +    auto slot_value = [&](size_t i) {
 +        const auto& c = info->codes[i];
 +        return (uint32_t)(c[0] | (c[1] << 8) | (c[2] << 12));
-     };
--    std::vector<Section> sects;
--    size_t sect_off = opt + rd16(data, pe_off + 20);
--    for (int i = 0; i < nsect; ++i) {
--        size_t o = sect_off + 40 * i;
--        sects.push_back({rd32(data, o + 8), rd32(data, o + 12),
--                         rd32(data, o + 16), rd32(data, o + 20),
--                         rd32(data, o + 36)});
++    };
 +    const auto& codes = info->codes;
 +    for (size_t i = 0; i < codes.size(); ++i) {
 +        int code_off = codes[i][0], op = codes[i][1],
@@ -523,12 +433,7 @@ index 4abe679..8b58cea 100644
 +            return {establisher, mach_rip, mach_rsp};
 +        }
 +        // UWOP_EPILOG / SPARE: no register effect in this model
-     }
--    auto rva_off = [&](uint32_t rva) -> size_t {
--        for (auto& s : sects) {
--            uint32_t span = std::max(s.vsize, s.raw_size);
--            if (rva >= s.va && rva < s.va + span)
--                return s.raw_ptr + (rva - s.va);
++    }
 +    if (info->chained) {
 +        std::optional<UnwindInfo> chained_info =
 +            unwind_info_for(*info->chained);
@@ -567,9 +472,7 @@ index 4abe679..8b58cea 100644
 +            vu = virtual_unwind(rip, rsp, regs, &xmm);
 +        } catch (...) {
 +            break;
-         }
--        if (rva < 0x1000) return rva;
--        throw std::runtime_error("RVA not in any section");
++        }
 +        frame.establisher = vu.establisher;
 +        // a frame belongs to the call_guest level whose stack region
 +        // holds its establisher (e.g. a catch funclet runs on a
@@ -603,27 +506,10 @@ index 4abe679..8b58cea 100644
 +    std::vector<uint8_t> rec(0x98, 0);
 +    auto put32 = [&](size_t off, uint32_t v) {
 +        std::memcpy(rec.data() + off, &v, 4);
-     };
--    auto cstr_rva = [&](uint32_t rva) {
--        size_t o = rva_off(rva);
--        size_t e = o;
--        while (e < data.size() && data[e]) ++e;
--        return std::string((const char*)&data[o], e - o);
++    };
 +    auto put64 = [&](size_t off, uint64_t v) {
 +        std::memcpy(rec.data() + off, &v, 8);
-     };
--    load_base = base_opt.value_or(image_base);
--    rep.load_base = load_base;
--    rep.entry = load_base + entry_rva;
--    // map image
--    std::vector<uint8_t> image(size_image, 0);
--    size_t hdr = std::min<size_t>(data.size(), 0x1000);
--    std::memcpy(image.data(), data.data(), hdr);
--    for (auto& s : sects) {
--        size_t n = std::min<size_t>(s.raw_size,
--                                    data.size() > s.raw_ptr ? data.size() - s.raw_ptr : 0);
--        if (s.va + n <= image.size())
--            std::memcpy(&image[s.va], &data[s.raw_ptr], n);
++    };
 +    put32(0, signal.code);
 +    put32(4, flags);
 +    put64(8, 0);  // next record
@@ -653,36 +539,7 @@ index 4abe679..8b58cea 100644
 +    for (int i = 0; i < 16; ++i) {
 +        put64(0x1A0 + i * 16, frame.xmm[i][0]);
 +        put64(0x1A8 + i * 16, frame.xmm[i][1]);
-     }
--    // relocations
--    int64_t delta = (int64_t)(load_base - image_base);
--    auto [rel_rva, rel_size] = dir(5);
--    if (delta && rel_rva) {
--        size_t o = rva_off(rel_rva), end = o + rel_size;
--        while (o + 8 <= end) {
--            uint32_t page_rva = rd32(data, o), block = rd32(data, o + 4);
--            if (block < 8) break;
--            for (size_t k = o + 8; k + 2 <= o + block; k += 2) {
--                uint16_t e = rd16(data, k);
--                int type = e >> 12, off = e & 0xFFF;
--                uint32_t at = page_rva + off;
--                if (type == 10) {  // DIR64
--                    uint64_t v;
--                    std::memcpy(&v, &image[at], 8);
--                    v += delta;
--                    std::memcpy(&image[at], &v, 8);
--                    rep.relocations_applied++;
--                } else if (type == 3) {  // HIGHLOW
--                    uint32_t v;
--                    std::memcpy(&v, &image[at], 4);
--                    v += (uint32_t)delta;
--                    std::memcpy(&image[at], &v, 4);
--                    rep.relocations_applied++;
--                } else if (type != 0) {
--                    throw std::runtime_error("unsupported relocation type");
--                }
--            }
--            o += block;
++    }
 +    rt_->cpu.write(addr, ctx.data(), ctx.size());
 +    return addr;
 +}
@@ -746,21 +603,8 @@ index 4abe679..8b58cea 100644
 +        if (lst[i].first == handle) {
 +            lst.erase(lst.begin() + i);
 +            return 1;
-         }
-     }
--    cpu.map_region(load_base, image.data(), image.size(), "rwx");
--    // exports
--    auto [exp_rva, exp_size] = dir(0);
--    if (exp_rva) {
--        size_t o = rva_off(exp_rva);
--        uint32_t nfunc = rd32(data, o + 20), nname = rd32(data, o + 24);
--        uint32_t funcs = rd32(data, o + 28), names = rd32(data, o + 32),
--                 ords = rd32(data, o + 36);
--        for (uint32_t i = 0; i < nname; ++i) {
--            std::string nm = cstr_rva(rd32(data, rva_off(names) + 4 * i));
--            uint16_t ord = rd16(data, rva_off(ords) + 2 * i);
--            if (ord < nfunc)
--                exports[nm] = load_base + rd32(data, rva_off(funcs) + 4 * ord);
++        }
++    }
 +    return 0;
 +}
 +
@@ -815,31 +659,9 @@ index 4abe679..8b58cea 100644
 +            out.rip = rip;
 +            out.level = level;
 +            return out;
-         }
++        }
 +        // EXCEPTION_CONTINUE_SEARCH (0) or anything else: next
-     }
--    for (auto& kv : exports) rep.exports.push_back(kv.first);
--    std::sort(rep.exports.begin(), rep.exports.end());
--    // imports
--    std::set<std::string> dlls;
--    auto resolve_imports = [&](uint32_t desc_rva, bool delay) {
--        if (!desc_rva) return;
--        size_t desc = rva_off(desc_rva);
--        while (true) {
--            uint32_t name_rva, iat_rva, int_rva;
--            uint32_t attrs = 0;
--            if (delay) {
--                attrs = rd32(data, desc);
--                name_rva = rd32(data, desc + 4);
--                iat_rva = rd32(data, desc + 12);
--                int_rva = rd32(data, desc + 16);
--                if (!name_rva && !iat_rva) break;
--            } else {
--                int_rva = rd32(data, desc);
--                name_rva = rd32(data, desc + 12);
--                iat_rva = rd32(data, desc + 16);
--                if (!name_rva && !iat_rva) break;
--                if (!int_rva) int_rva = iat_rva;
++    }
 +    return none;
 +}
 +
@@ -1984,208 +1806,42 @@ index 4abe679..8b58cea 100644
 +    throw target;
 +}
 +
-+// ---- printf-family formatting over guest args (mirrors format_guest) ----
-+std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
-+    std::string out;
-+    int argi = first;
-+    for (size_t i = 0; i < fmt.size();) {
-+        if (fmt[i] != '%') { out += fmt[i++]; continue; }
-+        size_t j = i + 1;
-+        std::string spec = "%";
-+        while (j < fmt.size() && std::string("-+ #0").find(fmt[j]) != std::string::npos)
-+            spec += fmt[j++];
-+        while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
-+        if (j < fmt.size() && fmt[j] == '.') {
-+            spec += fmt[j++];
-+            while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
-+        }
-+        std::string length;
-+        while (j < fmt.size() && std::string("hlzjtL").find(fmt[j]) != std::string::npos)
-+            length += fmt[j++];
-+        if (j >= fmt.size()) break;
-+        char conv = fmt[j++];
-+        if (conv == '%') { out += '%'; i = j; continue; }
-+        uint64_t bits = c.arg(argi++);
-+        char buf[512];
-+        bool ll = length.find("ll") != std::string::npos || length == "z";
-+        if (conv == 'd' || conv == 'i') {
-+            std::string s = spec + (ll ? "lld" : "d");
-+            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (long long)bits);
-+            else snprintf(buf, sizeof(buf), s.c_str(), s32(bits));
-+            out += buf;
-+        } else if (conv == 'u' || conv == 'x' || conv == 'X' || conv == 'o') {
-+            std::string s = spec + (ll ? "ll" : "") + conv;
-+            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (unsigned long long)bits);
-+            else snprintf(buf, sizeof(buf), s.c_str(), (unsigned)(bits & 0xFFFFFFFFull));
-+            out += buf;
-+        } else if (std::string("feEgGaA").find(conv) != std::string::npos) {
-+            std::string s = spec + conv;
-+            snprintf(buf, sizeof(buf), s.c_str(), f64bits(bits));
-+            out += buf;
-+        } else if (conv == 'c') {
-+            out += (char)(bits & 0xFF);
-+        } else if (conv == 's') {
-+            out += length.find('l') != std::string::npos ? wcstr(bits) : cstr(bits);
-+        } else if (conv == 'p') {
-+            snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)bits);
-+            out += buf;
-+        } else if (conv == 'n') {
-+            if (bits) cpu.write_raw_int(bits, out.size(), 4);
-+        } else {
-+            out += '%'; out += conv;
-+        }
-+        i = j;
-+    }
-+    return out;
+ // ---- printf-family formatting over guest args (mirrors format_guest) ----
+ std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
++    return format_guest_impl(fmt, [&c](int i) { return c.arg(i); }, first);
 +}
-+
-+// ---- PE parsing / loading ----
-+namespace {
-+struct Section { uint32_t vsize, va, raw_size, raw_ptr, chars; };
-+struct Import { std::string dll, name; int ordinal; uint32_t iat_rva; };
-+uint16_t rd16(const std::vector<uint8_t>& d, size_t o) {
-+    return d[o] | (d[o + 1] << 8);
++std::string PeRuntime::format_guest_va(const std::string& fmt,
++                                       uint64_t va_list) {
++    return format_guest_impl(
++        fmt, [this, va_list](int i) {
++            return cpu.read_raw_int(va_list + i * 8, 8);
++        }, 0);
 +}
-+uint32_t rd32(const std::vector<uint8_t>& d, size_t o) {
-+    return rd16(d, o) | ((uint32_t)rd16(d, o + 2) << 16);
-+}
-+uint64_t rd64(const std::vector<uint8_t>& d, size_t o) {
-+    return rd32(d, o) | ((uint64_t)rd32(d, o + 4) << 32);
-+}
-+}  // namespace
-+
-+PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
-+                            std::optional<uint64_t> base_opt, bool run_entry) {
++std::string PeRuntime::format_guest_impl(
++    const std::string& fmt, const std::function<uint64_t(int)>& arg,
++    int first) {
+     std::string out;
+     int argi = first;
+     for (size_t i = 0; i < fmt.size();) {
+@@ -189,7 +1950,7 @@
+         if (j >= fmt.size()) break;
+         char conv = fmt[j++];
+         if (conv == '%') { out += '%'; i = j; continue; }
+-        uint64_t bits = c.arg(argi++);
++        uint64_t bits = arg(argi++);
+         char buf[512];
+         bool ll = length.find("ll") != std::string::npos || length == "z";
+         if (conv == 'd' || conv == 'i') {
+@@ -240,6 +2001,8 @@
+ 
+ PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
+                             std::optional<uint64_t> base_opt, bool run_entry) {
 +    loaded_ = true;  // Python: self.pe set before import resolution
 +    import_slots_.clear();
-+    if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
-+        throw std::runtime_error("not a PE (no MZ)");
-+    size_t pe_off = rd32(data, 0x3C);
-+    if (pe_off + 24 > data.size() || std::memcmp(&data[pe_off], "PE\0\0", 4))
-+        throw std::runtime_error("not a PE (no PE signature)");
-+    PeReport rep;
-+    rep.machine = rd16(data, pe_off + 4);
-+    int nsect = rd16(data, pe_off + 6);
-+    size_t opt = pe_off + 24;
-+    uint16_t opt_magic = rd16(data, opt);
-+    rep.is_64 = opt_magic == 0x20B;
-+    if (!rep.is_64) throw std::runtime_error("PE32 (32-bit) guest not supported");
-+    uint32_t entry_rva = rd32(data, opt + 16);
-+    uint64_t image_base = rd64(data, opt + 24);
-+    uint32_t size_image = rd32(data, opt + 56);
-+    size_t dirs = opt + 112;
-+    auto dir = [&](int i) {
-+        return std::pair<uint32_t, uint32_t>{rd32(data, dirs + 8 * i),
-+                                             rd32(data, dirs + 8 * i + 4)};
-+    };
-+    std::vector<Section> sects;
-+    size_t sect_off = opt + rd16(data, pe_off + 20);
-+    for (int i = 0; i < nsect; ++i) {
-+        size_t o = sect_off + 40 * i;
-+        sects.push_back({rd32(data, o + 8), rd32(data, o + 12),
-+                         rd32(data, o + 16), rd32(data, o + 20),
-+                         rd32(data, o + 36)});
-+    }
-+    auto rva_off = [&](uint32_t rva) -> size_t {
-+        for (auto& s : sects) {
-+            uint32_t span = std::max(s.vsize, s.raw_size);
-+            if (rva >= s.va && rva < s.va + span)
-+                return s.raw_ptr + (rva - s.va);
-+        }
-+        if (rva < 0x1000) return rva;
-+        throw std::runtime_error("RVA not in any section");
-+    };
-+    auto cstr_rva = [&](uint32_t rva) {
-+        size_t o = rva_off(rva);
-+        size_t e = o;
-+        while (e < data.size() && data[e]) ++e;
-+        return std::string((const char*)&data[o], e - o);
-+    };
-+    load_base = base_opt.value_or(image_base);
-+    rep.load_base = load_base;
-+    rep.entry = load_base + entry_rva;
-+    // map image
-+    std::vector<uint8_t> image(size_image, 0);
-+    size_t hdr = std::min<size_t>(data.size(), 0x1000);
-+    std::memcpy(image.data(), data.data(), hdr);
-+    for (auto& s : sects) {
-+        size_t n = std::min<size_t>(s.raw_size,
-+                                    data.size() > s.raw_ptr ? data.size() - s.raw_ptr : 0);
-+        if (s.va + n <= image.size())
-+            std::memcpy(&image[s.va], &data[s.raw_ptr], n);
-+    }
-+    // relocations
-+    int64_t delta = (int64_t)(load_base - image_base);
-+    auto [rel_rva, rel_size] = dir(5);
-+    if (delta && rel_rva) {
-+        size_t o = rva_off(rel_rva), end = o + rel_size;
-+        while (o + 8 <= end) {
-+            uint32_t page_rva = rd32(data, o), block = rd32(data, o + 4);
-+            if (block < 8) break;
-+            for (size_t k = o + 8; k + 2 <= o + block; k += 2) {
-+                uint16_t e = rd16(data, k);
-+                int type = e >> 12, off = e & 0xFFF;
-+                uint32_t at = page_rva + off;
-+                if (type == 10) {  // DIR64
-+                    uint64_t v;
-+                    std::memcpy(&v, &image[at], 8);
-+                    v += delta;
-+                    std::memcpy(&image[at], &v, 8);
-+                    rep.relocations_applied++;
-+                } else if (type == 3) {  // HIGHLOW
-+                    uint32_t v;
-+                    std::memcpy(&v, &image[at], 4);
-+                    v += (uint32_t)delta;
-+                    std::memcpy(&image[at], &v, 4);
-+                    rep.relocations_applied++;
-+                } else if (type != 0) {
-+                    throw std::runtime_error("unsupported relocation type");
-+                }
-+            }
-+            o += block;
-+        }
-+    }
-+    cpu.map_region(load_base, image.data(), image.size(), "rwx");
-+    // exports
-+    auto [exp_rva, exp_size] = dir(0);
-+    if (exp_rva) {
-+        size_t o = rva_off(exp_rva);
-+        uint32_t nfunc = rd32(data, o + 20), nname = rd32(data, o + 24);
-+        uint32_t funcs = rd32(data, o + 28), names = rd32(data, o + 32),
-+                 ords = rd32(data, o + 36);
-+        for (uint32_t i = 0; i < nname; ++i) {
-+            std::string nm = cstr_rva(rd32(data, rva_off(names) + 4 * i));
-+            uint16_t ord = rd16(data, rva_off(ords) + 2 * i);
-+            if (ord < nfunc)
-+                exports[nm] = load_base + rd32(data, rva_off(funcs) + 4 * ord);
-+        }
-+    }
-+    for (auto& kv : exports) rep.exports.push_back(kv.first);
-+    std::sort(rep.exports.begin(), rep.exports.end());
-+    // imports
-+    std::set<std::string> dlls;
-+    auto resolve_imports = [&](uint32_t desc_rva, bool delay) {
-+        if (!desc_rva) return;
-+        size_t desc = rva_off(desc_rva);
-+        while (true) {
-+            uint32_t name_rva, iat_rva, int_rva;
-+            uint32_t attrs = 0;
-+            if (delay) {
-+                attrs = rd32(data, desc);
-+                name_rva = rd32(data, desc + 4);
-+                iat_rva = rd32(data, desc + 12);
-+                int_rva = rd32(data, desc + 16);
-+                if (!name_rva && !iat_rva) break;
-+            } else {
-+                int_rva = rd32(data, desc);
-+                name_rva = rd32(data, desc + 12);
-+                iat_rva = rd32(data, desc + 16);
-+                if (!name_rva && !iat_rva) break;
-+                if (!int_rva) int_rva = iat_rva;
-             }
-             uint64_t vbase = delay && !(attrs & 1) ? image_base : 0;
-             std::string dll = cstr_rva(name_rva);
-@@ -376,76 +2127,2275 @@ PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
+     if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
+         throw std::runtime_error("not a PE (no MZ)");
+     size_t pe_off = rd32(data, 0x3C);
+@@ -376,7 +2139,10 @@
                  if (val & (1ull << 63)) ordinal = (int)(val & 0xFFFF);
                  else nm = cstr_rva((uint32_t)(val - vbase) + 2);
                  uint64_t stub = import_stub(dll, nm, ordinal);
@@ -2196,27 +1852,12 @@ index 4abe679..8b58cea 100644
 +                    import_slots_.push_back({dll, nm, ordinal, iat_addr});
                  rep.imports++;
              }
--            desc += delay ? 32 : 20;
-+            desc += delay ? 32 : 20;
-+        }
-+    };
-+    resolve_imports(dir(1).first, false);
-+    resolve_imports(dir(13).first, true);
-+    rep.import_dlls.assign(dlls.begin(), dlls.end());
-+    rep.missing_imports = missing_imports;
-+    // security cookie
-+    auto [lc_rva, lc_size] = dir(10);
-+    if (lc_rva && lc_size >= 96) {
-+        size_t o = rva_off(lc_rva);
-+        uint64_t cookie_ptr = rd64(data, o + 88);
-+        if (cookie_ptr) {
-+            uint64_t addr = cookie_ptr - image_base + load_base;
-+            uint64_t cur = cpu.read_raw_int(addr, 8);
-+            if (cur == 0 || cur == 0x2B992DDFA232ull)
-+                cpu.write_raw_int(addr, (0x9E3779B97F4A7C15ull ^ load_base) & 0x0000FFFFFFFFFFFFull, 8);
-+        }
-+    }
-+    auto [exc_rva, exc_size] = dir(3);
+             desc += delay ? 32 : 20;
+@@ -399,7 +2165,42 @@
+         }
+     }
+     auto [exc_rva, exc_size] = dir(3);
+-    if (exc_rva) rep.exception_entries = exc_size / 12;
 +    // .pdata for SEH/C++ exception dispatch (dispatcher.load_pdata)
 +    rep.exception_entries = dispatcher.load_pdata(exc_rva, exc_size);
 +    // TLS template setup (mirrors pe_runtime._setup_tls): allocate
@@ -2253,54 +1894,13 @@ index 4abe679..8b58cea 100644
 +            rep.tls_index = (int)index;
 +        }
 +    }
-+    // TLS callbacks
-+    std::vector<uint64_t> callbacks;
-+    auto [tls_rva, tls_size] = dir(9);
-+    if (tls_rva && tls_size >= 40) {
-+        size_t o = rva_off(tls_rva);
-+        uint64_t cb_va = rd64(data, o + 24);
-+        if (cb_va) {
-+            uint64_t addr = cb_va - image_base + load_base;
-+            for (int i = 0; i < 64; ++i) {
-+                uint64_t cb = cpu.read_raw_int(addr + 8 * i, 8);
-+                if (!cb) break;
-+                callbacks.push_back(cb >= image_base ? cb - image_base + load_base : cb);
-+            }
-+        }
-+    }
-+    rep.tls_callbacks = (int)callbacks.size();
-+    if (run_entry) {
-+        for (uint64_t cb : callbacks) call_guest(cb, {load_base, 1, 0});
-+        if (entry_rva) call_guest(load_base + entry_rva, {load_base, 1, 0});
-+    }
-+    return rep;
-+}
-+uint64_t PeRuntime::import_stub(const std::string& dll, const std::string& name,
-+                                int ordinal) {
-+    std::string label = dll + "!" + (name.empty() ? "#" + std::to_string(ordinal) : name);
-+    X86::HostFn impl;
-+    auto it = stubs_.find(name);
-+    if (it == stubs_.end() && !name.empty() && name[0] == '_')
-+        it = stubs_.find(name.substr(1));
-+    if (it == stubs_.end()) {
-+        missing_imports.push_back(label);
-+        bool strict = strict_imports;
-+        impl = [this, label, strict](X86& c, bool& has) -> int64_t {
-+            import_calls.push_back(label);
-+            if (strict) throw std::runtime_error("unimplemented import " + label);
-+            has = true;
-+            return 0;
-+        };
-+    } else {
-+        X86::HostFn base = it->second;
-+        impl = [this, label, base](X86& c, bool& has) -> int64_t {
-+            import_calls.push_back(label);
-+            return base(c, has);
-+        };
-+    }
-+    return register_host(label, impl);
-+}
-+
+     // TLS callbacks
+     std::vector<uint64_t> callbacks;
+     auto [tls_rva, tls_size] = dir(9);
+@@ -448,6 +2249,2167 @@
+     return register_host(label, impl);
+ }
+ 
 +// ---- Emulated OpenCL device (port of ../gpu_device.py) ----
 +// See pe_pf.h / editor/docs/AE_GPU_KERNEL_PATH.md.  This is not a
 +// real GPU: kernel registration is intercepted at the cl* C
@@ -2688,7 +2288,7 @@ index 4abe679..8b58cea 100644
 +                }
 +            }
 +            continue;  // #pragma / #include: no effect here
-         }
++        }
 +        body += line;
 +        body += '\n';
 +    }
@@ -2700,21 +2300,7 @@ index 4abe679..8b58cea 100644
 +    size_t n = s.size(), i = pos;
 +    auto digit = [&](size_t p) {
 +        return p < n && std::isdigit((unsigned char)s[p]);
-     };
--    resolve_imports(dir(1).first, false);
--    resolve_imports(dir(13).first, true);
--    rep.import_dlls.assign(dlls.begin(), dlls.end());
--    rep.missing_imports = missing_imports;
--    // security cookie
--    auto [lc_rva, lc_size] = dir(10);
--    if (lc_rva && lc_size >= 96) {
--        size_t o = rva_off(lc_rva);
--        uint64_t cookie_ptr = rd64(data, o + 88);
--        if (cookie_ptr) {
--            uint64_t addr = cookie_ptr - image_base + load_base;
--            uint64_t cur = cpu.read_raw_int(addr, 8);
--            if (cur == 0 || cur == 0x2B992DDFA232ull)
--                cpu.write_raw_int(addr, (0x9E3779B97F4A7C15ull ^ load_base) & 0x0000FFFFFFFFFFFFull, 8);
++    };
 +    if (s[i] == '0' && i + 2 < n && (s[i + 1] == 'x' || s[i + 1] == 'X') &&
 +        std::isxdigit((unsigned char)s[i + 2])) {
 +        i += 2;
@@ -2744,27 +2330,13 @@ index 4abe679..8b58cea 100644
 +            size_t q = j + 1;
 +            while (digit(q)) ++q;
 +            return float_suffix(exponent(q)) - pos;
-         }
++        }
 +        size_t q = exponent(j);
 +        if (q != j) return float_suffix(q) - pos;  // \d+exp f?
 +        while (j < n && (s[j] == 'u' || s[j] == 'U' || s[j] == 'l' ||
 +                         s[j] == 'L')) ++j;
 +        return j - pos;  // \d+[uUlL]*
-     }
--    auto [exc_rva, exc_size] = dir(3);
--    if (exc_rva) rep.exception_entries = exc_size / 12;
--    // TLS callbacks
--    std::vector<uint64_t> callbacks;
--    auto [tls_rva, tls_size] = dir(9);
--    if (tls_rva && tls_size >= 40) {
--        size_t o = rva_off(tls_rva);
--        uint64_t cb_va = rd64(data, o + 24);
--        if (cb_va) {
--            uint64_t addr = cb_va - image_base + load_base;
--            for (int i = 0; i < 64; ++i) {
--                uint64_t cb = cpu.read_raw_int(addr + 8 * i, 8);
--                if (!cb) break;
--                callbacks.push_back(cb >= image_base ? cb - image_base + load_base : cb);
++    }
 +    if (s[i] == '.' && digit(i + 1)) {  // \.\d+(exp)?f?
 +        size_t q = i + 1;
 +        while (digit(q)) ++q;
@@ -3897,7 +3469,7 @@ index 4abe679..8b58cea 100644
 +                it->second =
 +                    convert_value(kind_name(old.kind), updated);
 +                return node->kind == NodeKind::Pre ? it->second : old;
-             }
++            }
 +            case NodeKind::AssignExpr:
 +                return assign(node->kids[0], node->text,
 +                              expr(node->kids[1]));
@@ -4127,15 +3699,11 @@ index 4abe679..8b58cea 100644
 +            int64_t v;
 +            std::memcpy(&v, raw, 8);
 +            arg.i = v;
-         }
++        }
 +        arg.kind = param.type;
 +    } else {
 +        return cl::kInvalidArgValue;
-     }
--    rep.tls_callbacks = (int)callbacks.size();
--    if (run_entry) {
--        for (uint64_t cb : callbacks) call_guest(cb, {load_base, 1, 0});
--        if (entry_rva) call_guest(load_base + entry_rva, {load_base, 1, 0});
++    }
 +    kernel->args[(int)index] = arg;
 +    return cl::kSuccess;
 +}
@@ -4174,8 +3742,7 @@ index 4abe679..8b58cea 100644
 +                    ? mit->second.mem.get()
 +                    : nullptr;
 +        }
-     }
--    return rep;
++    }
 +    GpuDispatch record;
 +    record.kernel = kernel->name;
 +    record.global_size = global_size;
@@ -4207,29 +3774,7 @@ index 4abe679..8b58cea 100644
 +    record.executed = true;
 +    dispatches.push_back(record);
 +    return cl::kSuccess;
- }
--uint64_t PeRuntime::import_stub(const std::string& dll, const std::string& name,
--                                int ordinal) {
--    std::string label = dll + "!" + (name.empty() ? "#" + std::to_string(ordinal) : name);
--    X86::HostFn impl;
--    auto it = stubs_.find(name);
--    if (it == stubs_.end() && !name.empty() && name[0] == '_')
--        it = stubs_.find(name.substr(1));
--    if (it == stubs_.end()) {
--        missing_imports.push_back(label);
--        bool strict = strict_imports;
--        impl = [this, label, strict](X86& c, bool& has) -> int64_t {
--            import_calls.push_back(label);
--            if (strict) throw std::runtime_error("unimplemented import " + label);
--            has = true;
--            return 0;
--        };
--    } else {
--        X86::HostFn base = it->second;
--        impl = [this, label, base](X86& c, bool& has) -> int64_t {
--            import_calls.push_back(label);
--            return base(c, has);
--        };
++}
 +EmulatedDeviceReport EmulatedOpenCLDevice::report() const {
 +    EmulatedDeviceReport r;
 +    r.framework = "OPENCL";
@@ -4251,8 +3796,7 @@ index 4abe679..8b58cea 100644
 +    try {
 +        keep = shared_from_this();
 +    } catch (const std::bad_weak_ptr&) {
-     }
--    return register_host(label, impl);
++    }
 +    PeRuntime* rt = &runtime;
 +    auto guest_cstr = [rt](uint64_t addr, size_t limit = 1 << 20) {
 +        // Chunked: guest memory is sparse, a single 1 MiB read
@@ -4516,10 +4060,12 @@ index 4abe679..8b58cea 100644
 +       });
 +    for (auto& kv : table) runtime.register_import(kv.first, kv.second);
 +    imports_installed = true;
- }
- 
++}
++
  // ---- WinAPI / CRT stubs (mirrors pe_runtime._build_stubs) ----
-@@ -489,12 +4439,21 @@ void PeRuntime::build_stubs() {
+ void PeRuntime::build_stubs() {
+     auto& S = stubs_;
+@@ -489,11 +4451,20 @@
          uint64_t old = c.arg(2), size = c.arg(3);
          uint64_t addr = alloc(size);
          if (old) {
@@ -4532,17 +4078,72 @@ index 4abe679..8b58cea 100644
              free_mem(old);
          }
          return (int64_t)addr;
-     };
++    };
 +    S["HeapSize"] = [this](X86& c, bool& h) {
 +
 +        h = true;
 +        auto it = alloc_sizes_.find(c.arg(2));
 +        return (int64_t)(it == alloc_sizes_.end() ? -1 : (int64_t)it->second);
-+    };
+     };
      S["GetProcessHeap"] = ret(0x1000);
      S["HeapCreate"] = ret(0x1000);
-     S["HeapDestroy"] = ret(1);
-@@ -746,7 +4705,50 @@ void PeRuntime::build_stubs() {
+@@ -544,7 +4515,29 @@
+         h = true; return (int64_t)c.arg(0);
+     };
+     S["strcpy"] = strcpy_impl;
+-    S["strcpy_s"] = strcpy_impl;
++    // Secure CRT: strcpy_s(dst, dst_size, src) and
++    // strncpy_s(dst, dst_size, src, count).  strncpy_s was
++    // missing entirely, so a guest copying parameter names with
++    // it (MSX1PaletteQuantizer PF_ADD_PARAM) got empty names;
++    // strcpy_s read the size argument as the source pointer.
++    auto strcpy_s_impl = [this](X86& c, bool& h) {
++        uint64_t dst = c.arg(0), dst_size = c.arg(1);
++        if (!dst || !dst_size) { h = true; return (int64_t)22; }
++        std::string s = cstr(c.arg(2), 1 << 20);
++        if (s.size() > dst_size - 1) s.resize(dst_size - 1);
++        cpu.write(dst, (const uint8_t*)s.c_str(), s.size() + 1);
++        h = true; return (int64_t)0;
++    };
++    S["strcpy_s"] = strcpy_s_impl;
++    S["strncpy_s"] = [this](X86& c, bool& h) {
++        uint64_t dst = c.arg(0), dst_size = c.arg(1), count = c.arg(3);
++        if (!dst || !dst_size) { h = true; return (int64_t)22; }
++        std::string s = cstr(c.arg(2), 1 << 20);
++        if (s.size() > count) s.resize(count);
++        if (s.size() > dst_size - 1) s.resize(dst_size - 1);
++        cpu.write(dst, (const uint8_t*)s.c_str(), s.size() + 1);
++        h = true; return (int64_t)0;
++    };
+     S["strncpy"] = [this](X86& c, bool& h) {
+         std::string s = cstr(c.arg(1), 1 << 20);
+         uint64_t n = c.arg(2);
+@@ -687,6 +4680,12 @@
+             h = false; return (int64_t)0;
+         };
+     };
++    auto math2f = [](double (*fn)(double, double)) {
++        return [fn](X86& c, bool& h) {
++            c.set_return_f32((float)fn(c.arg_f32(0), c.arg_f32(1)));
++            h = false; return (int64_t)0;
++        };
++    };
+     using D1 = double (*)(double);
+     using D2 = double (*)(double, double);
+     const std::pair<const char*, D1> m1[] = {
+@@ -708,7 +4707,10 @@
+         {"hypot", std::hypot}, {"fmin", std::fmin}, {"fmax", std::fmax},
+         {"copysign", std::copysign},
+     };
+-    for (auto& kv : m2) S[kv.first] = math2(kv.second);
++    for (auto& kv : m2) {
++        S[kv.first] = math2(kv.second);
++        S[std::string(kv.first) + "f"] = math2f(kv.second);
++    }
+     S["ldexp"] = [](X86& c, bool& h) {
+         c.set_return_f64(std::ldexp(c.arg_f64(0), s32(c.arg(1))));
+         h = false; return (int64_t)0;
+@@ -746,7 +4748,82 @@
      S["_exit"] = S["exit"];
      S["abort"] = [](X86&, bool&) -> int64_t { throw GuestExit(3); };
      S["atexit"] = [this](X86& c, bool& h) { atexit_.push_back(c.arg(0)); h = true; return 0; };
@@ -4553,6 +4154,38 @@ index 4abe679..8b58cea 100644
 +        h = true; return (int64_t)c.arg(0);
 +    };
 +    S["_register_thread_local_exe_atexit_callback"] = S["atexit"];
++    // UCRT onexit table + misc (MSX1PaletteQuantizer imports).
++    S["_initialize_onexit_table"] = [this](X86& c, bool& h) {
++        if (c.arg(0)) cpu.write(c.arg(0), std::vector<uint8_t>(24, 0).data(), 24);
++        h = true; return 0;
++    };
++    S["_register_onexit_function"] = [this](X86& c, bool& h) {
++        atexit_.push_back(c.arg(1));
++        h = true; return 0;
++    };
++    S["_execute_onexit_table"] = [this](X86&, bool& h) {
++        run_atexit();
++        h = true; return 0;
++    };
++    S["_cexit"] = S["_execute_onexit_table"];
++    S["DisableThreadLibraryCalls"] = ret(1);
++    S["__std_type_info_destroy_list"] = ret(0);
++    S["_seh_filter_dll"] = ret(0);  // EXCEPTION_CONTINUE_SEARCH
++    S["?_Random_device@std@@YAIXZ"] = [this](X86&, bool& h) {
++        static uint32_t state = 0x9E3779B9u;
++        state ^= state << 13;
++        state ^= state >> 17;
++        state ^= state << 5;
++        h = true; return (int64_t)state;
++    };
++    S["__stdio_common_vsprintf"] = [this](X86& c, bool& h) {
++        // (options, buffer, count, format, locale, va_list)
++        std::string s = format_guest_va(cstr(c.arg(3)), c.arg(5));
++        uint64_t cap = c.arg(2);
++        if (cap && s.size() > cap - 1) s.resize(cap - 1);
++        cpu.write(c.arg(1), (const uint8_t*)s.c_str(), s.size() + 1);
++        h = true; return (int64_t)s.size();
++    };
 +    S["_initterm"] = [this](X86& c, bool& h) {
 +        for (uint64_t at = c.arg(0); at < c.arg(1); at += 8) {
 +            uint64_t fn = cpu.read_int(at, 8);
@@ -4594,7 +4227,7 @@ index 4abe679..8b58cea 100644
      // setjmp/longjmp: buffer holds rip/rsp/regs snapshot
      S["setjmp"] = S["_setjmp"] = [this](X86& c, bool& h) {
          uint64_t buf = c.arg(0);
-@@ -791,18 +4793,20 @@ void PeRuntime::build_stubs() {
+@@ -791,18 +4868,20 @@
      S["GetSystemInfo"] = [this](X86& c, bool& h) {
          uint64_t p = c.arg(0);
          if (p) {
@@ -4622,7 +4255,7 @@ index 4abe679..8b58cea 100644
          uint64_t cap = c.arg(2);
          size_t n = std::min<size_t>(s.size(), cap ? cap - 1 : 0);
          if (c.arg(1) && cap) {
-@@ -811,10 +4815,33 @@ void PeRuntime::build_stubs() {
+@@ -811,10 +4890,33 @@
          }
          h = true; return (int64_t)n;
      };
@@ -4659,12 +4292,20 @@ index 4abe679..8b58cea 100644
      S["OutputDebugStringA"] = [this](X86& c, bool& h) {
          debug_output.push_back(cstr(c.arg(0)));
          h = true; return 0;
-@@ -824,26 +4851,83 @@ void PeRuntime::build_stubs() {
+@@ -824,26 +4926,83 @@
          h = true; return 0;
      };
      S["IsDebuggerPresent"] = ret(0);
 -    S["RaiseException"] = [](X86& c, bool&) -> int64_t {
 -        throw Trap("RaiseException", c.rip);
+-    };
+-    S["RtlUnwind"] = ret(0);
+-    S["RtlLookupFunctionEntry"] = ret(0);
+-    S["__CxxFrameHandler3"] = ret(0);
+-    S["_CxxThrowException"] = [](X86& c, bool&) -> int64_t {
+-        throw Trap("CxxThrowException", c.rip);
+-    };
+-    for (const char* n : {"_initterm", "_initterm_e", "__security_init_cookie",
 +    // SEH / C++ exceptions (seh.py + pe_runtime.py): real dispatch
 +    // over .pdata, host language handlers, vectored handlers.
 +    S["RaiseException"] = [this](X86& c, bool&) -> int64_t {
@@ -4720,16 +4361,10 @@ index 4abe679..8b58cea 100644
 +    S["RtlCaptureContext"] = [this](X86& c, bool& h) {
 +        rtl_capture_context(c);
 +        h = true; return 0;
-     };
--    S["RtlUnwind"] = ret(0);
--    S["RtlLookupFunctionEntry"] = ret(0);
--    S["__CxxFrameHandler3"] = ret(0);
--    S["_CxxThrowException"] = [](X86& c, bool&) -> int64_t {
--        throw Trap("CxxThrowException", c.rip);
++    };
 +    S["RtlLookupFunctionEntry"] = [this](X86& c, bool& h) {
 +        h = true; return (int64_t)rtl_lookup_function_entry(c);
-     };
--    for (const char* n : {"_initterm", "_initterm_e", "__security_init_cookie",
++    };
 +    S["RtlVirtualUnwind"] = [this](X86& c, bool& h) {
 +        h = true; return (int64_t)rtl_virtual_unwind(c);
 +    };
@@ -4753,7 +4388,7 @@ index 4abe679..8b58cea 100644
                            "_guard_check_icall", "_guard_dispatch_icall"})
          if (!S.count(n)) S[n] = ret(0);
      // sync / TLS / interlocked
-@@ -943,19 +5027,61 @@ void PeRuntime::build_stubs() {
+@@ -943,19 +5102,61 @@
      S["FormatMessageA"] = ret(0);
      S["FormatMessageW"] = ret(0);
      S["MultiByteToWideChar"] = [this](X86& c, bool& h) {
@@ -4824,7 +4459,7 @@ index 4abe679..8b58cea 100644
          h = true; return need;
      };
      S["CharUpperA"] = [](X86& c, bool& h) { h = true; return (int64_t)c.arg(0); };
-@@ -964,6 +5090,141 @@ void PeRuntime::build_stubs() {
+@@ -964,6 +5165,141 @@
      S["lstrcmpiA"] = strcmp_impl;
      S["wsprintfA"] = S["sprintf"];
      S["wvsprintfA"] = S["sprintf"];
@@ -4966,7 +4601,7 @@ index 4abe679..8b58cea 100644
  }
  
  // ---- PF host (mirrors native_host.py + pf_abi.py) ----
-@@ -973,8 +5234,8 @@ constexpr int kInUtils = 176, kInEffectRef = 184, kInQuality = 192,
+@@ -973,8 +5309,8 @@
                kInVersion = 196, kInApplId = 204, kInNumParams = 208,
                kInCurrentTime = 224, kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
                kInTimeScale = 240, kInWidth = 252, kInHeight = 256,
@@ -4977,7 +4612,7 @@ index 4abe679..8b58cea 100644
                kInPicaBasic = 384;
  // PF_OutData offsets
  constexpr int kOutMyVersion = 0, kOutName = 4, kOutGlobal = 40,
-@@ -1000,8 +5261,14 @@ const std::map<std::string, int>& cmd_map() {
+@@ -1000,8 +5336,14 @@
          {"AUDIO_SETUP", 20}, {"AUDIO_SETDOWN", 21},
          {"ARBITRARY_CALLBACK", 22}, {"SMART_PRE_RENDER", 23},
          {"SMART_RENDER", 24}, {"GET_FLATTENED_SEQUENCE_DATA", 25},
@@ -4994,7 +4629,7 @@ index 4abe679..8b58cea 100644
      return m;
  }
  }  // namespace
-@@ -1016,8 +5283,39 @@ std::string GuestParam::type_name() const {
+@@ -1016,8 +5358,39 @@
      return "TYPE_" + std::to_string(param_type);
  }
  
@@ -5035,7 +4670,133 @@ index 4abe679..8b58cea 100644
      GuestParam input;
      input.name = "Input";
      input.param_type = 0;
-@@ -1100,7 +5398,16 @@ void NativeAeHost::build_callbacks() {
+@@ -1047,6 +5420,54 @@
+         has = true;
+         return retv;
+     };
++}
++int64_t NativeAeHost::iterate_impl(X86& c, bool& h, int pixel_size,
++                                   int arg_shift) {
++    auto fields = [this](uint64_t a) {
++        return std::array<uint64_t, 4>{
++            rt.cpu.read_raw_int(a + kLayerData, 8),
++            rt.cpu.read_raw_int(a + kLayerRowbytes, 4),
++            rt.cpu.read_raw_int(a + kLayerWidth, 4),
++            rt.cpu.read_raw_int(a + kLayerHeight, 4)};
++    };
++    auto src = fields(c.arg(3));
++    auto dst = fields(c.arg(7 + arg_shift));
++    int x0 = 0, y0 = 0, x1 = (int)dst[2], y1 = (int)dst[3];
++    if (c.arg(4)) {
++        x0 = s32(rt.cpu.read_raw_int(c.arg(4), 4));
++        y0 = s32(rt.cpu.read_raw_int(c.arg(4) + 4, 4));
++        x1 = s32(rt.cpu.read_raw_int(c.arg(4) + 8, 4));
++        y1 = s32(rt.cpu.read_raw_int(c.arg(4) + 12, 4));
++    }
++    int ox = 0, oy = 0;
++    if (arg_shift && c.arg(5)) {
++        ox = s32(rt.cpu.read_raw_int(c.arg(5), 4));
++        oy = s32(rt.cpu.read_raw_int(c.arg(5) + 4, 4));
++    }
++    uint64_t in_px = rt.alloc(pixel_size), out_px = rt.alloc(pixel_size);
++    h = true;
++    for (int y = std::max(y0, 0); y < std::min(y1, (int)dst[3]); ++y) {
++        int sy = std::min(std::max(y - oy, 0),
++                          std::max((int)src[3] - 1, 0));
++        for (int x = std::max(x0, 0); x < std::min(x1, (int)dst[2]); ++x) {
++            int sx = std::min(std::max(x - ox, 0),
++                              std::max((int)src[2] - 1, 0));
++            uint64_t s_off = src[0] + sy * src[1] + sx * pixel_size;
++            auto px = rt.cpu.read(s_off, pixel_size);
++            rt.cpu.write(in_px, px.data(), pixel_size);
++            rt.cpu.write(out_px, px.data(), pixel_size);
++            uint64_t err = rt.call_guest(
++                c.arg(6 + arg_shift),
++                {c.arg(5 + arg_shift), (uint64_t)x, (uint64_t)y,
++                 in_px, out_px});
++            if (err & 0xFFFFFFFFull)
++                return (int64_t)(err & 0xFFFFFFFFull);
++            auto opx = rt.cpu.read(out_px, pixel_size);
++            rt.cpu.write(dst[0] + y * dst[1] + x * pixel_size,
++                         opx.data(), pixel_size);
++        }
++    }
++    return (int64_t)0;
+ }
+ void NativeAeHost::build_callbacks() {
+     std::vector<X86::HostFn> inter(22);
+@@ -1089,6 +5510,70 @@
+             h = true;
+             return (int64_t)0;
+         });
++    // PF_UtilCallbacks field order: ... iterate=11,
++    // iterate_origin=16, embedded PF_ANSICallbacks at 26
++    // (atan..tan, sprintf=41, strcpy=42, asin=43, acos=44).
++    // A real guest (MSX1PaletteQuantizer) writes its ABOUT text
++    // through ansi.sprintf; with a stub it stayed empty.
++    utils[11] = [this](X86& c, bool& h) {
++        utils_calls.push_back(11);
++        return iterate_impl(c, h, 4, 0);
++    };
++    utils[16] = [this](X86& c, bool& h) {
++        utils_calls.push_back(16);
++        return iterate_impl(c, h, 4, 1);
++    };
++    {
++        using D1 = double (*)(double);
++        using D2 = double (*)(double, double);
++        auto m1 = [this](int idx, D1 fn) {
++            return [this, idx, fn](X86& c, bool& h) {
++                utils_calls.push_back(idx);
++                c.set_return_f64(fn(c.arg_f64(0)));
++                h = false;
++                return (int64_t)0;
++            };
++        };
++        auto m2 = [this](int idx, D2 fn) {
++            return [this, idx, fn](X86& c, bool& h) {
++                utils_calls.push_back(idx);
++                c.set_return_f64(fn(c.arg_f64(0), c.arg_f64(1)));
++                h = false;
++                return (int64_t)0;
++            };
++        };
++        utils[26] = m1(26, std::atan);
++        utils[27] = m2(27, std::atan2);
++        utils[28] = m1(28, std::ceil);
++        utils[29] = m1(29, std::cos);
++        utils[30] = m1(30, std::exp);
++        utils[31] = m1(31, std::fabs);
++        utils[32] = m1(32, std::floor);
++        utils[33] = m2(33, std::fmod);
++        utils[34] = m2(34, std::hypot);
++        utils[35] = m1(35, std::log);
++        utils[36] = m1(36, std::log10);
++        utils[37] = m2(37, std::pow);
++        utils[38] = m1(38, std::sin);
++        utils[39] = m1(39, std::sqrt);
++        utils[40] = m1(40, std::tan);
++        utils[43] = m1(43, std::asin);
++        utils[44] = m1(44, std::acos);
++    }
++    utils[41] = [this](X86& c, bool& h) {  // ansi.sprintf
++        utils_calls.push_back(41);
++        std::string s = rt.format_guest(rt.cstr(c.arg(1)), c, 2);
++        rt.cpu.write(c.arg(0), (const uint8_t*)s.c_str(), s.size() + 1);
++        h = true;
++        return (int64_t)s.size();
++    };
++    utils[42] = [this](X86& c, bool& h) {  // ansi.strcpy
++        utils_calls.push_back(42);
++        std::string s = rt.cstr(c.arg(1), 4096);
++        rt.cpu.write(c.arg(0), (const uint8_t*)s.c_str(), s.size() + 1);
++        h = true;
++        return (int64_t)c.arg(0);
++    };
+     utils_addr_ = table(utils, "utils");
+     std::vector<X86::HostFn> basic(7);
+     basic[0] = [this](X86& c, bool& h) {  // AcquireSuite
+@@ -1100,7 +5585,16 @@
          if (it == suites_.end())
              for (auto& kv : suites_)
                  if (kv.first.first == name) { it = suites_.find(kv.first); break; }
@@ -5052,11 +4813,72 @@ index 4abe679..8b58cea 100644
              missing_suites.push_back(name + " v" + std::to_string(version));
              rt.cpu.write_raw_int(out_pp, 0, 8);
              return (int64_t)1;
-@@ -1235,7 +5542,83 @@ void NativeAeHost::register_suites() {
-     }
-     reg({{"PF Iterate 16 Suite", 1}, {"PF Iterate 16 Suite", 2}},
-         stubs("Iterate16", 4));
+@@ -1191,51 +5685,107 @@
+         stubs("ParamUtils", 8));
+     auto iterate = [this](int pixel_size) {
+         return [this, pixel_size](X86& c, bool& h) {
+-            auto fields = [this](uint64_t a) {
+-                return std::array<uint64_t, 4>{
+-                    rt.cpu.read_raw_int(a + kLayerData, 8),
+-                    rt.cpu.read_raw_int(a + kLayerRowbytes, 4),
+-                    rt.cpu.read_raw_int(a + kLayerWidth, 4),
+-                    rt.cpu.read_raw_int(a + kLayerHeight, 4)};
+-            };
+-            auto src = fields(c.arg(3));
+-            auto dst = fields(c.arg(7));
+-            int x0 = 0, y0 = 0, x1 = (int)dst[2], y1 = (int)dst[3];
+-            if (c.arg(4)) {
+-                x0 = s32(rt.cpu.read_raw_int(c.arg(4), 4));
+-                y0 = s32(rt.cpu.read_raw_int(c.arg(4) + 4, 4));
+-                x1 = s32(rt.cpu.read_raw_int(c.arg(4) + 8, 4));
+-                y1 = s32(rt.cpu.read_raw_int(c.arg(4) + 12, 4));
+-            }
+-            uint64_t in_px = rt.alloc(pixel_size), out_px = rt.alloc(pixel_size);
+-            h = true;
+-            for (int y = std::max(y0, 0); y < std::min(y1, (int)dst[3]); ++y)
+-                for (int x = std::max(x0, 0); x < std::min(x1, (int)dst[2]); ++x) {
+-                    uint64_t s_off = src[0] + y * src[1] + x * pixel_size;
+-                    auto px = rt.cpu.read(s_off, pixel_size);
+-                    rt.cpu.write(in_px, px.data(), pixel_size);
+-                    rt.cpu.write(out_px, px.data(), pixel_size);
+-                    uint64_t err = rt.call_guest(
+-                        c.arg(6), {c.arg(5), (uint64_t)x, (uint64_t)y, in_px, out_px});
+-                    if (err & 0xFFFFFFFFull) return (int64_t)(err & 0xFFFFFFFFull);
+-                    auto opx = rt.cpu.read(out_px, pixel_size);
+-                    rt.cpu.write(dst[0] + y * dst[1] + x * pixel_size,
+-                                 opx.data(), pixel_size);
+-                }
+-            return (int64_t)0;
++            return iterate_impl(c, h, pixel_size, 0);
+         };
+     };
+     {
++        // Suite names are case-sensitive and inconsistent in
++        // the SDK: "PF Iterate8 Suite" but "PF iterate16
++        // Suite" / "PF iterateFloat Suite".  Invented names
++        // kept as aliases for our own samples.  (A real guest,
++        // MSX1PaletteQuantizer, acquires PF_Iterate8Suite2.)
+         auto v = stubs("Iterate", 6);
+         v[0] = iterate(4);
+-        reg({{"PF Iterate Suite", 1}, {"PF Iterate Suite", 2}}, v);
++        reg({{"PF Iterate8 Suite", 1}, {"PF Iterate8 Suite", 2},
++             {"PF Iterate Suite", 1}, {"PF Iterate Suite", 2}}, v);
+         auto vf = stubs("IterateFloat", 4);
+         vf[0] = iterate(16);
+-        reg({{"PF Iterate Float Suite", 1}}, vf);
+-    }
+-    reg({{"PF Iterate 16 Suite", 1}, {"PF Iterate 16 Suite", 2}},
+-        stubs("Iterate16", 4));
 -    reg({{"PF World Suite", 1}, {"PF World Suite", 2}},
++        reg({{"PF iterateFloat Suite", 1},
++             {"PF iterateFloat Suite", 2},
++             {"PF Iterate Float Suite", 1}}, vf);
++        auto v16 = stubs("Iterate16", 4);
++        v16[0] = iterate(8);
++        reg({{"PF iterate16 Suite", 1}, {"PF iterate16 Suite", 2},
++             {"PF Iterate 16 Suite", 1},
++             {"PF Iterate 16 Suite", 2}}, v16);
++    }
 +    auto dispose_world = [this](X86& c, bool& h) {
 +        uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
 +        if (data) rt.free_mem(data);
@@ -5137,15 +4959,25 @@ index 4abe679..8b58cea 100644
          {[this](X86& c, bool& h) {  // new_world
               int w = s32(c.arg(1)), ht = s32(c.arg(2));
               int rb = w * 16;
-@@ -1243,43 +5626,29 @@ void NativeAeHost::register_suites() {
+@@ -1243,43 +5793,29 @@
               write_layer_def(c.arg(4), data, w, ht, rb, 3);
               h = true; return (int64_t)0;
           },
 -         [this](X86& c, bool& h) {
 -             uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
 -             if (data) rt.free_mem(data);
--             h = true; return (int64_t)0;
--         },
++         dispose_world});
++    reg({{"PF World Suite", 2}},
++        {[this](X86& c, bool& h) {  // PF_NewWorld
++             int w = s32(c.arg(1)), ht = s32(c.arg(2));
++             uint32_t fmt = (uint32_t)c.arg(4);
++             int px = fmt == 0x62677261 ? 4 : fmt == 0x36316561 ? 8 : 16;
++             int rb = w * px;
++             uint64_t data = rt.alloc(std::max(1, rb * ht));
++             write_layer_def(c.arg(5), data, w, ht, rb,
++                             (px > 4 ? 1 : 0) | 2);
+              h = true; return (int64_t)0;
+          },
 -         [this](X86& c, bool& h) {  // copy_world
 -             uint64_t s = c.arg(1), d = c.arg(2);
 -             int rows = std::min(s32(rt.cpu.read_raw_int(s + kLayerHeight, 4)),
@@ -5160,18 +4992,17 @@ index 4abe679..8b58cea 100644
 -                                  y * s32(rt.cpu.read_raw_int(d + kLayerRowbytes, 4)),
 -                              row.data(), n);
 -             }
-+         dispose_world});
-+    reg({{"PF World Suite", 2}},
-+        {[this](X86& c, bool& h) {  // PF_NewWorld
-+             int w = s32(c.arg(1)), ht = s32(c.arg(2));
-+             uint32_t fmt = (uint32_t)c.arg(4);
-+             int px = fmt == 0x62677261 ? 4 : fmt == 0x36316561 ? 8 : 16;
-+             int rb = w * px;
-+             uint64_t data = rt.alloc(std::max(1, rb * ht));
-+             write_layer_def(c.arg(5), data, w, ht, rb,
-+                             (px > 4 ? 1 : 0) | 2);
++         dispose_world,
++         [this](X86& c, bool& h) {  // PF_GetPixelFormat
++             int rb = s32(rt.cpu.read_raw_int(c.arg(0) + kLayerRowbytes, 4));
++             int w = std::max(1, s32(rt.cpu.read_raw_int(
++                                     c.arg(0) + kLayerWidth, 4)));
++             int px = rb / w;
++             uint32_t fmt = px == 4 ? 0x62677261
++                            : px == 8 ? 0x36316561 : 0x32336561;
++             if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
               h = true; return (int64_t)0;
-          },
+-         },
 -         [this](X86& c, bool& h) {  // fill_world (8bpc approx)
 -             uint64_t w = c.arg(3);
 -             int rb = s32(rt.cpu.read_raw_int(w + kLayerRowbytes, 4));
@@ -5185,23 +5016,14 @@ index 4abe679..8b58cea 100644
 -             for (int y = 0; y < ht; ++y)
 -                 rt.cpu.write(rt.cpu.read_raw_int(w + kLayerData, 8) + y * rb,
 -                              row.data(), rb);
-+         dispose_world,
-+         [this](X86& c, bool& h) {  // PF_GetPixelFormat
-+             int rb = s32(rt.cpu.read_raw_int(c.arg(0) + kLayerRowbytes, 4));
-+             int w = std::max(1, s32(rt.cpu.read_raw_int(
-+                                     c.arg(0) + kLayerWidth, 4)));
-+             int px = rb / w;
-+             uint32_t fmt = px == 4 ? 0x62677261
-+                            : px == 8 ? 0x36316561 : 0x32336561;
-+             if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
-              h = true; return (int64_t)0;
+-             h = true; return (int64_t)0;
 -         },
 -         stub("World[4]"), stub("World[5]")});
 +         }});
      auto pixel_data = [this](X86& c, bool& h) {
          rt.cpu.write_raw_int(c.arg(1),
                               rt.cpu.read_raw_int(c.arg(0) + kLayerData, 8), 8);
-@@ -1319,6 +5688,151 @@ void NativeAeHost::register_suites() {
+@@ -1319,6 +5855,151 @@
                               "PF Effect Custom UI Suite", "PF Path Data Suite",
                               "PF Path Query Suite", "PF Color Param Suite"})
          reg({{name, 1}, {name, 2}}, stubs(name, 12));
@@ -5353,7 +5175,7 @@ index 4abe679..8b58cea 100644
  }
  GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
      GuestParam p;
-@@ -1358,9 +5872,9 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
+@@ -1358,9 +6039,9 @@
          p.has_value = true;
      } else if (t == "POPUP") {
          p.value = s32(rt.cpu.read_raw_int(u + 0, 4));
@@ -5365,7 +5187,7 @@ index 4abe679..8b58cea 100644
          if (names_p) p.names = rt.cstr(names_p, 512);
          p.has_value = true;
      } else if (t == "ANGLE") {
-@@ -1424,8 +5938,8 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
+@@ -1424,8 +6105,8 @@
          rt.cpu.write_raw_int(u + 1, p.dephault ? 1 : 0, 1);
      } else if (t == "POPUP") {
          rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)v, 4);
@@ -5376,7 +5198,7 @@ index 4abe679..8b58cea 100644
      } else if (t == "ANGLE") {
          rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
          rt.cpu.write_raw_int(u + 4, (uint32_t)(int32_t)(p.dephault * 65536), 4);
-@@ -1489,8 +6003,8 @@ void NativeAeHost::refresh_in_data() {
+@@ -1489,8 +6170,8 @@
      w32(kInTimeScale, 30);
      w32(kInWidth, (uint32_t)width);
      w32(kInHeight, (uint32_t)height);
@@ -5387,7 +5209,7 @@ index 4abe679..8b58cea 100644
      for (int off : {kInDownX, kInDownY, kInPar}) {
          w32(off, 1);
          w32(off + 4, 1);
-@@ -1527,6 +6041,14 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
+@@ -1527,6 +6208,14 @@
                           uint64_t extra) {
      auto it = cmd_map().find(cmd_name);
      if (it == cmd_map().end()) throw std::runtime_error("unknown PF cmd " + cmd_name);
@@ -5402,13 +5224,14 @@ index 4abe679..8b58cea 100644
      int cmd = it->second;
      if (cmd_name == "PARAMS_SETUP") {
          params.resize(1);
-@@ -1548,6 +6070,14 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
+@@ -1548,6 +6237,15 @@
      collecting_ = false;
      call_log.push_back(cmd_name);
      read_out_data();
 +    if (cmd_name == "GLOBAL_SETUP" ||
 +        cmd_name == "QUERY_DYNAMIC_FLAGS") {
 +        global_out_flags2 = out.out_flags2;
++        global_setup_done_ = true;
 +        gpu_declared_f32 =
 +            out.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
 +        gpu_declared_directx =
@@ -5417,7 +5240,7 @@ index 4abe679..8b58cea 100644
      if (err & 0xFFFFFFFFull)
          throw std::runtime_error("guest EffectMain PF_Err " +
                                   std::to_string(err & 0xFFFFFFFFull) +
-@@ -1558,7 +6088,104 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
+@@ -1558,7 +6256,105 @@
      return out;
  }
  std::string NativeAeHost::about() { return send("ABOUT").return_msg; }
@@ -5425,6 +5248,7 @@ index 4abe679..8b58cea 100644
 +PfOut NativeAeHost::global_setup() {
 +    PfOut o = send("GLOBAL_SETUP");
 +    global_out_flags2 = o.out_flags2;
++    global_setup_done_ = true;
 +    gpu_declared_f32 = o.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
 +    gpu_declared_directx =
 +        o.out_flags2 & pf::kOutFlag2SupportsDirectxRendering;
@@ -5523,7 +5347,7 @@ index 4abe679..8b58cea 100644
  const std::vector<GuestParam>& NativeAeHost::params_setup() {
      send("PARAMS_SETUP");
      return params;
-@@ -1593,27 +6220,261 @@ void NativeAeHost::set_param_at(int index, const double v[4]) {
+@@ -1593,27 +6389,261 @@
      }
      p.has_value = true;
  }
@@ -5536,11 +5360,14 @@ index 4abe679..8b58cea 100644
 +    // (checkout_layer_pixels/checkout_output).  Layouts measured
 +    // against the real Flinch .aex (see native_host.py smart_render
 +    // for the field-by-field notes).
-+    width = w;
-+    height = h;
+     width = w;
+     height = h;
+-    int rowbytes = w * 16;
 +    int rowbytes = w * px_size;
-+    uint64_t in_data = rt.alloc(rowbytes * h);
-+    uint64_t out_data = rt.alloc(rowbytes * h);
+     uint64_t in_data = rt.alloc(rowbytes * h);
+     uint64_t out_data = rt.alloc(rowbytes * h);
+-    rt.cpu.write(in_data, (const uint8_t*)pixels.data(),
+-                 std::min<size_t>(pixels.size() * 4, rowbytes * h));
 +    rt.cpu.write(in_data, data,
 +                 std::min<size_t>(size, (size_t)rowbytes * h));
 +    // Emulated-GPU mode: offer the device before pre-render if
@@ -5764,14 +5591,11 @@ index 4abe679..8b58cea 100644
 +std::vector<uint8_t> NativeAeHost::legacy_render_raw(
 +        const uint8_t* data, size_t size, int w, int h, int px_size,
 +        int world_flags) {
-     width = w;
-     height = h;
--    int rowbytes = w * 16;
++    width = w;
++    height = h;
 +    int rowbytes = w * px_size;
-     uint64_t in_data = rt.alloc(rowbytes * h);
-     uint64_t out_data = rt.alloc(rowbytes * h);
--    rt.cpu.write(in_data, (const uint8_t*)pixels.data(),
--                 std::min<size_t>(pixels.size() * 4, rowbytes * h));
++    uint64_t in_data = rt.alloc(rowbytes * h);
++    uint64_t out_data = rt.alloc(rowbytes * h);
 +    rt.cpu.write(in_data, data,
 +                 std::min<size_t>(size, (size_t)rowbytes * h));
      has_input_ = true;
@@ -5793,7 +5617,7 @@ index 4abe679..8b58cea 100644
      try {
          send("RENDER", output_addr_);
      } catch (...) {
-@@ -1626,11 +6487,28 @@ std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
+@@ -1626,11 +6656,44 @@
      auto raw = rt.cpu.read(out_data, rowbytes * out_h);
      rt.free_mem(in_data);
      rt.free_mem(out_data);
@@ -5802,6 +5626,22 @@ index 4abe679..8b58cea 100644
 +}
 +std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
 +                                        int w, int h) {
++    // A guest without FLOAT_COLOR_AWARE is an 8bpc effect; the
++    // real host converts the frame instead of handing it float
++    // pixels it would misread as bytes (MSX1PaletteQuantizer).
++    if (!(global_out_flags2 & pf::kOutFlag2FloatColorAware) &&
++        global_setup_done_) {
++        std::vector<uint8_t> in8(pixels.size());
++        for (size_t i = 0; i < pixels.size(); ++i) {
++            float v = pixels[i] * 255.0f + 0.5f;
++            in8[i] = (uint8_t)std::max(0.0f, std::min(255.0f, v));
++        }
++        auto out8 = render8(in8, w, h);
++        std::vector<float> result(out8.size());
++        for (size_t i = 0; i < out8.size(); ++i)
++            result[i] = out8[i] / 255.0f;
++        return result;
++    }
 +    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
 +        return smart_render(pixels, w, h);
 +    auto raw = legacy_render_raw((const uint8_t*)pixels.data(),
@@ -5824,7 +5664,6 @@ index 4abe679..8b58cea 100644
          try { send(cmd); } catch (...) {}
      }
 diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
-index c9206d7..89bf81a 100644
 --- a/shared/cpp/ae_hostemu/pe_pf.h
 +++ b/shared/cpp/ae_hostemu/pe_pf.h
 @@ -1,5 +1,7 @@
@@ -5850,10 +5689,11 @@ index c9206d7..89bf81a 100644
  #include <vector>
  
  namespace hostemu {
-@@ -21,6 +27,232 @@ struct GuestExit : std::runtime_error {
+@@ -20,6 +26,232 @@
+     int code;
      explicit GuestExit(int c) : std::runtime_error("guest exit"), code(c) {}
  };
- 
++
 +class PeRuntime;
 +
 +// ---- SEH / C++ exception dispatch (port of ../seh.py) ----
@@ -6079,11 +5919,10 @@ index c9206d7..89bf81a 100644
 +};
 +
 +}  // namespace seh
-+
+ 
  struct PeReport {
      bool is_64 = false;
-     uint16_t machine = 0;
-@@ -28,6 +260,7 @@ struct PeReport {
+@@ -28,6 +260,7 @@
      std::vector<std::string> exports, import_dlls, missing_imports;
      int imports = 0, relocations_applied = 0, tls_callbacks = 0;
      int exception_entries = 0;
@@ -6091,7 +5930,7 @@ index c9206d7..89bf81a 100644
  };
  
  class PeRuntime {
-@@ -37,13 +270,35 @@ class PeRuntime {
+@@ -37,13 +270,35 @@
      std::map<std::string, uint64_t> exports;
      uint64_t load_base = 0;
      bool strict_imports = false;
@@ -6127,7 +5966,18 @@ index c9206d7..89bf81a 100644
      PeReport load_pe(const std::vector<uint8_t>& data,
                       std::optional<uint64_t> base = std::nullopt,
                       bool run_entry = true);
-@@ -63,15 +318,75 @@ class PeRuntime {
+@@ -53,6 +308,10 @@
+     std::string cstr(uint64_t addr, size_t limit = 8192) const;
+     std::string wcstr(uint64_t addr, size_t limit = 4096) const;
+     std::string format_guest(const std::string& fmt, X86& cpu, int first);
++    std::string format_guest_va(const std::string& fmt, uint64_t va_list);
++    std::string format_guest_impl(
++        const std::string& fmt,
++        const std::function<uint64_t(int)>& arg, int first);
+     void run_atexit();
+ 
+   private:
+@@ -63,15 +322,75 @@
      int depth_ = 0;
      uint32_t last_error_ = 0;
      std::map<uint64_t, uint64_t> tls_;
@@ -6203,7 +6053,7 @@ index c9206d7..89bf81a 100644
  };
  
  // ---- PF ABI (offsets identical to pf_abi.py / ae_minimal.h) ----
-@@ -81,9 +396,193 @@ constexpr int kParamUOffset = 56, kParamDefSize = 176;
+@@ -81,8 +400,192 @@
  constexpr int kCmdAbout = 0, kCmdGlobalSetup = 1, kCmdGlobalSetdown = 3,
                kCmdParamsSetup = 4, kCmdSequenceSetup = 5,
                kCmdSequenceSetdown = 8, kCmdFrameSetup = 10,
@@ -6255,7 +6105,7 @@ index c9206d7..89bf81a 100644
 +// used to reject (pf_abi.py: FOURCC spelling unverified).
 +constexpr uint32_t kPixelFormatGpuBgra128 = 0x41444340u;
  }  // namespace pf
- 
++
 +// ---- Emulated OpenCL device (port of ../gpu_device.py) ----
 +// NOT a real GPU.  OpenCL is the only AE GPU framework whose
 +// kernel registration crosses a plain C import boundary with the
@@ -6394,11 +6244,10 @@ index c9206d7..89bf81a 100644
 +    uint64_t next_token_ = 0;
 +    uint64_t token();
 +};
-+
+ 
  struct GuestParam {
      std::string name;
-     int param_type = 9, param_id = 0, flags = 0, ui_flags = 0;
-@@ -107,6 +606,35 @@ struct PfOut {
+@@ -107,6 +610,35 @@
      std::string return_msg;
  };
  
@@ -6434,7 +6283,7 @@ index c9206d7..89bf81a 100644
  class NativeAeHost {
    public:
      PeRuntime& rt;
-@@ -114,10 +642,54 @@ class NativeAeHost {
+@@ -114,10 +646,54 @@
      int width = 0, height = 0;
      std::vector<GuestParam> params;
      std::vector<std::string> call_log, missing_suites, suite_calls;
@@ -6490,7 +6339,7 @@ index c9206d7..89bf81a 100644
      PfOut send(const std::string& cmd_name, uint64_t output_addr = 0,
                 uint64_t extra = 0);
      std::string about();
-@@ -132,8 +704,21 @@ class NativeAeHost {
+@@ -132,8 +708,22 @@
      // Layer-local frame time for PF_InData.current_time (patch
      // 0042); time_scale stays 30, so current_time = seconds * 30.
      double time_seconds = 0;
@@ -6510,10 +6359,11 @@ index c9206d7..89bf81a 100644
 +    std::vector<uint8_t> smart_render8(const std::vector<uint8_t>& pixels,
 +                                       int w, int h);
 +    uint32_t global_out_flags2 = 0;
++    bool global_setup_done_ = false;
      void shutdown();
  
    private:
-@@ -148,6 +733,21 @@ class NativeAeHost {
+@@ -148,14 +738,40 @@
      uint64_t in_data_ptr_ = 0;
      int in_w_ = 0, in_h_ = 0, in_rb_ = 0, in_flags_ = 0;
  
@@ -6535,7 +6385,13 @@ index c9206d7..89bf81a 100644
      uint64_t table(const std::vector<X86::HostFn>& entries,
                     const std::string& tag);
      X86::HostFn stub(const std::string& label, int64_t ret = 0);
-@@ -156,6 +756,12 @@ class NativeAeHost {
+     void build_callbacks();
+     void register_suites();
++    // Shared iterate implementation for the PF Iterate* suites and
++    // the PF_UtilCallbacks iterate/iterate_origin entries.
++    // arg_shift=1 for the origin variant (originP after areaP).
++    int64_t iterate_impl(X86& c, bool& h, int pixel_size,
++                         int arg_shift = 0);
      void refresh_in_data();
      void read_out_data();
      void materialise_params();

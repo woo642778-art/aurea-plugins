@@ -308,6 +308,10 @@ class PeRuntime {
     std::string cstr(uint64_t addr, size_t limit = 8192) const;
     std::string wcstr(uint64_t addr, size_t limit = 4096) const;
     std::string format_guest(const std::string& fmt, X86& cpu, int first);
+    std::string format_guest_va(const std::string& fmt, uint64_t va_list);
+    std::string format_guest_impl(
+        const std::string& fmt,
+        const std::function<uint64_t(int)>& arg, int first);
     void run_atexit();
 
   private:
@@ -719,6 +723,7 @@ class NativeAeHost {
     std::vector<uint8_t> smart_render8(const std::vector<uint8_t>& pixels,
                                        int w, int h);
     uint32_t global_out_flags2 = 0;
+    bool global_setup_done_ = false;
     void shutdown();
 
   private:
@@ -753,6 +758,11 @@ class NativeAeHost {
     X86::HostFn stub(const std::string& label, int64_t ret = 0);
     void build_callbacks();
     void register_suites();
+    // Shared iterate implementation for the PF Iterate* suites and
+    // the PF_UtilCallbacks iterate/iterate_origin entries.
+    // arg_shift=1 for the origin variant (originP after areaP).
+    int64_t iterate_impl(X86& c, bool& h, int pixel_size,
+                         int arg_shift = 0);
     void refresh_in_data();
     void read_out_data();
     void materialise_params();

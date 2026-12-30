@@ -53,19 +53,70 @@ Residual slice H adds, as real computation (stdlib only):
    commutative, idempotent), and ``ops_since`` anti-entropy.
    Structural races therefore converge under any delivery order
    with duplicates, unlike the plain field ``OpLog`` (kept for
-   compatibility).  Tombstones/registers are retained; history
-   can be pruned only up to a vector every peer has acknowledged
-   (``prune_history``), and there is no tombstone GC.
+   compatibility).  History can be pruned only up to a vector
+   every peer has acknowledged (``prune_history``); tombstone GC
+   under causal stability is item 8.
 
 7. STUN (RFC 5389) — binding-request encode/decode with
    XOR-MAPPED-ADDRESS, MESSAGE-INTEGRITY (HMAC-SHA1) and
    FINGERPRINT (CRC32), plus a UDP ``stun_binding_request`` that
    discovers the reflexive (public) address.  Limits, stated
-   plainly: this is address discovery only — no ICE, no TURN
-   relay allocation, no hole punching.  Symmetric NATs assign a
+   plainly: this function is address discovery only; ICE checks
+   and TURN allocation live in ``residual/ice.py`` (item 10).
+   Symmetric NATs assign a
    different mapping per destination, so a discovered address
    may be unreachable from a peer; a relay (this module's
    ``RelayServer`` on a reachable host) is still required there.
+
+Residual slice K adds:
+
+8. CRDT tombstone GC under causal stability
+   (``SceneCRDT.gc_tombstones`` / ``create_gc_op``).  Collection
+   is refused unless every member has acknowledged a version
+   vector and this replica has applied everything those acks
+   cover; the stable frontier is the componentwise minimum ack.
+   Only frontier-dominated tombstones go: dead OR-Set layer
+   records (with their dominated property registers), deleted
+   LWW registers, and RGA nodes that are tombstoned *and* leaves
+   (a non-leaf node stays as a structural placeholder so layer
+   order is preserved exactly, and is collected by a later GC
+   once its children are gone).  The frontier is recorded and
+   carried in snapshots; snapshot merges filter dominated
+   entries a stale peer still holds, so collected state does not
+   resurrect.  ``create_gc_op`` replicates the collection as a
+   CRDT op (its causal deps include everything the acks cover),
+   which is the multi-replica-safe path: every replica purges
+   the same frontier-dominated set, so a layer re-added after GC
+   is a fresh incarnation without its pre-GC properties on all
+   replicas alike.  Calling ``gc_tombstones`` locally on only
+   some replicas can diverge materialisation after such a
+   re-add until the others collect the same frontier.  A member
+   that never acks blocks GC; removing a member is an operator
+   assertion that it will not return with pre-frontier state
+   (it must rejoin from a snapshot at or past the frontier).
+
+9. End-to-end encryption (``residual/e2e.py``, wired into
+   ``RelayClient(e2e=True)``): X25519 + Ed25519 identities with
+   TOFU pinning, sender-key distribution encrypted per peer,
+   ratcheting ChaCha20-Poly1305 envelopes, each Ed25519-signed.
+   The relay forwards ``e2e``/``e2e-hello``/``e2e-key`` payloads
+   opaquely and stamps the authenticated sender; it holds no
+   key that decrypts ops, snapshots or sync payloads.  In E2E
+   mode plaintext CRDT ops/snapshot answers are refused
+   (downgrade protection).  Limits (see e2e.py): first-contact
+   identity substitution by a malicious relay is only detectable
+   by out-of-band fingerprint comparison; room/client/presence/
+   timing metadata stays visible to the relay; direct ops are
+   sender-authenticated, but sync/snapshot payloads are vouched
+   for by the sending member (per-op signing not implemented).
+
+10. ICE/TURN (``residual/ice.py``): candidate gathering, pair
+    formation/pruning, connectivity checks with nomination and
+    consent freshness, and a TURN client including the 401
+    long-term-credential allocate flow.  Signalling rides the
+    relay's opaque ``signal`` messages.  A real relayed
+    allocation needs TURN credentials and a reachable server;
+    without them only the challenge path runs (stated in ice.py).
 
 Still out of scope: server-side persistence, user accounts, and
 a hosted service.
@@ -86,6 +137,11 @@ import ssl
 import struct
 import threading
 import time
+
+try:
+    from . import e2e as _e2e
+except ImportError:                     # imported as a top module
+    import e2e as _e2e
 
 MISSING = object()
 
@@ -623,17 +679,24 @@ class SceneCRDT:
     ``"duplicate"``.
     """
 
-    def __init__(self, client_id):
+    def __init__(self, client_id, members=None):
         self.client_id = str(client_id)
         self.seq = 0
         self.lamport = 0
         self.vector = {}        # client -> highest contiguous seq
-        self.registers = {}     # path tuple -> (stamp, value, deleted)
+        self.registers = {}     # path -> (stamp, value, deleted, seq)
         self.layers = {}        # str(id) -> {id, adds{tag:stamp},
-                                #             removed:set(tag)}
+                                #   removed:set(tag), removes:set(tag)}
         self.nodes = {}         # node id -> RGA node dict
         self.pending = []       # buffered ops awaiting predecessors
         self.history = []       # applied ops, for ops_since()
+        # GC membership: every member must ack before tombstones
+        # are causally stable (see gc_tombstones).
+        self.members = {str(m) for m in (members or ())}
+        self.members.add(self.client_id)
+        self.acks = {}          # member -> acknowledged vector
+        self.gc_frontier = {}   # collected-up-to vector (monotone)
+        self.last_gc_report = None
 
     # -- local op creation -------------------------------------------
     def _new_op(self, kind, **payload):
@@ -680,6 +743,10 @@ class SceneCRDT:
                 return None
             node = self._winning_node(order[-1])
             return node["id"] if node else None
+        if not self.is_alive(after):
+            # Anchoring on a dead layer would reference a node GC
+            # may collect; the layer must be re-added first.
+            raise KeyError("unknown or removed layer %r" % (after,))
         node = self._winning_node(str(after))
         if node is None:
             raise KeyError("unknown layer %r" % (after,))
@@ -698,6 +765,8 @@ class SceneCRDT:
                             observed=observed)
 
     def move_layer(self, layer_id, after=None):
+        if not self.is_alive(layer_id):
+            raise KeyError("unknown or removed layer %r" % (layer_id,))
         supersedes = sorted(
             n["id"] for n in self.nodes.values()
             if n["layer"] == str(layer_id) and not n["tombstone"])
@@ -751,39 +820,53 @@ class SceneCRDT:
     def apply_many(self, ops):
         return [self.apply(op) for op in ops]
 
-    def _set_register(self, path, stamp, value, deleted):
+    def _set_register(self, path, stamp, value, deleted, seq=None):
         key = tuple(path)
         current = self.registers.get(key)
         if current is None or stamp > current[0]:
-            self.registers[key] = (stamp, copy.deepcopy(value), deleted)
+            self.registers[key] = (stamp, copy.deepcopy(value),
+                                   deleted, seq)
 
     def _apply_now(self, op):
         stamp = (int(op.get("lamport", 0)), op["client"])
         self.lamport = max(self.lamport, stamp[0])
         kind = op["kind"]
         if kind == "set":
-            self._set_register(op["path"], stamp, op.get("value"), False)
+            self._set_register(op["path"], stamp, op.get("value"),
+                               False, op["seq"])
         elif kind == "delete":
-            self._set_register(op["path"], stamp, None, True)
+            self._set_register(op["path"], stamp, None, True, op["seq"])
         elif kind == "add_layer":
             key = str(op["layer"])
             record = self.layers.setdefault(
-                key, {"id": op["layer"], "adds": {}, "removed": set()})
+                key, {"id": op["layer"], "adds": {}, "removed": set(),
+                      "removes": set()})
             record["adds"]["%s:%d" % (op["client"], op["seq"])] = stamp
             for prop, value in (op.get("props") or {}).items():
                 self._set_register(["layers", op["layer"], prop],
-                                   stamp, value, False)
+                                   stamp, value, False, op["seq"])
             self._insert_node(op)
         elif kind == "remove_layer":
             key = str(op["layer"])
             record = self.layers.setdefault(
-                key, {"id": op["layer"], "adds": {}, "removed": set()})
+                key, {"id": op["layer"], "adds": {}, "removed": set(),
+                      "removes": set()})
             record["removed"].update(op.get("observed") or [])
+            record.setdefault("removes", set()).add(
+                "%s:%d" % (op["client"], op["seq"]))
         elif kind == "move_layer":
             for node_id in op.get("supersedes") or []:
                 if node_id in self.nodes:
                     self.nodes[node_id]["tombstone"] = True
+                    self.nodes[node_id]["tombstoned_by"] = \
+                        "%s:%d" % (op["client"], op["seq"])
             self._insert_node(op)
+        elif kind == "gc":
+            # Replicated collection: deps guarantee every op the
+            # frontier covers was applied before this purge.
+            self.last_gc_report = self._purge_tombstones(
+                {str(k): int(v) for k, v in
+                 (op.get("frontier") or {}).items()})
         else:
             raise ValueError("unknown CRDT op kind %r" % (kind,))
         self.vector[op["client"]] = op["seq"]
@@ -798,7 +881,7 @@ class SceneCRDT:
                 "id": node_id, "layer": str(op["layer"]),
                 "pred": op.get("pred"),
                 "stamp": [int(op.get("lamport", 0)), op["client"]],
-                "tombstone": False}
+                "tombstone": False, "tombstoned_by": None}
 
     # -- materialisation ----------------------------------------------
     def is_alive(self, layer_id):
@@ -854,7 +937,8 @@ class SceneCRDT:
     def materialize(self):
         """Current scene dict: {"attrs": {...}, "layers": [{id, ...}]}"""
         attrs, props = {}, {}
-        for path, (_stamp, value, deleted) in self.registers.items():
+        for path, (_stamp, value, deleted, _seq) \
+                in self.registers.items():
             if deleted or not path:
                 continue
             if path[0] == "attrs" and len(path) > 1:
@@ -877,55 +961,104 @@ class SceneCRDT:
         not necessarily those ops via ops_since."""
         return {
             "vector": dict(self.vector), "lamport": self.lamport,
-            "registers": {json.dumps(list(path)): [stamp[0], stamp[1],
-                                                   value, deleted]
-                          for path, (stamp, value, deleted)
+            "registers": {json.dumps(list(path)):
+                          [stamp[0], stamp[1], value, deleted, seq]
+                          for path, (stamp, value, deleted, seq)
                           in self.registers.items()},
             "layers": {key: {"id": rec["id"],
                              "adds": {tag: list(stamp) for tag, stamp
                                       in rec["adds"].items()},
-                             "removed": sorted(rec["removed"])}
+                             "removed": sorted(rec["removed"]),
+                             "removes": sorted(rec.get("removes", ()))}
                        for key, rec in self.layers.items()},
             "nodes": copy.deepcopy(self.nodes),
+            "gc_frontier": dict(self.gc_frontier),
+            "members": sorted(self.members),
         }
 
     @classmethod
     def from_snapshot(cls, client_id, snapshot):
-        crdt = cls(client_id)
+        crdt = cls(client_id, members=snapshot.get("members"))
         crdt.merge_snapshot(snapshot)
         return crdt
 
+    @staticmethod
+    def _tag_dominated(tag, frontier):
+        client, sep, seq = str(tag).rpartition(":")
+        if not sep:
+            return False
+        try:
+            return int(seq) <= int(frontier.get(client, 0))
+        except ValueError:
+            return False
+
     def merge_snapshot(self, snapshot):
         """State-based join: commutative and idempotent.  Returns
-        the number of state entries that changed."""
+        the number of state entries that changed.
+
+        Entries dominated by this replica's GC frontier that are
+        absent locally were collected here; a stale peer's copy of
+        them is filtered out instead of resurrecting.  A frontier
+        carried by the snapshot is adopted (componentwise max)
+        and the same purge runs locally, so joining from a
+        pre-GC snapshot plus a frontier converges with replicas
+        that collected directly."""
         changed = 0
-        for raw_path, (lamport, client, value, deleted) in \
-                (snapshot.get("registers") or {}).items():
+        local_frontier = dict(self.gc_frontier)
+        for raw_path, entry in (snapshot.get("registers")
+                                or {}).items():
+            lamport, client, value, deleted = entry[:4]
+            seq = entry[4] if len(entry) > 4 else None
             path = tuple(json.loads(raw_path))
+            if path not in self.registers and seq is not None \
+                    and int(seq) <= local_frontier.get(str(client), 0):
+                continue        # collected here; do not resurrect
             stamp = (int(lamport), str(client))
             current = self.registers.get(path)
             if current is None or stamp > current[0]:
                 self.registers[path] = (stamp, copy.deepcopy(value),
-                                        bool(deleted))
+                                        bool(deleted), seq)
                 changed += 1
         for key, rec in (snapshot.get("layers") or {}).items():
-            mine = self.layers.setdefault(
-                key, {"id": rec.get("id", key), "adds": {},
-                      "removed": set()})
-            for tag, stamp in (rec.get("adds") or {}).items():
+            mine = self.layers.get(key)
+            adds = {tag: stamp for tag, stamp
+                    in (rec.get("adds") or {}).items()
+                    if mine is not None
+                    or not self._tag_dominated(tag, local_frontier)}
+            removed = [tag for tag in (rec.get("removed") or [])
+                       if mine is not None
+                       or not self._tag_dominated(tag, local_frontier)]
+            removes = [tag for tag in (rec.get("removes") or [])
+                       if mine is not None
+                       or not self._tag_dominated(tag, local_frontier)]
+            if mine is None and not adds and not removed \
+                    and not removes:
+                continue        # collected here; do not resurrect
+            if mine is None:
+                mine = self.layers[key] = {
+                    "id": rec.get("id", key), "adds": {},
+                    "removed": set(), "removes": set()}
+            mine.setdefault("removes", set())
+            for tag, stamp in adds.items():
                 if tag not in mine["adds"]:
                     mine["adds"][tag] = (int(stamp[0]), str(stamp[1]))
                     changed += 1
-            before = len(mine["removed"])
-            mine["removed"].update(rec.get("removed") or [])
-            changed += len(mine["removed"]) - before
+            before = len(mine["removed"]) + len(mine["removes"])
+            mine["removed"].update(removed)
+            mine["removes"].update(removes)
+            changed += len(mine["removed"]) + len(mine["removes"]) \
+                - before
         for node_id, node in (snapshot.get("nodes") or {}).items():
             if node_id not in self.nodes:
+                if self._tag_dominated(node_id, local_frontier):
+                    continue    # collected here; do not resurrect
                 self.nodes[node_id] = copy.deepcopy(node)
                 changed += 1
             elif node.get("tombstone") \
                     and not self.nodes[node_id]["tombstone"]:
                 self.nodes[node_id]["tombstone"] = True
+                self.nodes[node_id]["tombstoned_by"] = \
+                    node.get("tombstoned_by")
                 changed += 1
         for client, seq in (snapshot.get("vector") or {}).items():
             if int(seq) > self.vector.get(client, 0):
@@ -934,6 +1067,55 @@ class SceneCRDT:
         self.lamport = max(self.lamport, int(snapshot.get("lamport", 0)))
         if self.client_id in self.vector:
             self.seq = max(self.seq, self.vector[self.client_id])
+        incoming_frontier = {str(k): int(v) for k, v in
+                             (snapshot.get("gc_frontier")
+                              or {}).items()}
+        if any(v > self.gc_frontier.get(k, 0)
+               for k, v in incoming_frontier.items()):
+            snap_vector = {str(k): int(v) for k, v in
+                           (snapshot.get("vector") or {}).items()}
+            if all(snap_vector.get(k, 0) >= v
+                   for k, v in incoming_frontier.items()):
+                # The snapshot is authoritative for frontier-
+                # dominated state: a dominated local entry absent
+                # from it was collected by the sender (e.g. this
+                # replica still holds a layer whose removal the
+                # sender has already GC'd).  Reconcile before
+                # purging, or the entry would stay alive here.
+                snap_layers = snapshot.get("layers") or {}
+                for key, record in list(self.layers.items()):
+                    if key not in snap_layers and record["adds"] \
+                            and all(self._tag_dominated(
+                                tag, incoming_frontier)
+                                for tag in record["adds"]):
+                        del self.layers[key]
+                        changed += 1
+                snap_registers = snapshot.get("registers") or {}
+                for path, (stamp, _v, _d, seq) \
+                        in list(self.registers.items()):
+                    if seq is not None \
+                            and seq <= incoming_frontier.get(
+                                stamp[1], 0) \
+                            and json.dumps(list(path)) \
+                            not in snap_registers:
+                        del self.registers[path]
+                        changed += 1
+                snap_nodes = snapshot.get("nodes") or {}
+                marker = None
+                if incoming_frontier:
+                    client = max(incoming_frontier,
+                                 key=lambda k: incoming_frontier[k])
+                    marker = "%s:%d" % (client,
+                                        incoming_frontier[client])
+                for node_id, node in self.nodes.items():
+                    if node_id not in snap_nodes \
+                            and self._tag_dominated(
+                                node_id, incoming_frontier) \
+                            and not node["tombstone"]:
+                        node["tombstone"] = True
+                        node["tombstoned_by"] = marker
+                        changed += 1
+            self._purge_tombstones(incoming_frontier)
         # A snapshot may unblock buffered ops.
         for pending in list(self.pending):
             if pending["seq"] <= self.vector.get(pending["client"], 0):
@@ -966,12 +1148,203 @@ class SceneCRDT:
 
     def prune_history(self, acked_vector):
         """Drop history every peer has acknowledged.  Registers and
-        tombstones stay (no GC without a membership-wide ack)."""
+        tombstones stay unless gc_tombstones collects them."""
         before = len(self.history)
         self.history = [op for op in self.history
                         if op["seq"] > int((acked_vector or {}).get(
                             op["client"], 0))]
         return before - len(self.history)
+
+    # -- tombstone GC (causal stability) ------------------------------
+    def add_member(self, member):
+        """A new member blocks GC until it acks; it should join
+        from a snapshot at or past the current GC frontier."""
+        self.members.add(str(member))
+
+    def remove_member(self, member):
+        """Operator assertion: the member will not return with
+        pre-frontier state (rejoin is via snapshot).  Without
+        that assertion, removing a silent member makes GC unsafe."""
+        member = str(member)
+        if member == self.client_id:
+            raise ValueError("cannot remove self from membership")
+        self.members.discard(member)
+        self.acks.pop(member, None)
+
+    def note_ack(self, member, vector):
+        """Record a member's acknowledged version vector (the
+        state it has applied).  Acks only move forward."""
+        member = str(member)
+        if member not in self.members:
+            raise ValueError("ack from non-member %r" % member)
+        current = self.acks.setdefault(member, {})
+        for client, seq in (vector or {}).items():
+            current[str(client)] = max(current.get(str(client), 0),
+                                       int(seq))
+        return dict(current)
+
+    def _stable_frontier(self, acks=None):
+        """(frontier, problems).  Causally stable means: every
+        member acked, and this replica has applied everything
+        the acks cover — so no member holds an unseen op that
+        could reference a tombstone being collected, and every
+        future op is created by a member that has seen the
+        frontier state."""
+        acks = dict(self.acks if acks is None else acks)
+        acks[self.client_id] = dict(self.vector)
+        problems = []
+        missing = sorted(m for m in self.members if m not in acks)
+        if missing:
+            problems.append("missing_ack:%s" % ",".join(missing))
+        for member in sorted(self.members):
+            for client, seq in (acks.get(member) or {}).items():
+                if self.vector.get(str(client), 0) < int(seq):
+                    problems.append(
+                        "unreceived_acked_ops:%s>%s:%d"
+                        % (member, client, int(seq)))
+        if problems:
+            return None, problems
+        clients = set()
+        for member in self.members:
+            clients.update(str(c) for c in (acks.get(member) or {}))
+        frontier = {client: min(int((acks[m] or {}).get(client, 0))
+                                for m in self.members)
+                    for client in clients}
+        frontier = {c: seq for c, seq in frontier.items() if seq > 0}
+        return frontier, []
+
+    def stable_frontier(self, acks=None):
+        frontier, _problems = self._stable_frontier(acks)
+        return frontier
+
+    def _purge_tombstones(self, frontier):
+        """Collect frontier-dominated tombstones.  Caller must
+        have established causal stability (gc_tombstones /
+        create_gc_op / a gc op's deps / snapshot frontier)."""
+        frontier = {str(k): int(v) for k, v in frontier.items()}
+        for client, seq in frontier.items():
+            if seq > self.gc_frontier.get(client, 0):
+                self.gc_frontier[client] = seq
+        report = {"frontier": dict(self.gc_frontier), "layers": 0,
+                  "nodes": 0, "registers": 0, "history": 0,
+                  "skipped_unstable": 0, "skipped_structural": 0,
+                  "skipped_legacy": 0}
+        pending_preds = {op.get("pred") for op in self.pending}
+        # Deleted LWW registers.
+        for path, (stamp, _value, deleted, seq) \
+                in list(self.registers.items()):
+            if not deleted:
+                continue
+            if seq is None:
+                report["skipped_legacy"] += 1
+            elif seq <= frontier.get(stamp[1], 0):
+                del self.registers[path]
+                report["registers"] += 1
+            else:
+                report["skipped_unstable"] += 1
+        # Dead OR-Set layers, with dominated property registers.
+        for key, record in list(self.layers.items()):
+            if self.is_alive(key):
+                continue
+            removes = record.get("removes") or set()
+            if record["removed"] and not removes:
+                report["skipped_legacy"] += 1
+                continue
+            dominated = all(self._tag_dominated(tag, frontier)
+                            for tag in record["adds"]) and \
+                all(self._tag_dominated(tag, frontier)
+                    for tag in record["removed"]) and \
+                all(self._tag_dominated(tag, frontier)
+                    for tag in removes)
+            if not dominated:
+                report["skipped_unstable"] += 1
+                continue
+            for path, (stamp, _value, _deleted, seq) \
+                    in list(self.registers.items()):
+                if len(path) > 2 and path[0] == "layers" \
+                        and str(path[1]) == key:
+                    if seq is not None \
+                            and seq <= frontier.get(stamp[1], 0):
+                        del self.registers[path]
+                        report["registers"] += 1
+                    else:
+                        report["skipped_unstable"] += 1
+            tombstoned_by = max(
+                removes,
+                key=lambda t: int(t.rpartition(":")[2])) \
+                if removes else None
+            for node in self.nodes.values():
+                if node["layer"] == key and not node["tombstone"]:
+                    node["tombstone"] = True
+                    node["tombstoned_by"] = tombstoned_by
+            del self.layers[key]
+            report["layers"] += 1
+        # Tombstoned RGA leaf nodes, repeatedly (collecting a
+        # leaf can make its parent a leaf).  Non-leaf tombstones
+        # stay as structural placeholders: removing one would
+        # reparent its children among its siblings and change
+        # the deterministic layer order.
+        progressed = True
+        while progressed:
+            progressed = False
+            parents = {node["pred"] for node in self.nodes.values()}
+            for node_id, node in list(self.nodes.items()):
+                if not node["tombstone"]:
+                    continue
+                if node_id in parents or node_id in pending_preds:
+                    continue
+                if not self._tag_dominated(node_id, frontier):
+                    continue
+                by = node.get("tombstoned_by")
+                if by is None:
+                    continue
+                if not self._tag_dominated(by, frontier):
+                    continue
+                del self.nodes[node_id]
+                report["nodes"] += 1
+                progressed = True
+        parents = {node["pred"] for node in self.nodes.values()}
+        report["skipped_structural"] = sum(
+            1 for node_id, node in self.nodes.items()
+            if node["tombstone"] and node_id in parents)
+        report["skipped_legacy"] += sum(
+            1 for node_id, node in self.nodes.items()
+            if node["tombstone"] and node_id not in parents
+            and node.get("tombstoned_by") is None)
+        report["history"] = self.prune_history(frontier)
+        self.last_gc_report = report
+        return report
+
+    def gc_tombstones(self, acks=None):
+        """Collect tombstones if causally stable; otherwise
+        collect nothing.  Returns the report dict; on refusal it
+        carries ``collected: False`` and ``problems``.  Prefer
+        create_gc_op for multi-replica rooms (see module
+        docstring item 8)."""
+        frontier, problems = self._stable_frontier(acks)
+        if frontier is None:
+            report = {"collected": False, "problems": problems,
+                      "frontier": dict(self.gc_frontier),
+                      "layers": 0, "nodes": 0, "registers": 0,
+                      "history": 0}
+            self.last_gc_report = report
+            return report
+        report = self._purge_tombstones(frontier)
+        report["collected"] = True
+        report["problems"] = []
+        return report
+
+    def create_gc_op(self, acks=None):
+        """Replicated GC: returns a ``gc`` op to broadcast, or
+        None when not causally stable (see last_gc_report).
+        Applying the op purges the same frontier everywhere."""
+        frontier, problems = self._stable_frontier(acks)
+        if frontier is None:
+            self.last_gc_report = {"collected": False,
+                                   "problems": problems,
+                                   "frontier": dict(self.gc_frontier)}
+            return None
+        return self._new_op("gc", frontier=frontier)
 
 
 
@@ -1289,7 +1662,8 @@ class RelayServer:
         self._auth_failure_window = auth_failure_window
         self._auth_failures = {}  # peer ip -> [timestamps]
         self.stats = {"joins": 0, "auth_rejected": 0, "ops_rejected": 0,
-                      "tls_handshake_failed": 0}
+                      "tls_handshake_failed": 0, "e2e_forwarded": 0,
+                      "signal_forwarded": 0}
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sock.bind((host, port))
@@ -1484,6 +1858,38 @@ class RelayServer:
                             self._broadcast(
                                 room, {"type": msg["type"], "op": op},
                                 skip=client)
+                    elif room and msg.get("type") in (
+                            "signal", "e2e", "e2e-hello", "e2e-key"):
+                        # Opaque forwarding (ICE signalling / E2E
+                        # envelopes): the relay stamps the
+                        # authenticated sender and cannot read or
+                        # forge the payload.  Publishing (signal,
+                        # e2e) needs edit scope; identity hello /
+                        # key distribution is allowed for viewers
+                        # so they can decrypt what they receive.
+                        kind = msg["type"]
+                        if kind in ("signal", "e2e") \
+                                and scope != "edit":
+                            self.stats["ops_rejected"] += 1
+                            self._send(conn, {"type": "error",
+                                              "code": "view_only"})
+                        elif token_payload is not None \
+                                and time.time() \
+                                > token_payload["exp"] + 30:
+                            self._send(conn, {"type": "error",
+                                              "code": "auth_expired"})
+                            return
+                        else:
+                            out = {"type": kind, "from": client,
+                                   "payload": msg.get("payload")}
+                            if kind == "e2e":
+                                self.stats["e2e_forwarded"] += 1
+                            elif kind == "signal":
+                                self.stats["signal_forwarded"] += 1
+                            if msg.get("to"):
+                                self._send_to(room, str(msg["to"]), out)
+                            else:
+                                self._broadcast(room, out, skip=client)
                     elif room and msg.get("type") == "snapshot-request":
                         self._broadcast(room, {"type": "snapshot-request",
                                                "from": client}, skip=client)
@@ -1541,7 +1947,8 @@ class RelayClient:
                  master_secret=None, scope="edit", token_ttl=3600,
                  tls_context=None, server_hostname=None,
                  cert_fingerprint=None, on_crdt_op=None,
-                 on_snapshot=None, on_error=None):
+                 on_snapshot=None, on_error=None, on_signal=None,
+                 e2e=False, e2e_identity=None):
         self.client_id = str(client_id)
         self.room = str(room)
         self.log = OpLog(self.client_id)
@@ -1551,6 +1958,14 @@ class RelayClient:
         self.on_crdt_op = on_crdt_op
         self.on_snapshot = on_snapshot
         self.on_error = on_error
+        self.on_signal = on_signal
+        # E2E mode: ops/snapshots/sync ride encrypted envelopes;
+        # plaintext equivalents are refused on receipt.
+        self.e2e_session = _e2e.E2ESession(
+            self.client_id, self.room, e2e_identity) if e2e else None
+        self.e2e_errors = []
+        self.e2e_downgrade_rejected = 0
+        self._e2e_hello_sent_to = set()
         self.peers = []
         self.scope = None
         self.last_error = None
@@ -1594,6 +2009,9 @@ class RelayClient:
         if token is not None:
             join["token"] = token
         self._send(join)
+        if self.e2e_session is not None:
+            self._send({"type": "e2e-hello",
+                        "payload": self.e2e_session.hello()})
         self._running = True
         self._thread = threading.Thread(target=self._read, daemon=True)
         self._thread.start()
@@ -1616,14 +2034,132 @@ class RelayClient:
 
     def publish(self, path, value):
         op = self.log.local_op(path, value)
-        self._send({"type": "op", "op": op})
+        if self.e2e_session is not None:
+            self._send_e2e({"kind": "op", "op": op})
+        else:
+            self._send({"type": "op", "op": op})
         return op
 
     def send_crdt(self, op):
         """Broadcast a CRDT op already applied to ``self.crdt`` (the
-        ``crdt_*`` helpers do both)."""
-        self._send({"type": "crdt-op", "op": op})
+        ``crdt_*`` helpers do both).  Encrypted in E2E mode."""
+        if self.e2e_session is not None:
+            self._send_e2e({"kind": "crdt-op", "op": op})
+        else:
+            self._send({"type": "crdt-op", "op": op})
         return op
+
+    # -- signalling + E2E ----------------------------------------------
+    def send_signal(self, payload, to=None):
+        """Opaque signalling payload (e.g. ICE description) via
+        the relay; the server stamps the sender."""
+        msg = {"type": "signal", "payload": payload}
+        if to:
+            msg["to"] = str(to)
+        self._send(msg)
+
+    @property
+    def e2e_fingerprint(self):
+        return self.e2e_session.identity.fingerprint \
+            if self.e2e_session else None
+
+    def _send_e2e(self, inner, to=None):
+        envelope = self.e2e_session.encrypt(
+            json.dumps(inner, sort_keys=True).encode("utf-8"))
+        msg = {"type": "e2e", "payload": envelope}
+        if to:
+            msg["to"] = str(to)
+        self._send(msg)
+
+    def wait_e2e_peer(self, peer, timeout=5.0):
+        """True once we hold ``peer``'s sender key and have sent
+        ours to them (both directions can decrypt)."""
+        if self.e2e_session is None:
+            return False
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.e2e_session.has_inbound(peer) \
+                    and str(peer) in self.e2e_session.distributed_to:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def rotate_e2e_key(self):
+        """Fresh sender epoch, redistributed to pinned peers.
+        Call when a member leaves."""
+        if self.e2e_session is None:
+            raise ValueError("E2E mode is not enabled")
+        self.e2e_session.rotate_sender_key()
+        for peer in list(self.e2e_session.pinned):
+            self._send({"type": "e2e-key", "to": peer,
+                        "payload": self.e2e_session
+                        .distribution_for(peer)})
+
+    def _e2e_send_hello(self, peer):
+        self._e2e_hello_sent_to.add(str(peer))
+        self._send({"type": "e2e-hello", "to": str(peer),
+                    "payload": self.e2e_session.hello()})
+
+    def _handle_e2e_hello(self, peer, payload):
+        try:
+            self.e2e_session.accept_hello(peer, payload)
+        except _e2e.E2EError as exc:
+            self.e2e_errors.append({"peer": peer, "code": exc.code})
+            return
+        if peer not in self._e2e_hello_sent_to:
+            self._e2e_send_hello(peer)
+        if peer not in self.e2e_session.distributed_to:
+            self._send({"type": "e2e-key", "to": peer,
+                        "payload": self.e2e_session
+                        .distribution_for(peer)})
+
+    def _handle_e2e_inner(self, peer, inner):
+        kind = inner.get("kind")
+        if kind == "op" and inner.get("op"):
+            op = inner["op"]
+            if str(op.get("client")) != peer:
+                self.e2e_errors.append(
+                    {"peer": peer, "code": "op_client_mismatch"})
+            elif self.log.apply(op) and self.on_op:
+                self.on_op(op)
+        elif kind == "crdt-op" and inner.get("op"):
+            op = inner["op"]
+            if str(op.get("client")) != peer:
+                self.e2e_errors.append(
+                    {"peer": peer, "code": "op_client_mismatch"})
+                return
+            try:
+                result = self.crdt.apply(op)
+            except ValueError:
+                return
+            if result == "applied" and self.on_crdt_op:
+                self.on_crdt_op(op)
+        elif kind == "snapshot-request":
+            self._send_e2e({"kind": "snapshot",
+                            "snapshot": self._snapshot_payload(),
+                            "oplog": self.log.snapshot()}, to=peer)
+        elif kind == "snapshot":
+            snapshot = inner.get("snapshot") or {}
+            self.last_snapshot = snapshot
+            if "registers" in snapshot:
+                self.crdt.merge_snapshot(snapshot)
+            if self.on_snapshot:
+                self.on_snapshot(snapshot)
+        elif kind == "sync-request":
+            self._answer_sync(peer, inner.get("vector") or {})
+        elif kind == "sync-ops":
+            # Sync payloads legitimately carry other peers' ops;
+            # the envelope signature makes the sender vouch for
+            # them (a malicious member could forge history here —
+            # per-op signing is not implemented; direct crdt-op
+            # envelopes are sender-checked above).
+            for op in inner.get("ops") or []:
+                try:
+                    result = self.crdt.apply(op)
+                except ValueError:
+                    continue
+                if result == "applied" and self.on_crdt_op:
+                    self.on_crdt_op(op)
 
     def crdt_set_attr(self, path, value):
         return self.send_crdt(self.crdt.set_attr(path, value))
@@ -1641,12 +2177,19 @@ class RelayClient:
         return self.send_crdt(self.crdt.move_layer(layer_id, after))
 
     def request_snapshot(self):
-        self._send({"type": "snapshot-request"})
+        if self.e2e_session is not None:
+            self._send_e2e({"kind": "snapshot-request"})
+        else:
+            self._send({"type": "snapshot-request"})
 
     def request_sync(self):
         """Ask peers for CRDT ops past our version vector."""
-        self._send({"type": "sync-request",
-                    "vector": dict(self.crdt.vector)})
+        if self.e2e_session is not None:
+            self._send_e2e({"kind": "sync-request",
+                            "vector": dict(self.crdt.vector)})
+        else:
+            self._send({"type": "sync-request",
+                        "vector": dict(self.crdt.vector)})
 
     def _snapshot_payload(self):
         snap = self.crdt.snapshot()
@@ -1656,9 +2199,22 @@ class RelayClient:
     def _answer_sync(self, requester, vector):
         if self.crdt.can_serve(vector):
             ops = self.crdt.ops_since(vector)
-            if ops:
+            if not ops:
+                return
+            if self.e2e_session is not None:
+                # Encrypted with our sender key; the requester
+                # must already hold it (key exchange precedes
+                # sync in E2E mode, else it retries).
+                self._send_e2e({"kind": "sync-ops", "ops": ops},
+                               to=requester)
+            else:
                 self._send({"type": "sync-ops", "to": requester,
                             "ops": ops})
+        elif self.e2e_session is not None:
+            self._send_e2e({"kind": "snapshot",
+                            "snapshot": self._snapshot_payload(),
+                            "oplog": self.log.snapshot()},
+                           to=requester)
         else:
             self._send({"type": "snapshot", "to": requester,
                         "snapshot": self._snapshot_payload(),
@@ -1688,12 +2244,49 @@ class RelayClient:
                         if kind == "joined":
                             self.scope = msg.get("scope")
                             self._joined.set()
+                        if self.e2e_session is not None:
+                            for peer in self.peers:
+                                if peer != self.client_id and peer \
+                                        not in self._e2e_hello_sent_to:
+                                    self._e2e_send_hello(peer)
                         if self.on_presence:
                             self.on_presence(self.peers)
+                    elif kind == "signal":
+                        if self.on_signal:
+                            self.on_signal(msg.get("from"),
+                                           msg.get("payload"))
+                    elif kind in ("e2e-hello", "e2e-key", "e2e"):
+                        if self.e2e_session is None:
+                            continue
+                        peer = str(msg.get("from"))
+                        try:
+                            if kind == "e2e-hello":
+                                self._handle_e2e_hello(
+                                    peer, msg.get("payload"))
+                            elif kind == "e2e-key":
+                                self.e2e_session.accept_distribution(
+                                    peer, msg.get("payload"))
+                            else:
+                                plaintext = self.e2e_session.decrypt(
+                                    peer, msg.get("payload"))
+                                self._handle_e2e_inner(
+                                    peer, json.loads(plaintext))
+                        except (_e2e.E2EError, ValueError) as exc:
+                            self.e2e_errors.append(
+                                {"peer": peer,
+                                 "code": getattr(exc, "code",
+                                                 "malformed")})
                     elif kind == "error":
                         self.last_error = msg
                         if self.on_error:
                             self.on_error(msg)
+                    elif kind in ("op", "crdt-op", "snapshot",
+                                  "snapshot-request", "sync-request",
+                                  "sync-ops") \
+                            and self.e2e_session is not None:
+                        # Downgrade protection: an E2E room does
+                        # not accept or answer plaintext payloads.
+                        self.e2e_downgrade_rejected += 1
                     elif kind == "op" and msg.get("op"):
                         if self.log.apply(msg["op"]) and self.on_op:
                             self.on_op(msg["op"])

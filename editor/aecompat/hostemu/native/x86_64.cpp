@@ -812,6 +812,159 @@ void X86::step() {
     }
     throw UnsupportedOpcode(op, start);
 }
+// XSAVE state components beyond the legacy area, in XCR0 bit
+// order: (bit, size, standard offset).  AVX = ymm upper halves,
+// opmask = k0-7, ZMM_Hi256 = zmm0-15 bits 256-511, Hi16_ZMM =
+// zmm16-31.  Mirror of Python _XSAVE_COMPONENTS.
+namespace {
+const struct { uint64_t bit; int size; int off; } kXsaveComponents[] = {
+    {0x04, 256, 576}, {0x20, 64, 832}, {0x40, 512, 896},
+    {0x80, 1024, 1408}};
+}  // namespace
+std::vector<uint8_t> X86::xsave_area(uint64_t mask, bool compacted) {
+    sync_zmm_in();
+    mask &= 0xE7;
+    std::vector<uint8_t> area(2432, 0);
+    if (mask & 1) {
+        std::memcpy(area.data(), &fpu_cw, 2);
+        std::memcpy(area.data() + 2, &fpu_sw, 2);
+    }
+    // MXCSR is part of the SSE component in the compacted format;
+    // the standard format always writes it (existing behaviour).
+    if (!compacted || (mask & 2))
+        std::memcpy(area.data() + 24, &mxcsr, 4);
+    if (mask & 2)
+        for (int i = 0; i < 16; ++i)
+            std::memcpy(area.data() + 160 + i * 16, ymm[i].w, 16);
+    std::memcpy(area.data() + 512, &mask, 8);  // XSTATE_BV
+    uint64_t xcomp = compacted ? (mask | (1ull << 63)) : 0;
+    std::memcpy(area.data() + 520, &xcomp, 8);  // XCOMP_BV
+    int packed = 576;
+    for (const auto& comp : kXsaveComponents) {
+        if (!(mask & comp.bit)) continue;
+        int off = compacted ? packed : comp.off;
+        uint8_t* dst = area.data() + off;
+        if (comp.bit == 0x04)
+            for (int i = 0; i < 16; ++i)
+                std::memcpy(dst + i * 16,
+                            reinterpret_cast<const uint8_t*>(ymm[i].w) + 16,
+                            16);
+        else if (comp.bit == 0x20)
+            for (int i = 0; i < 8; ++i)
+                std::memcpy(dst + i * 8, &k[i], 8);
+        else if (comp.bit == 0x40)
+            for (int i = 0; i < 16; ++i)
+                std::memcpy(dst + i * 32,
+                            reinterpret_cast<const uint8_t*>(zmm[i].w) + 32,
+                            32);
+        else
+            for (int i = 0; i < 16; ++i)
+                std::memcpy(dst + i * 64, zmm[16 + i].w, 64);
+        packed = off + comp.size;
+    }
+    sync_zmm_out();
+    if (compacted) area.resize(std::max(576, packed));
+    return area;
+}
+void X86::xrstor_from(uint64_t addr, uint64_t mask,
+                      bool require_compacted, uint64_t start) {
+    mask &= 0xE7;
+    auto head = read(addr, 576);
+    uint64_t bv, xcomp;
+    std::memcpy(&bv, head.data() + 512, 8);
+    std::memcpy(&xcomp, head.data() + 520, 8);
+    bv &= 0xE7;
+    bool compacted = (xcomp >> 63) != 0;
+    if (require_compacted && !compacted) throw Trap("gp", start);
+    // Component offsets: standard slots, or packed from 576 in
+    // bit order for the components XCOMP_BV says are present.  A
+    // requested component with no slot (or BV clear) initializes.
+    int offsets[4];
+    int packed = 576, span_end = 576;
+    for (int i = 0; i < 4; ++i) {
+        const auto& comp = kXsaveComponents[i];
+        if (compacted) {
+            if (xcomp & comp.bit) {
+                offsets[i] = packed;
+                packed += comp.size;
+                span_end = packed;
+            } else offsets[i] = -1;
+        } else {
+            offsets[i] = comp.off;
+            span_end = std::max(span_end, comp.off + comp.size);
+        }
+    }
+    std::vector<uint8_t> area(2432, 0);
+    std::memcpy(area.data(), head.data(), 576);
+    if (span_end > 576) {
+        auto ext = read(addr + 576, span_end - 576);
+        std::memcpy(area.data() + 576, ext.data(), ext.size());
+    }
+    auto comp_ptr = [&](uint64_t bit) -> const uint8_t* {
+        for (int i = 0; i < 4; ++i)
+            if (kXsaveComponents[i].bit == bit && (bv & bit) &&
+                offsets[i] >= 0)
+                return area.data() + offsets[i];
+        return nullptr;
+    };
+    if (mask & 1) {
+        if (bv & 1) {
+            std::memcpy(&fpu_cw, area.data(), 2);
+            std::memcpy(&fpu_sw, area.data() + 2, 2);
+        } else {
+            fpu_cw = 0x037F;
+            fpu_sw = 0;
+        }
+    }
+    // MXCSR loads with SSE, or with AVX in the standard format.
+    if ((mask & 2) || (!compacted && (mask & 4)))
+        mxcsr = (bv & 2) ? [&] {
+            uint32_t v;
+            std::memcpy(&v, area.data() + 24, 4);
+            return v;
+        }()
+                         : 0x1F80;
+    if (mask & 2)
+        for (int i = 0; i < 16; ++i) {
+            uint8_t* dst = reinterpret_cast<uint8_t*>(ymm[i].w);
+            if (bv & 2)
+                std::memcpy(dst, area.data() + 160 + i * 16, 16);
+            else
+                std::memset(dst, 0, 16);
+            std::memcpy(zmm[i].w, dst, 16);
+        }
+    if (mask & 4) {
+        const uint8_t* src = comp_ptr(0x04);
+        for (int i = 0; i < 16; ++i) {
+            uint8_t* dst = reinterpret_cast<uint8_t*>(ymm[i].w) + 16;
+            if (src) std::memcpy(dst, src + i * 16, 16);
+            else std::memset(dst, 0, 16);
+            std::memcpy(reinterpret_cast<uint8_t*>(zmm[i].w) + 16, dst,
+                        16);
+        }
+    }
+    if (mask & 0x20) {
+        const uint8_t* src = comp_ptr(0x20);
+        for (int i = 0; i < 8; ++i)
+            if (src) std::memcpy(&k[i], src + i * 8, 8);
+            else k[i] = 0;
+    }
+    if (mask & 0x40) {
+        const uint8_t* src = comp_ptr(0x40);
+        for (int i = 0; i < 16; ++i) {
+            uint8_t* dst = reinterpret_cast<uint8_t*>(zmm[i].w) + 32;
+            if (src) std::memcpy(dst, src + i * 32, 32);
+            else std::memset(dst, 0, 32);
+        }
+    }
+    if (mask & 0x80) {
+        const uint8_t* src = comp_ptr(0x80);
+        for (int i = 0; i < 16; ++i)
+            if (src) std::memcpy(zmm[16 + i].w, src + i * 64, 64);
+            else zmm[16 + i] = Vec512{};
+    }
+}
+
 // ---- 0F escape: integer ops + SSE dispatch ----
 void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
                   uint64_t seg_base, bool addr32, uint64_t start) {
@@ -851,6 +1004,26 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
             };
             if (op3 == 0xF0) set_reg(rm.reg, bswap(rm_get(rm, size, rex_present), size), size, rex_present);
             else rm_set(rm, bswap(get_reg(rm.reg, size, rex_present), size), size, rex_present);
+            return;
+        }
+        if (op2 == 0x38 && (op3 == 0xF8 || op3 == 0xF9)) {
+            // MOVDIRI (F9, store reg -> mem), MOVDIR64B (66 F8),
+            // ENQCMD (F2 F8) / ENQCMDS (F3 F8): 64-byte copy from
+            // mem to the address in the reg operand.  ENQCMD
+            // reports success in ZF (modelled queue never full).
+            Rm rm = decode();
+            if (op3 == 0xF9) {
+                if (rm.is_reg || prefix != 0)
+                    throw UnsupportedOpcode(op3, start, "0F 38 F9");
+                write_int(rm.where, get_reg(rm.reg, opsize, rex_present),
+                          opsize);
+                return;
+            }
+            if (rm.is_reg || prefix == 0)
+                throw UnsupportedOpcode(op3, start, "0F 38 F8");
+            auto data = read(rm.where, 64);
+            write(get_reg(rm.reg, 8, rex_present), data.data(), 64);
+            if (prefix != 0x66) zf = false;  // ENQCMD success
             return;
         }
         VecCtx c; c.prefix = prefix; c.rex = rex; c.rex_present = rex_present;
@@ -971,9 +1144,35 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
         else set_reg(0, dst, size, false);
         return;
     }
-    if (op2 == 0xC7) {  // cmpxchg8b/16b, rdrand/rdseed
+    if (op2 == 0xC3) {  // movnti (non-temporal store, plain here)
+        Rm rm = decode();
+        if (rm.is_reg || prefix != 0)
+            throw UnsupportedOpcode(op2, start, "0F C3");
+        write_int(rm.where, get_reg(rm.reg, opsize, rex_present), opsize);
+        return;
+    }
+    if (op2 == 0xC7) {  // cmpxchg8b/16b, rdrand/rdseed, xsavec/s
         Rm rm = decode();
         int digit = rm.reg & 7;
+        if ((digit == 3 || digit == 4 || digit == 5) && !rm.is_reg &&
+            prefix == 0) {
+            // XRSTORS / XSAVEC / XSAVES: compacted format, mask
+            // EDX:EAX.  Supervisor state is empty in this model,
+            // so XSAVES/XRSTORS match the compacted user format.
+            uint64_t xmask = (reg[0] & 0xFFFFFFFFull) |
+                             ((reg[2] & 0xFFFFFFFFull) << 32);
+            if (digit == 3) {
+                xrstor_from(rm.where, xmask, true, start);
+            } else {
+                auto area = xsave_area(xmask, true);
+                write(rm.where, area.data(), area.size());
+            }
+            return;
+        }
+        if (digit == 7 && rm.is_reg && prefix == 0xF3) {
+            set_reg((int)rm.where, 0, opsize, rex_present);  // rdpid
+            return;
+        }
         if (digit == 1 && !rm.is_reg) {
             if (rex & 8) {  // cmpxchg16b: rdx:rax vs m128, rcx:rbx new
                 uint64_t lo = read_int(rm.where, 8), hi = read_int(rm.where + 8, 8);
@@ -1040,25 +1239,28 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
                 (1ull<<16)|(1ull<<17)|(1ull<<18)|(1ull<<19)|
                 (1ull<<21)|(1ull<<23)|(1ull<<24)|(1ull<<28)|
                 (1ull<<29)|(1ull<<30)|(1ull<<31);
-            // VBMI VBMI2 GFNI VAES VPCLMULQDQ VNNI BITALG VPOPCNTDQ
+            // VBMI VBMI2 GFNI VAES VPCLMULQDQ VNNI BITALG
+            // VPOPCNTDQ RDPID MOVDIRI MOVDIR64B ENQCMD
             c_ = (1ull<<1)|(1ull<<6)|(1ull<<8)|(1ull<<9)|(1ull<<10)|
-                 (1ull<<11)|(1ull<<12)|(1ull<<14);
-            d = 1ull << 23;                 // AVX512-FP16
+                 (1ull<<11)|(1ull<<12)|(1ull<<14)|(1ull<<22)|
+                 (1ull<<27)|(1ull<<28)|(1ull<<29);
+            d = (1ull<<8)|(1ull<<23);       // VP2INTERSECT FP16
         } else if (leaf == 7 && sub == 1) {
-            a = (1ull<<4)|(1ull<<5);        // AVX-VNNI AVX512-BF16
+            // SHA512 SM3 SM4 AVX-VNNI AVX512-BF16
+            a = (1ull<<0)|(1ull<<1)|(1ull<<2)|(1ull<<4)|(1ull<<5);
             d = 1ull << 4;                  // AVX-VNNI-INT8
         } else if (leaf == 0xD && sub == 0) {
             a = 0xE7; b = 2432; c_ = 2432;
         } else if (leaf == 0xD && sub == 1) {
-            a = 1; b = 2432;                // XSAVEOPT
+            a = 0xF; b = 2432;  // XSAVEOPT/XSAVEC/XGETBV1/XSAVES
         } else if (leaf == 0xD && sub == 2) {
-            a = 256; b = 576;
-        } else if (leaf == 0xD && sub == 3) {
-            a = 64; b = 832;
-        } else if (leaf == 0xD && sub == 4) {
-            a = 512; b = 896;
+            a = 256; b = 576;               // AVX
         } else if (leaf == 0xD && sub == 5) {
-            a = 1024; b = 1408;
+            a = 64; b = 832;                // opmask
+        } else if (leaf == 0xD && sub == 6) {
+            a = 512; b = 896;               // ZMM_Hi256
+        } else if (leaf == 0xD && sub == 7) {
+            a = 1024; b = 1408;             // Hi16_ZMM
         } else if (leaf == 0x80000000ull) {
             a = 0x80000001ull;
         } else if (leaf == 0x80000001ull) {
@@ -1090,7 +1292,11 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
         Rm rm = decode();
         int digit = rm.reg & 7;
         if (rm.is_reg) {
-            if (digit == 2 && rm.where == 0) { reg[0] = 0xE7; reg[2] = 0; }
+            if (digit == 2 && rm.where == 0) {  // xgetbv
+                uint64_t ecx = reg[1] & 0xFFFFFFFFull;
+                if (ecx > 1) throw Trap("gp", start);
+                reg[0] = 0xE7; reg[2] = 0;  // XCR0 / IA32_XSS mask
+            }
             else if (digit == 7 && rm.where == 1) {
                 tsc_ += 1000;
                 reg[0] = tsc_ & 0xFFFFFFFFull; reg[2] = (tsc_ >> 32) & 0xFFFFFFFFull;
@@ -1118,49 +1324,17 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
             }
             return;
         }
-        // Standard-format XSAVE area (2432 bytes): legacy 512 +
-        // header 64 + AVX 256 @576 + opmask 64 @832 + ZMM_Hi256
-        // 512 @896 + Hi16_ZMM 1024 @1408; mask = EDX:EAX & 0xE7.
-        // Mirror of Python _xsave_area/_xrstor_area.
-        auto xsave_area = [&](uint64_t mask) {
-            std::vector<uint8_t> area(2432, 0);
-            mask &= 0xE7;
-            if (mask & 1) {
-                std::memcpy(area.data(), &fpu_cw, 2);
-                std::memcpy(area.data() + 2, &fpu_sw, 2);
-            }
-            std::memcpy(area.data() + 24, &mxcsr, 4);
-            if (mask & 2)
-                for (int i = 0; i < 16; ++i)
-                    std::memcpy(area.data() + 160 + i * 16, ymm[i].w,
-                                16);
-            std::memcpy(area.data() + 512, &mask, 8);  // XSTATE_BV
-            if (mask & 4)
-                for (int i = 0; i < 16; ++i)
-                    std::memcpy(area.data() + 576 + i * 16,
-                                reinterpret_cast<const uint8_t*>(
-                                    ymm[i].w) + 16, 16);
-            if (mask & 0x20)
-                for (int i = 0; i < 8; ++i)
-                    std::memcpy(area.data() + 832 + i * 8, &k[i], 8);
-            if (mask & 0x40)
-                for (int i = 0; i < 16; ++i)
-                    std::memcpy(area.data() + 896 + i * 32,
-                                reinterpret_cast<const uint8_t*>(
-                                    zmm[i].w) + 32, 32);
-            if (mask & 0x80)
-                for (int i = 0; i < 16; ++i)
-                    std::memcpy(area.data() + 1408 + i * 64,
-                                zmm[16 + i].w, 64);
-            return area;
-        };
+        // XSAVE area: standard format here (2432 bytes: legacy
+        // 512 + header 64 + AVX 256 @576 + opmask 64 @832 +
+        // ZMM_Hi256 512 @896 + Hi16_ZMM 1024 @1408); mask =
+        // EDX:EAX & 0xE7.  Compacted forms are 0F C7 /3-/5.
         uint64_t xmask = (reg[0] & 0xFFFFFFFFull) |
                          ((reg[2] & 0xFFFFFFFFull) << 32);
         if (digit == 0) {             // fxsave (legacy 512)
-            auto area = xsave_area(0x3);
+            auto area = xsave_area(0x3, false);
             write(rm.where, area.data(), 512);
         } else if (digit == 4 || (digit == 6 && prefix != 0x66)) {
-            auto area = xsave_area(xmask);   // xsave / xsaveopt
+            auto area = xsave_area(xmask, false);  // xsave/xsaveopt
             write(rm.where, area.data(), area.size());
         } else if (digit == 1) {      // fxrstor
             auto area = read(rm.where, 512);
@@ -1172,78 +1346,8 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
                 std::memcpy(ymm[i].w, area.data() + 160 + i * 16, 16);
                 std::memcpy(zmm[i].w, ymm[i].w, 16);
             }
-        } else if (digit == 5) {      // xrstor
-            auto area = read(rm.where, 2432);
-            uint64_t mask = xmask & 0xE7, bv;
-            std::memcpy(&bv, area.data() + 512, 8);
-            bv &= 0xE7;
-            if (mask & 1) {
-                if (bv & 1) {
-                    std::memcpy(&fpu_cw, area.data(), 2);
-                    std::memcpy(&fpu_sw, area.data() + 2, 2);
-                } else {
-                    fpu_cw = 0x037F;
-                    fpu_sw = 0;
-                }
-            }
-            if (mask & 2) {
-                if (bv & 2)
-                    std::memcpy(&mxcsr, area.data() + 24, 4);
-                else
-                    mxcsr = 0x1F80;
-                for (int i = 0; i < 16; ++i) {
-                    uint8_t* dst =
-                        reinterpret_cast<uint8_t*>(ymm[i].w);
-                    if (bv & 2)
-                        std::memcpy(dst, area.data() + 160 + i * 16,
-                                    16);
-                    else
-                        std::memset(dst, 0, 16);
-                    std::memcpy(zmm[i].w, dst, 16);
-                }
-            }
-            if (mask & 4)
-                for (int i = 0; i < 16; ++i) {
-                    uint8_t* dst =
-                        reinterpret_cast<uint8_t*>(ymm[i].w) + 16;
-                    if (bv & 4)
-                        std::memcpy(dst, area.data() + 576 + i * 16,
-                                    16);
-                    else
-                        std::memset(dst, 0, 16);
-                    std::memcpy(
-                        reinterpret_cast<uint8_t*>(zmm[i].w) + 16,
-                        dst, 16);
-                }
-            if (mask & 0x20)
-                for (int i = 0; i < 8; ++i)
-                    k[i] = (bv & 0x20)
-                               ? [&] {
-                                     uint64_t v;
-                                     std::memcpy(
-                                         &v, area.data() + 832 + i * 8,
-                                         8);
-                                     return v;
-                                 }()
-                               : 0;
-            if (mask & 0x40)
-                for (int i = 0; i < 16; ++i) {
-                    uint8_t* dst =
-                        reinterpret_cast<uint8_t*>(zmm[i].w) + 32;
-                    if (bv & 0x40)
-                        std::memcpy(dst, area.data() + 896 + i * 32,
-                                    32);
-                    else
-                        std::memset(dst, 0, 32);
-                }
-            if (mask & 0x80)
-                for (int i = 0; i < 16; ++i) {
-                    if (bv & 0x80)
-                        std::memcpy(zmm[16 + i].w,
-                                    area.data() + 1408 + i * 64, 64);
-                    else
-                        zmm[16 + i] = Vec512{};
-                }
+        } else if (digit == 5) {      // xrstor (either format)
+            xrstor_from(rm.where, xmask, false, start);
         } else if (digit == 2) mxcsr = (uint32_t)read_int(rm.where, 4);
         else if (digit == 3) write_int(rm.where, mxcsr, 4);
         return;
@@ -1756,6 +1860,224 @@ uint64_t fp_to_int_bits(double val, int mode, bool trunc, int lane,
         return indefinite;
     }
     return qv & mask_bits(lane);
+}
+
+// AVX512DQ lane helpers (Python _fp_class_mask/_getmant_bits/
+// _reduce_bits/_range_bits/_fixup_class/_fixup_action/
+// _rcp14_bits), all on raw bits so NaN payloads survive.
+Big big_mul(const Big& a, const Big& b) {
+    Big r;
+    if (a.zero() || b.zero()) return r;
+    r.w.assign(a.w.size() + b.w.size(), 0);
+    for (size_t i = 0; i < a.w.size(); ++i) {
+        __uint128_t carry = 0;
+        for (size_t j = 0; j < b.w.size(); ++j) {
+            __uint128_t cur = (__uint128_t)a.w[i] * b.w[j] +
+                              r.w[i + j] + carry;
+            r.w[i + j] = (uint64_t)cur;
+            carry = cur >> 64;
+        }
+        r.w[i + b.w.size()] = (uint64_t)carry;
+    }
+    r.trim();
+    return r;
+}
+struct FpFmt {
+    int exp_bits, frac_bits, bias;
+    uint64_t sign_bit, inf_bits, quiet;
+};
+FpFmt fp_fmt(bool pd) {
+    int eb = pd ? 11 : 8, fb = pd ? 52 : 23;
+    return {eb, fb, pd ? 1023 : 127, 1ull << (eb + fb),
+            (uint64_t)((1 << eb) - 1) << fb, 1ull << (fb - 1)};
+}
+int fp_class_mask(uint64_t bits, bool pd) {
+    FpFmt f = fp_fmt(pd);
+    bool sign = (bits & f.sign_bit) != 0;
+    int exp = (int)((bits >> f.frac_bits) & ((1ull << f.exp_bits) - 1));
+    uint64_t frac = bits & ((1ull << f.frac_bits) - 1);
+    if (exp == (1 << f.exp_bits) - 1) {
+        if (frac) return (frac & f.quiet) ? 0x01 : 0x80;
+        return sign ? 0x10 : 0x08;
+    }
+    if (exp == 0 && frac == 0) return sign ? 0x04 : 0x02;
+    int cls = 0;
+    if (exp == 0) cls |= 0x20;
+    if (sign) cls |= 0x40;
+    return cls;
+}
+uint64_t getmant_bits(uint64_t bits, bool pd, int imm) {
+    FpFmt f = fp_fmt(pd);
+    uint64_t sign = bits & f.sign_bit;
+    int exp = (int)((bits >> f.frac_bits) & ((1ull << f.exp_bits) - 1));
+    uint64_t frac = bits & ((1ull << f.frac_bits) - 1);
+    if (exp == (1 << f.exp_bits) - 1 && frac) return bits | f.quiet;
+    int sc = (imm >> 2) & 3, interv = imm & 3;
+    uint64_t out_sign = (sc & 1) ? 0 : sign;
+    uint64_t one = (uint64_t)f.bias << f.frac_bits;
+    if (exp == (1 << f.exp_bits) - 1 || (exp == 0 && frac == 0)) {
+        if (sign && (sc & 2) && exp)
+            return f.sign_bit | f.inf_bits | f.quiet;
+        return out_sign | one;
+    }
+    if (sign && (sc & 2)) return f.sign_bit | f.inf_bits | f.quiet;
+    int e;
+    if (exp == 0) {
+        e = 1 - f.bias;
+        uint64_t fr = frac;
+        while (!(fr & (1ull << f.frac_bits))) { fr <<= 1; --e; }
+        frac = fr & ((1ull << f.frac_bits) - 1);
+    } else e = exp - f.bias;
+    int out_exp;
+    if (interv == 0) out_exp = f.bias;
+    else if (interv == 1) out_exp = (e & 1) ? f.bias - 1 : f.bias;
+    else if (interv == 2) out_exp = f.bias - 1;
+    else out_exp = (frac & (1ull << (f.frac_bits - 1))) ? f.bias - 1
+                                                        : f.bias;
+    return out_sign | ((uint64_t)out_exp << f.frac_bits) | frac;
+}
+uint64_t reduce_bits(uint64_t bits, bool pd, int imm) {
+    FpFmt f = fp_fmt(pd);
+    int exp = (int)((bits >> f.frac_bits) & ((1ull << f.exp_bits) - 1));
+    uint64_t frac = bits & ((1ull << f.frac_bits) - 1);
+    if (exp == (1 << f.exp_bits) - 1) return frac ? bits | f.quiet : 0;
+    int mode = (imm & 4) ? 0 : imm & 3;
+    int m = (imm >> 4) & 0xF;
+    FpParts p = fp_parts(bits, pd);
+    // r = ROUND(2^m * x) as a signed integer (magnitude + sign)
+    Big mag = big_u128(p.mant), r_mag;
+    int scaled_exp = p.exp + m;
+    if (scaled_exp >= 0) {
+        r_mag = big_shl(mag, scaled_exp);
+    } else {
+        int s = -scaled_exp;
+        r_mag = big_shr(mag, s);
+        Big rem = big_sub(mag, big_shl(r_mag, s));
+        if (!rem.zero() &&
+            round_up_mag(p.sign, mode,
+                         r_mag.w.empty() ? 0 : r_mag.w[0] & 1,
+                         big_cmp(big_shl(rem, 1),
+                                 big_shl(big_u128(1), s))))
+            r_mag = big_add(r_mag, big_u128(1));
+    }
+    // exact result x - r * 2^-m, rounded under mode
+    return round_sum2_bits(p.sign, mag, p.exp, !p.sign, r_mag, -m,
+                           f.exp_bits, f.frac_bits, mode, mode == 1);
+}
+uint64_t range_bits(uint64_t a_bits, uint64_t b_bits, bool pd, int imm) {
+    FpFmt f = fp_fmt(pd);
+    uint64_t mag_mask = f.sign_bit - 1;
+    auto is_nan = [&](uint64_t b) { return (b & mag_mask) > f.inf_bits; };
+    auto is_snan = [&](uint64_t b) { return is_nan(b) && !(b & f.quiet); };
+    if (is_snan(a_bits)) return a_bits | f.quiet;
+    if (is_snan(b_bits)) return b_bits | f.quiet;
+    uint64_t chosen;
+    if (is_nan(a_bits) && is_nan(b_bits)) chosen = a_bits;
+    else if (is_nan(a_bits)) chosen = b_bits;
+    else if (is_nan(b_bits)) chosen = a_bits;
+    else {
+        uint64_t a_mag = a_bits & mag_mask, b_mag = b_bits & mag_mask;
+        int op = imm & 3;
+        bool pick_a;
+        if (op == 2 || op == 3) {
+            if (a_mag != b_mag)
+                pick_a = op == 2 ? a_mag < b_mag : a_mag > b_mag;
+            else if ((a_bits & f.sign_bit) == (b_bits & f.sign_bit))
+                pick_a = true;
+            else
+                pick_a = op == 2 ? (a_bits & f.sign_bit) != 0
+                                 : (a_bits & f.sign_bit) == 0;
+        } else {
+            auto key = [&](uint64_t b) -> __int128 {
+                uint64_t mag = b & mag_mask;
+                return (b & f.sign_bit) ? -(__int128)mag - 1
+                                        : (__int128)mag;
+            };
+            pick_a = op == 0 ? key(a_bits) <= key(b_bits)
+                             : key(a_bits) >= key(b_bits);
+        }
+        chosen = pick_a ? a_bits : b_bits;
+    }
+    int sign_ctl = (imm >> 2) & 3;
+    uint64_t sign = sign_ctl == 0 ? a_bits & f.sign_bit
+                    : sign_ctl == 1 ? chosen & f.sign_bit
+                    : sign_ctl == 2 ? 0
+                                    : f.sign_bit;
+    return sign | (chosen & mag_mask);
+}
+int fixup_class(uint64_t bits, bool pd) {
+    FpFmt f = fp_fmt(pd);
+    bool sign = (bits & f.sign_bit) != 0;
+    int exp = (int)((bits >> f.frac_bits) & ((1ull << f.exp_bits) - 1));
+    uint64_t frac = bits & ((1ull << f.frac_bits) - 1);
+    if (exp == (1 << f.exp_bits) - 1) {
+        if (frac) return (frac & f.quiet) ? 0 : 1;
+        return sign ? 4 : 5;
+    }
+    if (exp == 0 && frac == 0) return 2;
+    if (!sign && exp == f.bias && frac == 0) return 3;
+    return sign ? 6 : 7;
+}
+uint64_t fixup_action(int action, uint64_t bits, uint64_t dest_bits,
+                      bool pd) {
+    FpFmt f = fp_fmt(pd);
+    uint64_t one = (uint64_t)f.bias << f.frac_bits;
+    switch (action) {
+        case 0: return dest_bits;
+        case 1: return bits;
+        case 2: return bits | f.inf_bits | f.quiet;
+        case 3: return f.sign_bit | f.inf_bits | f.quiet;
+        case 4: return f.sign_bit | f.inf_bits;
+        case 5: return f.inf_bits;
+        case 6: return (bits & f.sign_bit) | f.inf_bits;
+        case 7: return f.sign_bit;
+        case 8: return 0;
+        case 9: return f.sign_bit | one;
+        case 10: return one;
+        case 11: return (uint64_t)(f.bias - 1) << f.frac_bits;
+        case 12: return pd ? 0x4056800000000000ull : 0x42B40000ull;
+        case 13: return pd ? 0x3FF921FB54442D18ull : 0x3FC90FDBull;
+        case 14: return f.inf_bits - 1;
+        default: return f.sign_bit | (f.inf_bits - 1);
+    }
+}
+uint64_t rcp14_bits(uint64_t bits, bool pd, bool rsqrt) {
+    FpFmt f = fp_fmt(pd);
+    uint64_t sign = bits & f.sign_bit;
+    uint64_t mag = bits & (f.sign_bit - 1);
+    if (mag > f.inf_bits) return bits | f.quiet;
+    if (rsqrt && sign && mag) return f.sign_bit | f.inf_bits | f.quiet;
+    if (mag == 0) return sign | f.inf_bits;
+    if (mag == f.inf_bits) return rsqrt ? 0 : sign;
+    FpParts p = fp_parts(bits, pd);
+    if (!rsqrt)
+        return round_rational_bits(p.sign, big_u128(1),
+                                   big_u128(p.mant), -p.exp,
+                                   f.exp_bits, f.frac_bits, 0, p.sign);
+    double val = pd ? f64_of(bits) : (double)f32_of((uint32_t)bits);
+    uint64_t cand = pd ? bits_of(1.0 / std::sqrt(val))
+                       : bits_of((float)(1.0 / std::sqrt(val)));
+    uint64_t best = cand;
+    for (int delta : {-2, -1, 1, 2}) {
+        int64_t trial = (int64_t)cand + delta;
+        if (trial <= 0 || (uint64_t)trial >= f.inf_bits) continue;
+        FpParts t = fp_parts((uint64_t)trial, pd);
+        FpParts b = fp_parts(best, pd);
+        int me = std::min(t.exp, b.exp);
+        Big s = big_add(big_shl(big_u128(t.mant), t.exp - me),
+                        big_shl(big_u128(b.mant), b.exp - me));
+        // mid = s * 2^(me-1); compare val vs 1/mid^2, i.e.
+        // val * mid^2 vs 1: mant * s^2 * 2^(exp + 2me - 2) vs 1
+        Big prod = big_mul(big_u128(p.mant), big_mul(s, s));
+        int e = p.exp + 2 * me - 2;
+        int cmp;
+        if (e >= 0) cmp = big_cmp(big_shl(prod, e), big_u128(1));
+        else cmp = big_cmp(prod, big_shl(big_u128(1), -e));
+        if (((uint64_t)trial > best && cmp < 0) ||
+            ((uint64_t)trial < best && cmp > 0))
+            best = (uint64_t)trial;
+    }
+    return best;
 }
 
 // Binary16 exact arithmetic.  Finite values are decomposed as
@@ -2278,8 +2600,10 @@ bool evex_is_scalar_form(int map, int op, int pp, bool u_bit) {
         return op == 0x0A || op == 0x27 || op == 0x57 || op == 0x67;
     }
     if (map == 0x3A)
-        return op == 0x0A || op == 0x27 || op == 0x57 || op == 0x67 ||
-               (op == 0xC2 && pp == 2);
+        return op == 0x0A || op == 0x27 || op == 0x51 || op == 0x55 ||
+               op == 0x57 || op == 0x67 || (op == 0xC2 && pp == 2);
+    if (map == 0x38 && pp == 1)
+        return op == 0x2D || op == 0x43 || op == 0x4D || op == 0x4F;
     return map == 0x0F && (pp == 2 || pp == 3) &&
            (op == 0x10 || op == 0x11 || op == 0x2A || op == 0x2C ||
             op == 0x2D || op == 0x51 || op == 0x52 || op == 0x53 ||
@@ -2344,14 +2668,15 @@ bool evex_er_allowed(int map, int op, int pp, int w, bool u) {
             return true;              // ps/pd2udq, ps/pd2uqq
         if (op == 0x7B && pp == 1) return true;  // ps2qq/pd2qq
         if (op == 0x2D && (pp == 2 || pp == 3)) return true;
-        return false;
+        if (op == 0x79 && (pp == 2 || pp == 3)) return true;
+        return false;                 // vcvtss/sd2usi
     }
     if (map == 0x38) {
         if (pp == 1 && op >= 0x96 && op <= 0xBF &&
             (op & 0x0F) >= 0x6)
             return true;              // FMA ps/pd/ss/sd
-        if (op == 0x2C && pp == 1) return true;       // vscalef
-        return false;
+        if ((op == 0x2C || op == 0x2D) && pp == 1) return true;
+        return false;                 // vscalefps/pd/ss/sd
     }
     return false;
 }
@@ -2401,13 +2726,17 @@ bool evex_sae_allowed(int map, int op, int pp, int w, bool u) {
             return true;              // tps/pd2udq, tps/pd2uqq
         if (op == 0x7A && pp == 1) return true;  // tps2qq/tpd2qq
         if (op == 0x2C && (pp == 2 || pp == 3)) return true;
-        return false;
+        if (op == 0x78 && (pp == 2 || pp == 3)) return true;
+        return false;                 // vcvttss/sd2usi
     }
     if (map == 0x38) {
-        if (op == 0x42 && pp == 1) return true;  // vgetexpps/pd
-        return false;
+        if ((op == 0x42 || op == 0x43) && pp == 1) return true;
+        return false;                 // vgetexpps/pd/ss/sd
     }
-    return false;
+    if (map == 0x3A && pp == 1)
+        return op == 0x26 || op == 0x27 || op == 0x50 || op == 0x51 ||
+               op == 0x54 || op == 0x55 || op == 0x56 || op == 0x57;
+    return false;  // vgetmant/vrange/vfixupimm/vreduce {sae}
 }
 }  // namespace
 
@@ -2766,12 +3095,16 @@ bool X86::exec_sse(int op, const VecCtx& c) {
             Vec256 r;
             r.w[0] = rm_get(rm, size, c.rex_present);
             vec_set_dest(dst, r, vex, false);
-        } else if (prefix == 0x66 || prefix == 0xF3) {  // movq xmm, r/m64 (Python semantics)
+        } else if (prefix == 0xF3) {  // movq xmm, r/m64
             Vec256 r;
             r.w[0] = rm.is_reg ? ymm[rm.where].w[0] : read_int(rm.where, 8);
             vec_set_dest(dst, r, vex, false);
-        } else {  // movd r/m32, xmm
-            rm_set(rm, ymm[dst].w[0] & 0xFFFFFFFFull, 4, c.rex_present);
+        } else {  // movd/movq r/m, xmm (66 0F 7E store; REX.W 64-bit)
+            // Previously decoded as a load into xmm, zeroing the
+            // source and leaving the destination untouched
+            // (MSX1PaletteQuantizer extent_hint rect misread).
+            uint64_t mask = size == 8 ? ~0ull : 0xFFFFFFFFull;
+            rm_set(rm, ymm[dst].w[0] & mask, size, c.rex_present);
         }
         return true;
     }
@@ -4172,6 +4505,72 @@ uint16_t f32_to_f16(float v) {
     if (hexp >= 31) return (uint16_t)((sign << 15) | 0x7C00);
     return (uint16_t)((sign << 15) | (hexp << 10) | (kept & 0x3FF));
 }
+// SM4 core (Python _sm4_exec): vsm4rnds4/vsm4key4 over
+// independent 128-bit lanes in src1/src2 (width_bytes total,
+// little-endian dwords, lowest first); four rounds per lane,
+// produced words in production order.  Dest is not an input.
+void sm4_exec(bool key_sched, const uint8_t* src1, const uint8_t* src2,
+              uint8_t* out, int width_bytes) {
+    static const uint8_t sbox[256] = {
+        0xd6, 0x90, 0xe9, 0xfe, 0xcc, 0xe1, 0x3d, 0xb7,
+        0x16, 0xb6, 0x14, 0xc2, 0x28, 0xfb, 0x2c, 0x05,
+        0x2b, 0x67, 0x9a, 0x76, 0x2a, 0xbe, 0x04, 0xc3,
+        0xaa, 0x44, 0x13, 0x26, 0x49, 0x86, 0x06, 0x99,
+        0x9c, 0x42, 0x50, 0xf4, 0x91, 0xef, 0x98, 0x7a,
+        0x33, 0x54, 0x0b, 0x43, 0xed, 0xcf, 0xac, 0x62,
+        0xe4, 0xb3, 0x1c, 0xa9, 0xc9, 0x08, 0xe8, 0x95,
+        0x80, 0xdf, 0x94, 0xfa, 0x75, 0x8f, 0x3f, 0xa6,
+        0x47, 0x07, 0xa7, 0xfc, 0xf3, 0x73, 0x17, 0xba,
+        0x83, 0x59, 0x3c, 0x19, 0xe6, 0x85, 0x4f, 0xa8,
+        0x68, 0x6b, 0x81, 0xb2, 0x71, 0x64, 0xda, 0x8b,
+        0xf8, 0xeb, 0x0f, 0x4b, 0x70, 0x56, 0x9d, 0x35,
+        0x1e, 0x24, 0x0e, 0x5e, 0x63, 0x58, 0xd1, 0xa2,
+        0x25, 0x22, 0x7c, 0x3b, 0x01, 0x21, 0x78, 0x87,
+        0xd4, 0x00, 0x46, 0x57, 0x9f, 0xd3, 0x27, 0x52,
+        0x4c, 0x36, 0x02, 0xe7, 0xa0, 0xc4, 0xc8, 0x9e,
+        0xea, 0xbf, 0x8a, 0xd2, 0x40, 0xc7, 0x38, 0xb5,
+        0xa3, 0xf7, 0xf2, 0xce, 0xf9, 0x61, 0x15, 0xa1,
+        0xe0, 0xae, 0x5d, 0xa4, 0x9b, 0x34, 0x1a, 0x55,
+        0xad, 0x93, 0x32, 0x30, 0xf5, 0x8c, 0xb1, 0xe3,
+        0x1d, 0xf6, 0xe2, 0x2e, 0x82, 0x66, 0xca, 0x60,
+        0xc0, 0x29, 0x23, 0xab, 0x0d, 0x53, 0x4e, 0x6f,
+        0xd5, 0xdb, 0x37, 0x45, 0xde, 0xfd, 0x8e, 0x2f,
+        0x03, 0xff, 0x6a, 0x72, 0x6d, 0x6c, 0x5b, 0x51,
+        0x8d, 0x1b, 0xaf, 0x92, 0xbb, 0xdd, 0xbc, 0x7f,
+        0x11, 0xd9, 0x5c, 0x41, 0x1f, 0x10, 0x5a, 0xd8,
+        0x0a, 0xc1, 0x31, 0x88, 0xa5, 0xcd, 0x7b, 0xbd,
+        0x2d, 0x74, 0xd0, 0x12, 0xb8, 0xe5, 0xb4, 0xb0,
+        0x89, 0x69, 0x97, 0x4a, 0x0c, 0x96, 0x77, 0x7e,
+        0x65, 0xb9, 0xf1, 0x09, 0xc5, 0x6e, 0xc6, 0x84,
+        0x18, 0xf0, 0x7d, 0xec, 0x3a, 0xdc, 0x4d, 0x20,
+        0x79, 0xee, 0x5f, 0x3e, 0xd7, 0xcb, 0x39, 0x48};
+    auto rol = [](uint32_t x, int n) {
+        return (x << n) | (x >> (32 - n));
+    };
+    auto get32 = [](const uint8_t* p, int i) {
+        uint32_t v;
+        std::memcpy(&v, p + 4 * i, 4);
+        return v;
+    };
+    for (int base = 0; base < width_bytes / 4; base += 4) {
+        uint32_t x0 = get32(src1, base), x1 = get32(src1, base + 1);
+        uint32_t x2 = get32(src1, base + 2), x3 = get32(src1, base + 3);
+        for (int j = 0; j < 4; ++j) {
+            uint32_t word = x1 ^ x2 ^ x3 ^ get32(src2, base + j);
+            uint32_t sub = 0;
+            for (int i = 0; i < 4; ++i)
+                sub |= (uint32_t)sbox[(word >> (8 * i)) & 0xFF]
+                       << (8 * i);
+            uint32_t t = key_sched
+                ? sub ^ rol(sub, 13) ^ rol(sub, 23)
+                : sub ^ rol(sub, 2) ^ rol(sub, 10) ^ rol(sub, 18)
+                      ^ rol(sub, 24);
+            uint32_t x4 = x0 ^ t;
+            std::memcpy(out + 4 * (base + j), &x4, 4);
+            x0 = x1; x1 = x2; x2 = x3; x3 = x4;
+        }
+    }
+}
 }  // namespace
 
 void X86::sync_zmm_in() {
@@ -4414,6 +4813,112 @@ bool X86::fma_aes_sha_0f38(int op, const VecCtx& c, const Rm& rm) {
         vec_set_dest(dst, r, false, false);
         return true;
     }
+    if (vex && !w && prefix == 0xF2 &&
+        (op == 0xCB || op == 0xCC || op == 0xCD)) {
+        // SHA512 (VEX.256.F2.W0, register-only; Python
+        // _crypto_38): dest is read, rnds2 src1 = vvvv (ABEF),
+        // src2 = r/m (WK xmm / msg1 xmm q0 / msg2 ymm q2,q3);
+        // msg1/msg2 encode the vvvv field as 1111 (decoded 0).
+        if (!L || !rm.is_reg) return false;
+        uint64_t dest[4], out[4];
+        for (int i = 0; i < 4; ++i) dest[i] = lane(ymm[dst], i, 8);
+        auto rotr64 = [](uint64_t x, int n) {
+            return (x >> n) | (x << (64 - n));
+        };
+        if (op == 0xCB) {  // vsha512rnds2
+            uint64_t s1v[4], wk[2];
+            for (int i = 0; i < 4; ++i) s1v[i] = lane(ymm[src1], i, 8);
+            for (int i = 0; i < 2; ++i)
+                wk[i] = lane(ymm[rm.where], i, 8);
+            uint64_t C = dest[3], D = dest[2], G = dest[1], H = dest[0];
+            uint64_t A = s1v[3], B = s1v[2], E = s1v[1], F = s1v[0];
+            for (int rnd = 0; rnd < 2; ++rnd) {
+                uint64_t s1 = rotr64(E, 14) ^ rotr64(E, 18)
+                              ^ rotr64(E, 41);
+                uint64_t ch = (E & F) ^ (~E & G);
+                uint64_t t1 = H + s1 + ch + wk[rnd];
+                uint64_t s0 = rotr64(A, 28) ^ rotr64(A, 34)
+                              ^ rotr64(A, 39);
+                uint64_t maj = (A & B) ^ (A & C) ^ (B & C);
+                uint64_t t2 = s0 + maj;
+                H = G; G = F; F = E; E = D + t1;
+                D = C; C = B; B = A; A = t1 + t2;
+            }
+            out[0] = F; out[1] = E; out[2] = B; out[3] = A;
+        } else if (c.vvvv != 0) {
+            return false;  // vvvv field reserved 1111
+        } else if (op == 0xCC) {  // vsha512msg1
+            auto s0 = [&](uint64_t x) {
+                return rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7);
+            };
+            uint64_t nxt = lane(ymm[rm.where], 0, 8);
+            for (int i = 0; i < 4; ++i)
+                out[i] = dest[i] + s0(i < 3 ? dest[i + 1] : nxt);
+        } else {  // vsha512msg2
+            auto s1 = [&](uint64_t x) {
+                return rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6);
+            };
+            uint64_t u = lane(ymm[rm.where], 2, 8);
+            uint64_t v = lane(ymm[rm.where], 3, 8);
+            for (int i = 0; i < 4; ++i) {
+                out[i] = dest[i] + s1(u);
+                u = v; v = out[i];
+            }
+        }
+        Vec256 r;
+        for (int i = 0; i < 4; ++i) set_lane(r, i, 8, out[i]);
+        vec_set_dest(dst, r, true, true);
+        return true;
+    }
+    if (vex && !w && op == 0xDA && (prefix == 0 || prefix == 0x66)) {
+        // SM3 message expansion (VEX.128.W0 DA, NP=msg1,
+        // 66=msg2): dest is read, src1 = vvvv, src2 = r/m128.
+        if (L) return false;
+        uint32_t dest[4], s1v[4], s2v[4], out[4];
+        Vec256 b = vec_src(rm, 16);
+        for (int i = 0; i < 4; ++i) {
+            dest[i] = (uint32_t)lane(ymm[dst], i, 4);
+            s1v[i] = (uint32_t)lane(ymm[src1], i, 4);
+            s2v[i] = (uint32_t)lane(b, i, 4);
+        }
+        auto rol32 = [](uint32_t x, int n) {
+            return (x << n) | (x >> (32 - n));
+        };
+        auto p1 = [&](uint32_t x) {
+            return x ^ rol32(x, 15) ^ rol32(x, 23);
+        };
+        if (prefix == 0) {  // vsm3msg1
+            for (int i = 0; i < 4; ++i) {
+                uint32_t x = dest[i] ^ s2v[i];
+                if (i < 3) x ^= rol32(s1v[i], 15);
+                out[i] = p1(x);
+            }
+        } else {  // vsm3msg2
+            uint32_t w0 = 0;
+            for (int i = 0; i < 4; ++i) {
+                uint32_t x = dest[i] ^ s2v[i] ^ rol32(s1v[i], 7);
+                if (i == 0) w0 = x;
+                else if (i == 3) x ^= p1(rol32(w0, 15));
+                out[i] = x;
+            }
+        }
+        Vec256 r;
+        for (int i = 0; i < 4; ++i) set_lane(r, i, 4, out[i]);
+        vec_set_dest(dst, r, true, false);
+        return true;
+    }
+    if (vex && !w && op == 0xDA &&
+        (prefix == 0xF2 || prefix == 0xF3)) {
+        // SM4 vsm4rnds4 (F2) / vsm4key4 (F3), VEX 128/256:
+        // dest write-only, src1 = vvvv, src2 = r/m at width.
+        Vec256 a = ymm[src1], b = vec_src(rm, width), r;
+        sm4_exec(prefix == 0xF3,
+                 reinterpret_cast<const uint8_t*>(a.w),
+                 reinterpret_cast<const uint8_t*>(b.w),
+                 reinterpret_cast<uint8_t*>(r.w), width);
+        vec_set_dest(dst, r, true, L);
+        return true;
+    }
     return false;
 }
 
@@ -4424,6 +4929,54 @@ bool X86::crypto_0f3a(int op, const VecCtx& c, const Rm& rm) {
     int width = L ? 32 : 16;
     bool w = (c.rex >> 3) & 1;
     int dst = rm.reg, src1 = vex ? c.vvvv : dst;
+    if (op == 0xDE && prefix == 0x66 && vex) {
+        // vsm3rnds2 xmm1, xmm2, xmm3/m128, imm8 (VEX.128.W0;
+        // Python _sse_3a): dest holds the unrotated C,D,G,H
+        // predecessors in dwords 3,2,1,0 (pre-rotated by
+        // 9/9/19/19 here), src1 A,B,E,F, src2 W[j],W[j+1],
+        // W[j+4],W[j+5]; imm8 & 0x3E is the round number.
+        if (L || w) return false;
+        int imm = fetch1() & 0x3E;
+        uint32_t dest[4], s1v[4], s2v[4];
+        Vec256 b = vec_src(rm, 16);
+        for (int i = 0; i < 4; ++i) {
+            dest[i] = (uint32_t)lane(ymm[dst], i, 4);
+            s1v[i] = (uint32_t)lane(ymm[src1], i, 4);
+            s2v[i] = (uint32_t)lane(b, i, 4);
+        }
+        auto rol32 = [](uint32_t x, int n) {
+            n &= 31;
+            return (x << n) | (x >> ((32 - n) & 31));
+        };
+        auto p0 = [&](uint32_t x) {
+            return x ^ rol32(x, 9) ^ rol32(x, 17);
+        };
+        uint32_t A = s1v[3], B = s1v[2], E = s1v[1], F = s1v[0];
+        uint32_t C = rol32(dest[3], 9), D = rol32(dest[2], 9);
+        uint32_t G = rol32(dest[1], 19), H = rol32(dest[0], 19);
+        uint32_t con = rol32(imm < 16 ? 0x79CC4519u : 0x7A879D8Au,
+                             imm);
+        for (int i = 0; i < 2; ++i) {
+            uint32_t s = rol32(A, 12);
+            uint32_t ss1 = rol32(s + E + con, 7);
+            uint32_t ss2 = ss1 ^ s;
+            uint32_t ff = imm < 16 ? (A ^ B ^ C)
+                                   : ((A & B) | (A & C) | (B & C));
+            uint32_t gg = imm < 16 ? (E ^ F ^ G)
+                                   : ((E & F) | (~E & G));
+            uint32_t wv = s2v[i];
+            uint32_t t1 = ff + D + ss2 + (wv ^ s2v[i + 2]);
+            uint32_t t2 = gg + H + ss1 + wv;
+            D = C; C = rol32(B, 9); B = A; A = t1;
+            H = G; G = rol32(F, 19); F = E; E = p0(t2);
+            con = rol32(con, 1);
+        }
+        Vec256 r;
+        set_lane(r, 0, 4, F); set_lane(r, 1, 4, E);
+        set_lane(r, 2, 4, B); set_lane(r, 3, 4, A);
+        vec_set_dest(dst, r, true, false);
+        return true;
+    }
     if (op == 0x44 && prefix == 0x66) {  // pclmulqdq / vpclmulqdq imm8
         int imm = fetch1();
         Vec256 a = vex ? ymm[src1] : ymm[dst];
@@ -4546,8 +5099,13 @@ bool X86::exec_kop(int op, const VecCtx& c) {
         default:
             return false;
     }
-    if (prefix != 0 && prefix != 0x66) return false;
-    int width = prefix == 0x66 ? (w ? 32 : 8) : (w ? 64 : 16);
+    int width;
+    if ((op == 0x92 || op == 0x93) && prefix == 0xF2)
+        width = w ? 64 : 32;          // kmovd/kmovq GPR forms
+    else if (prefix == 0 || prefix == 0x66)
+        width = prefix == 0x66 ? (w ? 32 : 8) : (w ? 64 : 16);
+    else
+        return false;
     uint64_t mask = mask_bits(width);
     Rm rm = decode();
     int dest_k = rm.reg & 7;
@@ -4672,7 +5230,7 @@ Vec512 X86::evex_src2(const EvexCtx& c, int width_bits) const {
             (c.op == 0x56 || c.op == 0x57 || c.op == 0xD6 ||
              c.op == 0xD7))
             elem = 32;                  // complex pair broadcast
-        else if (c.u || (c.map == 0x3A &&
+        else if (c.u || (c.map == 0x3A && (c.pp == 0 || c.pp == 2) &&
                          (c.op == 0x08 || c.op == 0x0A || c.op == 0x26 ||
                           c.op == 0x27 || c.op == 0x56 || c.op == 0x57 ||
                           c.op == 0x66 || c.op == 0x67 || c.op == 0xC2)))
@@ -4973,7 +5531,7 @@ void X86::exec_evex(uint64_t start, uint64_t seg_base, bool addr32) {
     int scale;
     {
         int width = c.ll < 3 ? (128 << c.ll) : 512;
-        bool fp16_3a = map == 0x3A &&
+        bool fp16_3a = map == 0x3A && (c.pp == 0 || c.pp == 2) &&
                        (op == 0x08 || op == 0x0A || op == 0x26 ||
                         op == 0x27 || op == 0x56 || op == 0x57 ||
                         op == 0x66 || op == 0x67 || op == 0xC2);
@@ -5054,6 +5612,13 @@ void X86::exec_evex(uint64_t start, uint64_t seg_base, bool addr32) {
         else if (map == 0x38 && (op == 0x19 || op == 0x59)) scale = 8;
         else if (map == 0x38 && op == 0x79) scale = 2;
         else if (map == 0x38 && (op == 0x1A || op == 0x5A)) scale = 16;
+        else if (map == 0x38 && (op == 0x1B || op == 0x5B)) scale = 32;
+        else if (map == 0x38 && c.pp == 1 &&
+                 (op == 0x2D || op == 0x43 || op == 0x4D || op == 0x4F))
+            scale = c.w ? 8 : 4;  // scalar scalef/getexp/rcp14/rsqrt14
+        else if (map == 0x3A && c.pp == 1 &&
+                 (op == 0x51 || op == 0x55 || op == 0x57 || op == 0x67))
+            scale = c.w ? 8 : 4;  // scalar range/fixup/reduce/fpclass
         else if (map == 0x0F && (c.pp == 2 || c.pp == 3) &&
                  (op == 0x10 || op == 0x11 || op == 0x2A || op == 0x2C ||
                   op == 0x2D || op == 0x2E || op == 0x2F || op == 0x51 ||
@@ -5065,6 +5630,9 @@ void X86::exec_evex(uint64_t start, uint64_t seg_base, bool addr32) {
         else if (map == 0x3A &&
                  (op == 0x18 || op == 0x19 || op == 0x38 || op == 0x39))
             scale = 16;
+        else if (map == 0x3A &&
+                 (op == 0x1A || op == 0x1B || op == 0x3A || op == 0x3B))
+            scale = 32;  // insert/extract x8 (ymm operand)
         else if (map == 0x0F && op == 0x5A && c.pp == 0) scale = width / 16;
         else if (map == 0x0F &&
                  ((op == 0xE6 && c.pp == 2 && !c.w) ||
@@ -5945,6 +6513,54 @@ bool X86::evex_0f(EvexCtx& c) {
         else { zf = true; pf = cf = false; }
         return true;
     }
+    if ((op == 0x12 || op == 0x16) &&
+        (prefix == 0xF2 || prefix == 0xF3)) {
+        // vmovsldup (F3 12) / vmovshdup (F3 16) / vmovddup (F2 12)
+        if (op == 0x16 && prefix == 0xF2) return false;
+        if (prefix == 0xF2) {             // vmovddup (W=1 only)
+            if (!c.w) return false;
+            auto vals = fp_lanes(evex_src2(c), true);
+            std::vector<double> out;
+            for (int half = 0; half < width / 128; ++half) {
+                out.push_back(vals[half * 2]);
+                out.push_back(vals[half * 2]);
+            }
+            evex_set_dest(c, fp_pack512(out, width, true), 64);
+            return true;
+        }
+        if (c.w) return false;            // sldup/shdup are W=0
+        auto vals = fp_lanes(evex_src2(c), false);
+        static const int pick_lo[4] = {0, 0, 2, 2};
+        static const int pick_hi[4] = {1, 1, 3, 3};
+        const int* pick = op == 0x12 ? pick_lo : pick_hi;
+        std::vector<double> out;
+        for (int half = 0; half < width / 128; ++half)
+            for (int i = 0; i < 4; ++i)
+                out.push_back(vals[half * 4 + pick[i]]);
+        evex_set_dest(c, fp_pack512(out, width, false), 32);
+        return true;
+    }
+    if (op == 0x7B && (prefix == 0xF2 || prefix == 0xF3)) {
+        bool spd = prefix == 0xF2;        // vcvtusi2ss/sd
+        int size = c.w ? 8 : 4;
+        uint64_t src = c.is_reg ? get_reg((int)c.rmv, size, true)
+                                : read_int(c.rmv, size);
+        uint64_t bits = round_exact_bits(
+            false, big_u128(src), 0, spd ? 11 : 8, spd ? 52 : 23,
+            c.er < 0 ? 0 : c.er, false);
+        evex_scalar_dest(c, bits, spd);
+        return true;
+    }
+    if ((op == 0x78 || op == 0x79) &&
+        (prefix == 0xF2 || prefix == 0xF3)) {
+        bool spd = prefix == 0xF2;        // vcvtt/cvt ss/sd -> usi
+        double val = fp_unpack512(evex_src2(c, 128), 128, spd)[0];
+        int size = c.w ? 8 : 4;
+        uint64_t result = fp_to_int_bits(
+            val, c.er < 0 ? 0 : c.er, op == 0x78, size * 8, false);
+        set_reg(c.ridx, result, size, true);
+        return true;
+    }
     if ((op >= 0x51 && op <= 0x5F) || op == 0xE6 ||
         (op >= 0x78 && op <= 0x7B))
         return evex_fp(c);
@@ -6029,8 +6645,11 @@ bool X86::evex_0f(EvexCtx& c) {
         int digit = c.ridx & 7;
         int lane = op == 0x71 ? 16 : op == 0x72 ? 32 : 64;
         Vec512 src = evex_src2(c), result;
-        if ((digit == 0 || digit == 1) && prefix == 0) {
-            // vprord/q (/0) vprold/q (/1): dest is src1 (vvvv)
+        if ((digit == 0 || digit == 1) && prefix == 0x66 &&
+            op == 0x72) {
+            // vprord/q (/0) vprold/q (/1), W selects d/q; dest
+            // is src1 (vvvv)
+            lane = c.w ? 64 : 32;
             int count = imm & (lane - 1);
             for (int i = 0; i < width / lane; ++i) {
                 uint64_t v = gl(src, i, lane), r;
@@ -6559,6 +7178,38 @@ bool X86::evex_38(EvexCtx& c) {
         evex_set_dest(c, r, 8);
         return true;
     }
+    if (prefix == 0xF2 && op == 0x68) {
+        // vp2intersectd/q k+1, src1, src2/m/bcst (Python
+        // _evex_38): ModRM reg names an even/odd k pair (low
+        // bit dropped); aaa/z must be 0, reg above k7 is #UD.
+        if (c.mask || c.zeroing || c.ridx > 7) return false;
+        int lane = c.w ? 64 : 32;
+        Vec512 a = evex_src1(c), b = evex_src2(c);
+        uint64_t bits1 = 0, bits2 = 0;
+        for (int i = 0; i < width / lane; ++i)
+            for (int j = 0; j < width / lane; ++j)
+                if (gl(a, i, lane) == gl(b, j, lane)) {
+                    bits1 |= 1ull << i;
+                    bits2 |= 1ull << j;
+                }
+        int base = c.ridx & ~1;
+        k[base] = bits1;
+        k[base + 1] = bits2;
+        return true;
+    }
+    if (op == 0xDA && (prefix == 0xF2 || prefix == 0xF3) && !c.w) {
+        // vsm4rnds4/vsm4key4 EVEX forms (AVX10-gated on
+        // hardware; executed here, AVX10 unadvertised): no
+        // writemask, zeroing or broadcast.
+        if (c.mask || c.zeroing || c.broadcast) return false;
+        Vec512 a = evex_src1(c), b = evex_src2(c), r;
+        sm4_exec(prefix == 0xF3,
+                 reinterpret_cast<const uint8_t*>(a.w),
+                 reinterpret_cast<const uint8_t*>(b.w),
+                 reinterpret_cast<uint8_t*>(r.w), width / 8);
+        evex_set_dest(c, r, 32);
+        return true;
+    }
     if (prefix == 0x66 && op >= 0x96 && op <= 0xBF && (op & 0x0F) >= 0x6) {
         bool pd = c.w != 0;  // EVEX FMA
         bool scalar = (op & 0x0F) == 0x9 || (op & 0x0F) == 0xB ||
@@ -6633,8 +7284,9 @@ bool X86::evex_38(EvexCtx& c) {
             }
             return true;
         }
-        if (prefix == 0xF3 && op == 0x27) {  // vptestnmd/q -> k
-            int lane = c.w ? 64 : 32;
+        if (prefix == 0xF3 && (op == 0x26 || op == 0x27)) {
+            // vptestnm b/w (26) and d/q (27) -> k
+            int lane = op == 0x26 ? (c.w ? 16 : 8) : (c.w ? 64 : 32);
             Vec512 a = evex_src1(c), b = evex_src2(c);
             uint64_t bits = 0;
             for (int i = 0; i < width / lane; ++i)
@@ -6815,8 +7467,10 @@ bool X86::evex_38(EvexCtx& c) {
         evex_set_dest(c, fp_pack512(vals, width, false), 32);
         return true;
     }
-    if (op == 0x18 || op == 0x19 || op == 0x1A || op == 0x58 || op == 0x59 ||
-        op == 0x5A || op == 0x78 || op == 0x79) {  // broadcasts
+    if (op == 0x18 || op == 0x19 || op == 0x1A || op == 0x1B ||
+        op == 0x58 || op == 0x59 || op == 0x5A || op == 0x5B ||
+        op == 0x78 || op == 0x79 || op == 0x7A || op == 0x7B ||
+        op == 0x7C) {  // broadcasts
         Vec512 r;
         int lane;
         if (op == 0x18) {
@@ -6832,6 +7486,22 @@ bool X86::evex_38(EvexCtx& c) {
             Vec512 v = evex_src2(c, 128);
             for (int base = 0; base < width / 8; base += 16)
                 std::memcpy(reinterpret_cast<uint8_t*>(r.w) + base, v.w, 16);
+        } else if (op == 0x1B || op == 0x5B) {
+            // vbroadcastf/i32x8, f64x4/i64x4: m256 source, zmm dest
+            if (c.is_reg || width != 512) return false;
+            lane = 32;
+            Vec512 v;
+            read(c.rmv, reinterpret_cast<uint8_t*>(v.w), 32);
+            std::memcpy(r.w, v.w, 32);
+            std::memcpy(reinterpret_cast<uint8_t*>(r.w) + 32, v.w, 32);
+        } else if (op == 0x7A || op == 0x7B || op == 0x7C) {
+            // vpbroadcastb/w/d/q from a GPR (mod=3 only)
+            if (!c.is_reg) return false;
+            lane = op == 0x7A ? 8 : op == 0x7B ? 16 : (c.w ? 64 : 32);
+            if ((op == 0x7A || op == 0x7B) && c.w) return false;
+            uint64_t v = get_reg((int)c.rmv, lane == 64 ? 8 : 4, true) &
+                         mask_bits(lane);
+            for (int i = 0; i < width / lane; ++i) sl(r, i, lane, v);
         } else if (op == 0x58) {
             lane = 32;
             uint64_t v = c.is_reg ? get_reg((int)c.rmv, 4, true)
@@ -6887,8 +7557,8 @@ bool X86::evex_38(EvexCtx& c) {
         evex_set_dest(c, r, dst_lane);
         return true;
     }
-    if (op == 0x27) {  // vptestmd/q -> k
-        int lane = c.w ? 64 : 32;
+    if (op == 0x26 || op == 0x27) {  // vptestm b/w/d/q -> k
+        int lane = op == 0x26 ? (c.w ? 16 : 8) : (c.w ? 64 : 32);
         uint64_t bits = 0;
         for (int i = 0; i < width / lane; ++i)
             if (gl(a, i, lane) & gl(b, i, lane)) bits |= 1ull << i;
@@ -6920,8 +7590,9 @@ bool X86::evex_38(EvexCtx& c) {
         evex_set_dest(c, r, 16);
         return true;
     }
-    if (op == 0x2C) {  // vscalefps/pd
+    if (op == 0x2C || op == 0x2D) {  // vscalefps/pd/ss/sd
         bool pd = c.w != 0;
+        bool scalar = op == 0x2D;
         int er = c.er < 0 ? 0 : c.er;
         if (er) {
             Vec512 r;
@@ -6955,7 +7626,8 @@ bool X86::evex_38(EvexCtx& c) {
                 }
                 sl(r, i, lane, bits);
             }
-            evex_set_dest(c, r, lane);
+            if (scalar) evex_scalar_dest(c, gl(r, 0, lane), pd);
+            else evex_set_dest(c, r, lane);
             return true;
         }
         auto av = fp_unpack512(a, width, pd);
@@ -6975,35 +7647,82 @@ bool X86::evex_38(EvexCtx& c) {
                 out.push_back(r);
             }
         }
-        evex_set_dest(c, fp_pack512(out, width, pd), pd ? 64 : 32);
+        Vec512 result = fp_pack512(out, width, pd);
+        if (scalar)
+            evex_scalar_dest(c, gl(result, 0, pd ? 64 : 32), pd);
+        else
+            evex_set_dest(c, result, pd ? 64 : 32);
         return true;
     }
-    if (op == 0x45 || op == 0x46 || op == 0x47 || op == 0x11 || op == 0x12 ||
-        op == 0x14 || op == 0x15) {
-        // variable shifts: 45 srlv, 46 srav, 47 sllv (d/q by W);
-        // 11 vpsravw, 12 vpsllvw, 14 vpsrlvw; 15 vprolvd/q
+    if (op == 0x04 || op == 0x0B) {  // vpmaddubsw / vpmulhrsw
+        if (c.w) return false;
         Vec512 r;
-        if (op == 0x15) {
+        if (op == 0x04) {
+            for (int i = 0; i < width / 16; ++i) {
+                int64_t v = (int64_t)gl(a, 2 * i, 8) *
+                                gls(b, 2 * i, 8) +
+                            (int64_t)gl(a, 2 * i + 1, 8) *
+                                gls(b, 2 * i + 1, 8);
+                sl(r, i, 16,
+                   (uint64_t)clampi(v, -32768, 32767) & 0xFFFF);
+            }
+        } else {
+            for (int i = 0; i < width / 16; ++i) {
+                int64_t v = (gls(a, i, 16) * gls(b, i, 16) + 0x4000) >>
+                            15;
+                sl(r, i, 16, (uint64_t)v & 0xFFFF);
+            }
+        }
+        evex_set_dest(c, r, 16);
+        return true;
+    }
+    if (op >= 0x4C && op <= 0x4F) {
+        // vrcp14 (4C/4D) / vrsqrt14 (4E/4F) ps/pd/ss/sd
+        bool pd = c.w != 0;
+        int lane = pd ? 64 : 32;
+        bool scalar = op == 0x4D || op == 0x4F;
+        Vec512 src = evex_src2(c, scalar ? 128 : width), r;
+        int src_w = scalar ? 128 : width;
+        for (int i = 0; i < src_w / lane; ++i)
+            sl(r, i, lane,
+               rcp14_bits(gl(src, i, lane), pd, op >= 0x4E));
+        if (scalar) evex_scalar_dest(c, gl(r, 0, lane), pd);
+        else evex_set_dest(c, r, lane);
+        return true;
+    }
+    if (op == 0x45 || op == 0x46 || op == 0x47 || op == 0x10 ||
+        op == 0x11 || op == 0x12 || op == 0x14 || op == 0x15) {
+        // variable shifts: 45 srlv, 46 srav, 47 sllv (d/q by W);
+        // 10 vpsrlvw, 11 vpsravw, 12 vpsllvw (W=1);
+        // 14 vprorvd/q, 15 vprolvd/q
+        Vec512 r;
+        if (op == 0x14 || op == 0x15) {
             int lane = c.w ? 64 : 32;
             for (int i = 0; i < width / lane; ++i) {
                 uint64_t v = gl(a, i, lane);
                 int count = (int)(gl(b, i, lane) & (lane - 1));
-                uint64_t out = count
-                                   ? ((v << count) |
-                                      (v >> ((lane - count) % lane))) &
-                                         mask_bits(lane)
-                                   : v;
+                uint64_t out = v;
+                if (count && op == 0x15)
+                    out = ((v << count) |
+                           (v >> ((lane - count) % lane))) &
+                          mask_bits(lane);
+                else if (count)
+                    out = ((v >> count) |
+                           (v << ((lane - count) % lane))) &
+                          mask_bits(lane);
                 sl(r, i, lane, out);
             }
             evex_set_dest(c, r, lane);
             return true;
         }
-        int lane = (op == 0x11 || op == 0x12 || op == 0x14)
+        if ((op == 0x10 || op == 0x11 || op == 0x12) && !c.w)
+            return false;
+        int lane = (op == 0x10 || op == 0x11 || op == 0x12)
                        ? 16
                        : (c.w ? 64 : 32);
         for (int i = 0; i < width / lane; ++i) {
             uint64_t count = gl(b, i, lane), out;
-            if (op == 0x45 || op == 0x14)
+            if (op == 0x45 || op == 0x10)
                 out = count >= (uint64_t)lane ? 0 : gl(a, i, lane) >> count;
             else if (op == 0x46 || op == 0x11)
                 out = (uint64_t)(gls(a, i, lane) >>
@@ -7060,9 +7779,11 @@ bool X86::evex_38(EvexCtx& c) {
         evex_set_dest(c, r, lane);
         return true;
     }
-    if (op == 0x42) {  // vgetexpps/pd
+    if (op == 0x42 || op == 0x43) {  // vgetexpps/pd/ss/sd
         bool pd = c.w != 0;
-        auto vals = fp_unpack512(b, width, pd);
+        bool scalar = op == 0x43;
+        auto vals = fp_unpack512(scalar ? evex_src2(c, 128) : b,
+                                 scalar ? 128 : width, pd);
         std::vector<double> out;
         for (double y : vals) {
             if (std::isnan(y)) out.push_back(nan_pos());
@@ -7076,7 +7797,11 @@ bool X86::evex_38(EvexCtx& c) {
                 out.push_back((double)(e - 1));
             }
         }
-        evex_set_dest(c, fp_pack512(out, width, pd), pd ? 64 : 32);
+        Vec512 result = fp_pack512(out, scalar ? 128 : width, pd);
+        if (scalar)
+            evex_scalar_dest(c, gl(result, 0, pd ? 64 : 32), pd);
+        else
+            evex_set_dest(c, result, pd ? 64 : 32);
         return true;
     }
     if (op == 0x44) {  // vplzcntd/q
@@ -7366,41 +8091,70 @@ bool X86::evex_3a(EvexCtx& c) {
         evex_set_dest(c, r, 8);
         return true;
     }
-    if ((op == 0x18 || op == 0x38) && prefix == 0x66) {
-        int imm = fetch1() & 3;  // vinsertf32x4/i32x4/f64x2/i64x2
-        Vec512 src128 = evex_src2(c, 128);
+    if ((op == 0x18 || op == 0x38 || op == 0x1A || op == 0x3A) &&
+        prefix == 0x66) {
+        // vinsertf32x4/i32x4/f64x2/i64x2 (18/38, xmm source) and
+        // vinsertf32x8/i32x8/f64x4/i64x4 (1A/3A, ymm source,
+        // zmm dest, imm8[0] selects the half)
+        int imm = fetch1();
         Vec512 r = a;
-        int pos = imm % (width / 128);
-        std::memcpy(reinterpret_cast<uint8_t*>(r.w) + pos * 16, src128.w, 16);
+        if (op == 0x1A || op == 0x3A) {
+            if (width != 512) return false;
+            Vec512 src256 = evex_src2(c, 256);
+            std::memcpy(reinterpret_cast<uint8_t*>(r.w) +
+                            (imm & 1) * 32,
+                        src256.w, 32);
+        } else {
+            Vec512 src128 = evex_src2(c, 128);
+            int pos = (imm & 3) % (width / 128);
+            std::memcpy(reinterpret_cast<uint8_t*>(r.w) + pos * 16,
+                        src128.w, 16);
+        }
         evex_set_dest(c, r, 32);
         return true;
     }
-    if ((op == 0x19 || op == 0x39) && prefix == 0x66) {
-        int imm = fetch1() & 3;  // vextractf32x4/i32x4/f64x2/i64x2
+    if ((op == 0x19 || op == 0x39 || op == 0x1B || op == 0x3B) &&
+        prefix == 0x66) {
+        // vextractf32x4/i32x4/f64x2/i64x2 (19/39) and
+        // vextractf32x8/i32x8/f64x4/i64x4 (1B/3B, ymm dest)
+        int imm = fetch1();
         Vec512 src = zmm[c.ridx];
-        int pos = imm % (width / 128);
+        int chunk_w, pos;
+        if (op == 0x1B || op == 0x3B) {
+            if (width != 512) return false;
+            chunk_w = 256;
+            pos = imm & 1;
+        } else {
+            chunk_w = 128;
+            pos = (imm & 3) % (width / 128);
+        }
         Vec512 half;
         std::memcpy(half.w,
-                    reinterpret_cast<const uint8_t*>(src.w) + pos * 16, 16);
+                    reinterpret_cast<const uint8_t*>(src.w) +
+                        pos * (chunk_w / 8),
+                    chunk_w / 8);
+        int lane = c.w ? 64 : 32;
         if (c.is_reg) {
             if (c.mask) {
-                Vec512 old = and512(zmm[c.rmv], mask512(128));
+                Vec512 old = and512(zmm[c.rmv], mask512(chunk_w));
                 Vec512 out;
-                for (int i = 0; i < 4; ++i) {
+                for (int i = 0; i < chunk_w / lane; ++i) {
                     if ((k[c.mask] >> i) & 1)
-                        sl(out, i, 32, gl(half, i, 32));
+                        sl(out, i, lane, gl(half, i, lane));
                     else if (!c.zeroing)
-                        sl(out, i, 32, gl(old, i, 32));
+                        sl(out, i, lane, gl(old, i, lane));
                 }
                 half = out;
             }
-            zmm[c.rmv] = and512(half, mask512(128));
+            zmm[c.rmv] = and512(half, mask512(chunk_w));
         } else if (c.mask) {
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < chunk_w / lane; ++i)
                 if ((k[c.mask] >> i) & 1)
-                    write_int(c.rmv + i * 4, gl(half, i, 32), 4);
+                    write_int(c.rmv + i * (lane / 8), gl(half, i, lane),
+                              lane / 8);
         } else {
-            write(c.rmv, reinterpret_cast<const uint8_t*>(half.w), 16);
+            write(c.rmv, reinterpret_cast<const uint8_t*>(half.w),
+                  chunk_w / 8);
         }
         return true;
     }
@@ -7535,21 +8289,98 @@ bool X86::evex_3a(EvexCtx& c) {
         zmm[c.ridx] = and512(base, mask512(128));
         return true;
     }
-    if (op == 0x26 && prefix == 0x66) {  // vgetmantps/pd imm8
-        fetch1();
+    if ((op == 0x26 || op == 0x27) && prefix == 0x66) {
+        int imm = fetch1();               // vgetmantps/pd/ss/sd
+        if (imm & 0xF0) return false;     // imm8[7:4] must be 0
         bool pd = c.w != 0;
-        auto vals = fp_unpack512(b, width, pd);
-        std::vector<double> out;
-        for (double y : vals) {
-            if (std::isnan(y)) out.push_back(nan_pos());
-            else if (std::isinf(y) || y == 0) out.push_back(y);
-            else {
-                int e;
-                double mant = std::frexp(std::fabs(y), &e);
-                out.push_back(std::copysign(mant * 2.0, y));
+        int lane = pd ? 64 : 32;
+        bool scalar = op == 0x27;
+        int src_w = scalar ? 128 : width;
+        Vec512 src = evex_src2(c, src_w), r;
+        for (int i = 0; i < src_w / lane; ++i)
+            sl(r, i, lane, getmant_bits(gl(src, i, lane), pd, imm));
+        if (scalar) evex_scalar_dest(c, gl(r, 0, lane), pd);
+        else evex_set_dest(c, r, lane);
+        return true;
+    }
+    if ((op == 0x50 || op == 0x51) && prefix == 0x66) {
+        int imm = fetch1();               // vrangeps/pd/ss/sd
+        if (imm & 0xF0) return false;
+        bool pd = c.w != 0;
+        int lane = pd ? 64 : 32;
+        bool scalar = op == 0x51;
+        int src_w = scalar ? 128 : width;
+        Vec512 av = evex_src1(c, src_w), bv = evex_src2(c, src_w), r;
+        for (int i = 0; i < src_w / lane; ++i)
+            sl(r, i, lane,
+               range_bits(gl(av, i, lane), gl(bv, i, lane), pd, imm));
+        if (scalar) evex_scalar_dest(c, gl(r, 0, lane), pd);
+        else evex_set_dest(c, r, lane);
+        return true;
+    }
+    if ((op == 0x56 || op == 0x57) && prefix == 0x66) {
+        int imm = fetch1();               // vreduceps/pd/ss/sd
+        bool pd = c.w != 0;
+        int lane = pd ? 64 : 32;
+        bool scalar = op == 0x57;
+        int src_w = scalar ? 128 : width;
+        Vec512 src = evex_src2(c, src_w), r;
+        for (int i = 0; i < src_w / lane; ++i)
+            sl(r, i, lane, reduce_bits(gl(src, i, lane), pd, imm));
+        if (scalar) evex_scalar_dest(c, gl(r, 0, lane), pd);
+        else evex_set_dest(c, r, lane);
+        return true;
+    }
+    if ((op == 0x54 || op == 0x55) && prefix == 0x66) {
+        // vfixupimmps/pd/ss/sd: src1 lanes classified, matching
+        // src2 dword is the 8-entry action table, action 0
+        // preserves the dest lane; imm8 requests MXCSR flags.
+        int imm = fetch1();
+        bool pd = c.w != 0;
+        int lane = pd ? 64 : 32;
+        bool scalar = op == 0x55;
+        int src_w = scalar ? 128 : width;
+        Vec512 vals = evex_src1(c, src_w), tables = evex_src2(c, src_w);
+        Vec512 dest_old = evex_dest_old(c, src_w), r;
+        for (int i = 0; i < src_w / lane; ++i) {
+            uint64_t v = gl(vals, i, lane);
+            int cls = fixup_class(v, pd);
+            uint64_t table = gl(tables, i * (lane / 32), 32);
+            int action = (int)((table >> (cls * 4)) & 0xF);
+            sl(r, i, lane,
+               fixup_action(action, v, gl(dest_old, i, lane), pd));
+            if (!c.mask || ((k[c.mask] >> i) & 1)) {
+                if (cls == 2) {
+                    if (imm & 1) mxcsr |= 1 << 2;
+                    if (imm & 2) mxcsr |= 1;
+                } else if (cls == 3) {
+                    if (imm & 4) mxcsr |= 1 << 2;
+                    if (imm & 8) mxcsr |= 1;
+                } else if (cls == 1 || cls == 4 || cls == 5 ||
+                           cls == 6) {
+                    int bit = cls == 1 ? 4 : cls == 4 ? 5
+                              : cls == 6 ? 6 : 7;
+                    if (imm & (1 << bit)) mxcsr |= 1;
+                }
             }
         }
-        evex_set_dest(c, fp_pack512(out, width, pd), pd ? 64 : 32);
+        if (scalar) evex_scalar_dest(c, gl(r, 0, lane), pd);
+        else evex_set_dest(c, r, lane);
+        return true;
+    }
+    if ((op == 0x66 || op == 0x67) && prefix == 0x66) {
+        int imm = fetch1();               // vfpclassps/pd/ss/sd
+        bool pd = c.w != 0;
+        int lane = pd ? 64 : 32;
+        bool scalar = op == 0x67;
+        int src_w = scalar ? 128 : width;
+        Vec512 src = evex_src2(c, src_w);
+        uint64_t bits = 0;
+        for (int i = 0; i < src_w / lane; ++i)
+            if (imm & fp_class_mask(gl(src, i, lane), pd))
+                bits |= 1ull << i;
+        if (scalar) bits &= 1;
+        evex_set_dest_k(c, bits);
         return true;
     }
     return false;

@@ -362,8 +362,9 @@ class TestConvertExact(unittest.TestCase):
         # absent (op, pp, W) table entries raise, not misdecode
         for op, pp, w in [(0x5B, 1, 1), (0x5B, 2, 1), (0x5B, 3, 0),
                           (0xE6, 1, 0), (0xE6, 3, 0), (0xE6, 0, 1),
-                          (0x7B, 0, 0), (0x7B, 2, 1), (0x78, 2, 0),
-                          (0x79, 3, 1), (0x7A, 0, 0)]:
+                          (0x7B, 0, 0), (0x7A, 0, 0)]:
+            # (0x7B,2,*)/(0x78,2,*)/(0x79,3,*) are the scalar
+            # vcvtusi2ss / vcvttss2usi / vcvtsd2usi forms
             with self.subTest(op=op, pp=pp, w=w):
                 with self.assertRaises(UnsupportedOpcode):
                     run(evex(op, pp, w) + RET)
@@ -444,10 +445,11 @@ class TestSaeWhitelist(unittest.TestCase):
         code = evex(0x4C, 1, 0, ll=0, b=1, u=1)   # vrcpph (0F38)
         code[1] = 0xF6
         self.assert_rejected(code)
-        # vgetmantps {sae} (map 3A imm8) and vdpbf16ps {sae}
+        # vgetmantps {sae} (map 3A imm8) executes (assembler-
+        # verified); vdpbf16ps {sae} is rejected
         code = evex(0x26, 1, 0, ll=0, b=1)
         code[1] = 0xF3                            # mm=11 (0F3A)
-        self.assert_rejected(code + [0])
+        self.assert_executes(code + [0])
         code = evex(0x52, 2, 0, ll=0, b=1, modrm=0xC2)
         code[1] = 0xF2                            # mm=10 (0F38)
         self.assert_rejected(code)

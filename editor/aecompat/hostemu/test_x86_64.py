@@ -602,6 +602,53 @@ class TestSSE(unittest.TestCase):
         self.assertEqual(struct.unpack(
             "<2i", cpu.xmm[0].to_bytes(16, "little")[:8]), (2, -3))
 
+    def test_movd_movq_direction(self):
+        # 66 0F 6E movd xmm, r/m32 (load); 66 0F 7E movd r/m32, xmm
+        # (store); REX.W forms are 64-bit movq; F3 0F 7E movq xmm,
+        # r/m64 (load).  Direction measured with the real
+        # MSX1PaletteQuantizer .aex: it reads output extent_hint
+        # via movups + movd r12d, xmm6 / movd [rsp+60h], xmm0;
+        # the reversed 66 0F 7E decode zeroed xmm6 and left the
+        # destinations stale, so the guest saw bottom=0 and
+        # early-returned a black frame.
+        def setup(c):
+            c.xmm[6] = int.from_bytes(
+                struct.pack("<4i", 0, 0, 64, 64), "little")
+            c.reg["r12"] = 0x18
+        # movd r12d, xmm6
+        cpu = run([0x66, 0x41, 0x0F, 0x7E, 0xF4, 0xC3], setup)
+        self.assertEqual(cpu.reg["r12"], 0)
+        self.assertEqual(struct.unpack(
+            "<4i", cpu.xmm[6].to_bytes(16, "little")), (0, 0, 64, 64))
+        # movd eax, xmm6 with left=24
+        def setup2(c):
+            c.xmm[6] = int.from_bytes(
+                struct.pack("<4i", 24, 0, 64, 64), "little")
+            c.reg["rax"] = M64
+        cpu = run([0x66, 0x0F, 0x7E, 0xF0, 0xC3], setup2)
+        self.assertEqual(cpu.reg["rax"], 24)   # 32-bit write zeroes top
+        # movq rax, xmm6 (REX.W store, 64-bit)
+        cpu = run([0x66, 0x48, 0x0F, 0x7E, 0xF0, 0xC3], setup2)
+        self.assertEqual(cpu.reg["rax"], 24)
+        # movd xmm0, eax (load, upper zeroed)
+        def setup3(c):
+            c.reg["rax"] = 0xDEADBEEF
+            c.xmm[0] = (1 << 128) - 1
+        cpu = run([0x66, 0x0F, 0x6E, 0xC0, 0xC3], setup3)
+        self.assertEqual(cpu.xmm[0], 0xDEADBEEF)
+        # movq xmm0, xmm1 (F3 load of low 64, upper zeroed)
+        def setup4(c):
+            c.xmm[1] = (0xAABBCCDDEEFF0011 << 64) | 0x1122334455667788
+            c.xmm[0] = (1 << 128) - 1
+        cpu = run([0xF3, 0x0F, 0x7E, 0xC1, 0xC3], setup4)
+        self.assertEqual(cpu.xmm[0], 0x1122334455667788)
+        # movq xmm0, rax (66 REX.W 0F 6E load from GPR)
+        def setup5(c):
+            c.reg["rax"] = 0x1122334455667788
+            c.xmm[0] = (1 << 128) - 1
+        cpu = run([0x66, 0x48, 0x0F, 0x6E, 0xC0, 0xC3], setup5)
+        self.assertEqual(cpu.xmm[0], 0x1122334455667788)
+
 
 class TestAVX(unittest.TestCase):
     def test_vex256_pixel(self):

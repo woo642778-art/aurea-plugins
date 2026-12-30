@@ -166,6 +166,11 @@ class X86 {
     void string_op(int op, int size, int rep, bool addr32);
     void exec_0f(int op, int prefix, bool op66, int rex, bool rex_present,
                  uint64_t seg_base, bool addr32, uint64_t start);
+    // XSAVE area build/restore (standard or compacted format;
+    // mirror of Python _xsave_area/_xrstor_from)
+    std::vector<uint8_t> xsave_area(uint64_t mask, bool compacted);
+    void xrstor_from(uint64_t addr, uint64_t mask,
+                     bool require_compacted, uint64_t start);
     // SSE/AVX unified: vex=-1 legacy SSE, else VEX (vvvv, L, pp, map)
     struct VecCtx {
         int prefix = 0;      // 0/0x66/0xF2/0xF3
@@ -180,8 +185,9 @@ class X86 {
     void exec_vex(int first, uint64_t start, uint64_t seg_base, bool addr32);
     bool vex_0f38(int op, const VecCtx& c);
     bool vex_0f3a(int op, const VecCtx& c);
-    // BMI1/BMI2/ADX + FMA + AES-NI/VAES + SHA-NI in 0F38 space and
-    // PCLMULQDQ/aeskeygenassist/sha1rnds4/rorx in 0F3A space; each
+    // BMI1/BMI2/ADX + FMA + AES-NI/VAES + SHA-NI/SHA512/SM3/SM4
+    // in 0F38 space and PCLMULQDQ/aeskeygenassist/sha1rnds4/
+    // vsm3rnds2/rorx in 0F3A space; each
     // returns false when the encoding is not theirs (rm already
     // decoded by the caller, passed in).
     bool bmi_0f38(int op, const VecCtx& c, const Rm& rm);

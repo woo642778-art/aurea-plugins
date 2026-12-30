@@ -1,7 +1,9 @@
 # 오픈소스 AE 플러그인 실측 후보 (사용자 승인 대기)
 
-조사: 2026-12-29 웹 검색. **아래 어느 것도 다운로드·실행하지 않았다.**
-Flinch(MIT, v0.4.0)는 사용자 승인 후 실측 완료(STATE.md). 다음 실측은
+조사: 2026-12-29 웹 검색. Flinch(MIT, v0.4.0)와
+1순위 MSX1PaletteQuantizer(MIT, v0.8b)는 사용자 승인 후 실측
+완료(STATE.md "MSX1PaletteQuantizer 실측"). 나머지 후보는
+아직 다운로드·실행하지 않았다. 다음 실측은
 사용자가 후보를 골라 승인한 뒤에만, 바이너리는 `/tmp`에만 두고
 저장소에 커밋하지 않는 기존 방식으로 진행한다.
 
@@ -14,7 +16,7 @@ Flinch가 이미 덮은 축(SmartFX+GPU 선언+76 파라미터)과 다른 커버
 
 | # | 후보 | 라이선스 | Win .aex 릴리스 | SmartFX / GPU (공개 자료) | Flinch 대비 새 커버리지 |
 |---|---|---|---|---|---|
-| 1 | harayoki/MMSXX_MSX1PaletteQuantizer | MIT | 있음 (릴리스 7개) | SmartFX·MFR 지원, GPU 미지원 명시, 8bpc | SmartFX 8bpc 경로, Premiere 호환 플러그인. 작아서 첫 실측에 적합 |
+| 1 (실측 완료 2026-12-29) | harayoki/MMSXX_MSX1PaletteQuantizer | MIT | 있음 (릴리스 7개) | SmartFX·MFR 지원, GPU 미지원 명시, 8bpc | SmartFX 8bpc 경로, Premiere 호환 플러그인. 작아서 첫 실측에 적합 |
 | 2 | bryful/F-s-PluginsProjects (NF-Plugins) | MIT | 있음 (릴리스 25개, NF-*.aex 다수 + 레거시 F's) | 미확인 (MFR 대응 기록 있음) | 레거시 FRAME_SETUP/RENDER 경로, 일본 애니메이션계 이펙트 다수, 파라미터 다양성. 1개만 골라 실측 |
 | 3 | MaisiORG/droplet-lab (DropletLab) | MIT | 있음 (릴리스 1개, DropletLab.aex) | CPU 멀티스레드 8/16bpc, 32bpc·GPU는 로드맵 | 시간 방향 캐시(인스턴스당 최대 약 1.5GB 주장), 시퀀스 데이터, 게스트 스레드 사용 여부 |
 | 4 | Aodaruma/aod-AE-plugin | MPL-2.0 (+템플릿 출력 허가) | 있음 (릴리스 14개, windows zip, 이펙트 38종) | 미확인 | Rust 게스트(다른 CRT/panic/임포트 패턴), 작은 이펙트 다수 중 1개 |
@@ -39,7 +41,7 @@ Flinch가 이미 덮은 축(SmartFX+GPU 선언+76 파라미터)과 다른 커버
 
 ## 권장 순서 (승인 요청 시)
 
-1. MSX1PaletteQuantizer 1개 — 작고 SmartFX CPU, 성공 확률 높음.
+1. ~~MSX1PaletteQuantizer~~ — 실측 완료(2026-12-29, STATE.md).
 2. NF-Plugins 중 1개 — 레거시 경로 커버리지.
 3. DropletLab — 시간 캐시/스레드.
 4. aod 중 1개 — Rust 게스트.

@@ -75,6 +75,14 @@ Coverage (see SUPPORTED for the enumerated list):
     control (arith/sqrt/FMA/complex/scalef and the 512-bit-source
     or scalar converts; assembler-verified whitelist, directed
     forms elsewhere raise UnsupportedOpcode).
+  * VP2INTERSECTD/Q (EVEX F2 0F38 68, 128/256/512, broadcast;
+    even/odd k pair, aaa/z must be 0), SHA512 (VEX.256 F2 0F38
+    CB/CC/CD vsha512rnds2/msg1/msg2, register-only), SM3
+    (vsm3msg1/msg2 0F38 DA NP/66, vsm3rnds2 66 0F3A DE imm8)
+    and SM4 (vsm4rnds4/vsm4key4 0F38 DA F2/F3; VEX 128/256 and
+    the AVX10 EVEX 128/256/512 forms, no writemask/broadcast).
+    CPUID advertises VP2INTERSECT (7.0 EDX.8) and SHA512/SM3/
+    SM4 (7.1 EAX.0/1/2).
   * x87 minimum-plus: fld/fst/fstp/fild/fist/fistp (16/32/64/80-bit),
     fadd/fsub/fmul/fdiv (+reverse/pop forms), fxch, fcomi/fucomi(+p),
     fldz/fld1/fldpi..., fsqrt/fabs/fchs/frndint, trig stubs via math.
@@ -86,11 +94,30 @@ Coverage (see SUPPORTED for the enumerated list):
     farg(i)/arg_f32(i) from xmm0-3, set_return(v) -> rax,
     set_return_f64/f32 -> xmm0.  If fn returns an int it becomes rax.
 
+  * XSAVE/XSAVEOPT/XSAVEC/XSAVES + XRSTOR/XRSTORS (standard and
+    compacted formats, components x87/SSE/AVX/opmask/ZMM_Hi256/
+    Hi16_ZMM; supervisor components are empty, IA32_XSS = 0),
+    MOVNTI/MOVDIRI/MOVDIR64B/ENQCMD(S) stores, RDPID.
+  * AVX512DQ range/reduce/fixupimm/fpclass/getmant (packed and
+    scalar ps/pd/ss/sd, imm8 controls honoured), vrcp14/vrsqrt14
+    ps/pd/ss/sd (exact-rounded results, inside the architectural
+    2^-14 error bound but not bit-identical to the hardware
+    approximation, same policy as the FP16 rcp/rsqrt).
+
 NOT supported (raise UnsupportedOpcode with byte+RIP, or Trap):
-  AVX-512 subsets beyond the above (BITALG, VP2INTERSECT, AMX,
-  AVX10 conversions),
-  EVEX converts outside the implemented subset,
-  XSAVE/XRSTOR state beyond fxsave/fxrstor xmm area, far
+  AMX (tile register file + palette config + XSAVE components
+  17/18 + the tdp*/tile instruction family is a new architectural
+  state block, not a subset of the vector core; advertising any
+  AMX bit without it would send guests into UnsupportedOpcode),
+  AVX10 as an advertised feature (leaf 0x24 / 7.1 EDX.19: the
+  converged-ISA contract is wider than the implemented subset --
+  e.g. AVX10.2 conversions/minmax -- so it stays unadvertised
+  even though the SM4 EVEX forms that AVX10 gates execute),
+  CET as an advertised feature (endbr64/incsspq execute as nops
+  and rdsspq reads 0, but there is no shadow stack or IBT
+  enforcement to advertise CET-SS/CET-IBT against),
+  RTM/HLE (xbegin/xabort),
+  EVEX converts outside the implemented subset, far
   call/jmp/ret, IN/OUT, privileged ops, MMX register file as such
   (MMX encodings execute on the low 64 bits of the xmm register),
   precise x87 80-bit intermediate precision (values held as double),
@@ -133,7 +160,10 @@ SUPPORTED = (
     "nop + multi-byte nop (0F 1F) + endbr64", "pause",
     "cpuid (advertised bits = implemented subset; see _cpuid)", "rdtsc/rdtscp stub", "rdrand/rdseed stub",
     "prefetch/clflush/fences (nop)", "ldmxcsr/stmxcsr",
-    "fxsave/fxrstor (xmm area)", "xgetbv stub",
+    "fxsave/fxrstor (xmm area)", "xgetbv (XCR0 / XCR0|XSS)",
+    "xsave/xsaveopt/xsavec/xsaves + xrstor/xrstors "
+    "(standard+compacted, 2432B full area)",
+    "movnti/movdiri/movdir64b/enqcmd/enqcmds stores", "rdpid",
     "int3/ud2/int/hlt/div0 -> Trap",
     # SSE
     "xmm0-15 (.xmm 128-bit)",
@@ -181,6 +211,9 @@ SUPPORTED = (
     "AES-NI aesenc/aesenclast/aesdec/aesdeclast/aesimc/aeskeygenassist",
     "VAES 256-bit aesenc/aesdec (+last)", "pclmulqdq/vpclmulqdq",
     "SHA-NI sha1rnds4/nexte/msg1/msg2 sha256rnds2/msg1/msg2",
+    "SHA512 vsha512rnds2/vsha512msg1/vsha512msg2 (VEX.256 F2 0F38)",
+    "SM3 vsm3msg1/vsm3msg2/vsm3rnds2 imm8 (VEX.128)",
+    "SM4 vsm4rnds4/vsm4key4 (VEX 128/256 + EVEX 128/256/512)",
     "AVX2 gather vgatherdps/dpd/qps/qpd vpgatherdd/dq/qd/qq (VSIB+mask)",
     # EVEX / AVX-512
     "zmm0-31 (.zmm 512-bit) + k0-7 mask regs, merging/zeroing masking",
@@ -209,6 +242,7 @@ SUPPORTED = (
     "BF16 vdpbf16ps vcvtneps2bf16 vcvtne2ps2bf16 (EVEX+VEX)",
     "IFMA vpmadd52luq vpmadd52huq",
     "CD vpconflictd vpconflictq",
+    "VP2INTERSECT vp2intersectd/q (128/256/512, broadcast, k pair)",
     "pmov down-convert trunc/signed-sat/unsigned-sat (wb..qd)",
     "GFNI gf2p8mulb/affineqb/affineinvqb (legacy+VEX+EVEX, bcast)",
     "AVX512-FP16 vadd/vsub/vmul/vdiv/vmin/vmax/vsqrt ph+sh",
@@ -218,6 +252,14 @@ SUPPORTED = (
     "AVX512-FP16 vrndscaleph/sh vfpclassph/sh",
     "AVX512-FP16 complex vfmaddcph/vfcmaddcph/vfmulcph/vfcmulcph+csh",
     "AVX512-FP16 vgetmantph/sh vreduceph/sh (imm8 controls)",
+    "EVEX vrange/vreduce/vfixupimm/vfpclass/vgetmant ps/pd/ss/sd",
+    "EVEX vrcp14/vrsqrt14 ps/pd/ss/sd (exact-rounded)",
+    "EVEX vgetexp/vscalef scalar ss/sd, vcvtusi2ss/sd, "
+    "vcvt(t)ss/sd2usi",
+    "EVEX vmovsldup/vmovshdup/vmovddup, vprol/vpror imm+variable",
+    "EVEX vptestmb/w + vptestnmb/w, vpmaddubsw/vpmulhrsw",
+    "EVEX vpbroadcastb/w/d/q from GPR, vbroadcastf/i32x8/f64x4/i64x4",
+    "EVEX vinsert/vextract f/i32x8/f64x4/i64x4",
     "kmovb/w/d/q kand/kandn/kor/kxor/kxnor/kadd/knot (b/w/d/q)",
     "kortest/ktest kshiftl/kshiftr (b/w/d/q)",
     # x87
@@ -1472,6 +1514,29 @@ class X86Min:
                         v.to_bytes(opsize, "little"), "big"), opsize,
                         rex_present)
                 return
+            if op2 == 0x38 and op3 in (0xF8, 0xF9):
+                # MOVDIR64B (66 0F38 F8), ENQCMD (F2) / ENQCMDS
+                # (F3): copy 64 bytes from m512 to the address in
+                # the reg operand (enqueue portal model: the
+                # write lands in guest memory, ZF=0 = accepted).
+                # MOVDIRI (0F38 F9): direct store reg -> mem.
+                ridx, is_reg, rmv = decode()
+                if op3 == 0xF9:
+                    if is_reg or prefix:
+                        raise UnsupportedOpcode(
+                            op3, start, "movdiri form")
+                    self._write_int(
+                        rmv, self._get_reg(ridx, opsize, rex_present),
+                        opsize)
+                    return
+                if is_reg or prefix not in (0x66, 0xF2, 0xF3):
+                    raise UnsupportedOpcode(
+                        op3, start, "movdir64b/enqcmd form")
+                data = self.read(rmv, 64)
+                self.write(reg[REGS[ridx]], data)
+                if prefix in (0xF2, 0xF3):
+                    self.zf = False
+                return
             if self._exec_sse(prefix, op2, op3, (r_bit, x_bit, b_bit),
                               (rex >> 3) & 1, rex_present, seg_base,
                               addr32, start, None):
@@ -1607,9 +1672,34 @@ class X86Min:
             else:
                 self._set_reg(0, dst, size)
             return
-        if op2 == 0xC7:                   # cmpxchg8b/16b, rdrand/rdseed
+        if op2 == 0xC3:                   # movnti m, r (non-temporal)
             ridx, is_reg, rmv = decode()
+            if is_reg:
+                raise UnsupportedOpcode(op2, start, "movnti reg form")
+            self._write_int(rmv,
+                            self._get_reg(ridx, opsize, rex_present),
+                            opsize)
+            return
+        if op2 == 0xC7:                   # cmpxchg8b/16b, rdrand/rdseed,
+            ridx, is_reg, rmv = decode()  # xsavec/xsaves/xrstors, rdpid
             digit = ridx & 7
+            if digit in (3, 4, 5) and not is_reg and not prefix:
+                # XRSTORS / XSAVEC / XSAVES (compacted format;
+                # supervisor components are empty, IA32_XSS = 0,
+                # so XSAVES saves the same user components)
+                mask = (reg["rax"] & 0xFFFFFFFF) | \
+                    ((reg["rdx"] & 0xFFFFFFFF) << 32)
+                if digit == 3:
+                    self._xrstor_from(rmv, mask, start,
+                                      require_compacted=True)
+                else:
+                    self.write(rmv,
+                               self._xsave_area(mask, compacted=True))
+                return
+            if digit == 7 and is_reg and prefix == 0xF3:
+                # RDPID (F3 0F C7 /7): processor id, flags intact
+                self._set_reg(rmv, 0, opsize, rex_present)
+                return
             if digit == 1 and not is_reg:
                 size = 16 if rex & 8 else 8
                 cur = self._read_int(rmv, size)
@@ -1688,6 +1778,9 @@ class X86Min:
             digit = ridx & 7
             if is_reg:
                 if digit == 2 and rmv == 0:       # xgetbv
+                    # ECX=0: XCR0; ECX=1: XCR0 | IA32_XSS (XSS=0)
+                    if reg["rcx"] & 0xFFFFFFFF not in (0, 1):
+                        raise Trap("gp", start)
                     reg["rax"] = 0xE7              # x87+SSE+AVX+opmask+ZMM
                     reg["rdx"] = 0
                 elif digit == 7 and rmv == 1:     # rdtscp
@@ -1743,7 +1836,7 @@ class X86Min:
             elif digit == 5:              # xrstor
                 mask = (self.reg["rax"] & 0xFFFFFFFF) | \
                     ((self.reg["rdx"] & 0xFFFFFFFF) << 32)
-                self._xrstor_area(self.read(rmv, 2432), mask)
+                self._xrstor_from(rmv, mask, start)
             elif digit == 6 and prefix != 0x66:
                 # xsaveopt (0F AE /6 mem; 66 /6 is clwb, handled
                 # as a nop below): same standard-format area
@@ -1796,24 +1889,33 @@ class X86Min:
             | (1 << 21) | (1 << 23) | (1 << 24) | (1 << 28)
             | (1 << 29) | (1 << 30) | (1 << 31),
             # AVX512VBMI AVX512VBMI2 GFNI VAES VPCLMULQDQ
-            # AVX512VNNI AVX512BITALG AVX512VPOPCNTDQ
+            # AVX512VNNI AVX512BITALG AVX512VPOPCNTDQ RDPID
+            # MOVDIRI MOVDIR64B ENQCMD
             (1 << 1) | (1 << 6) | (1 << 8) | (1 << 9) | (1 << 10)
-            | (1 << 11) | (1 << 12) | (1 << 14),
-            1 << 23),                       # AVX512-FP16
+            | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 22)
+            | (1 << 27) | (1 << 28) | (1 << 29),
+            (1 << 8) | (1 << 23)),          # VP2INTERSECT FP16
         (7, 1): (
-            (1 << 4) | (1 << 5),            # AVX-VNNI AVX512-BF16
+            # SHA512 SM3 SM4 AVX-VNNI AVX512-BF16
+            (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5),
             0, 0,
             1 << 4),                        # AVX-VNNI-INT8
         # XSAVE enumeration: XCR0 valid 0xE7, standard-format area
         # 2432 bytes (legacy 512 + header 64 + AVX 256 @576 +
         # opmask 64 @832 + ZMM_Hi256 512 @896 + Hi16_ZMM 1024
-        # @1408); XSAVEOPT supported, XSAVEC/XSAVES not.
+        # @1408).  Component subleaves are the component numbers
+        # (bit positions): AVX=2, opmask=5, ZMM_Hi256=6,
+        # Hi16_ZMM=7 (3/4 are the absent MPX components).
+        # Subleaf 1: XSAVEOPT/XSAVEC/XGETBV-ECX1/XSAVES, compacted
+        # area size for XCR0|XSS in EBX, IA32_XSS valid bits (0)
+        # in ECX:EDX.
         (0xD, 0): (0xE7, 2432, 2432, 0),
-        (0xD, 1): (1 << 0, 2432, 0, 0),
+        (0xD, 1): ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3),
+                   2432, 0, 0),
         (0xD, 2): (256, 576, 0, 0),         # AVX component
-        (0xD, 3): (64, 832, 0, 0),          # opmask
-        (0xD, 4): (512, 896, 0, 0),         # ZMM_Hi256
-        (0xD, 5): (1024, 1408, 0, 0),       # Hi16_ZMM
+        (0xD, 5): (64, 832, 0, 0),          # opmask
+        (0xD, 6): (512, 896, 0, 0),         # ZMM_Hi256
+        (0xD, 7): (1024, 1408, 0, 0),       # Hi16_ZMM
         (0x80000000, 0): (0x80000001, 0, 0, 0),
         (0x80000001, 0): (
             0, 0,
@@ -1835,58 +1937,125 @@ class X86Min:
         (self.reg["rax"], self.reg["rbx"], self.reg["rcx"],
          self.reg["rdx"]) = vals
 
-    def _xsave_area(self, mask):
-        """Standard-format XSAVE area (2432 bytes) for the
-        components in mask & 0xE7.  Unrequested components are
-        zero-filled and clear in the header XSTATE_BV, as are the
-        x87/SSE legacy fields when their bits are clear (the
-        legacy area is still written, per XSAVE semantics)."""
-        area = bytearray(2432)
+    # XSAVE extended components: (bit, size, standard offset).
+    # Component numbers are the XCR0 bit positions.
+    _XSAVE_COMPONENTS = ((0x04, 256, 576), (0x20, 64, 832),
+                         (0x40, 512, 896), (0x80, 1024, 1408))
+
+    def _xsave_component_bytes(self, bit):
+        if bit == 0x04:                     # AVX ymm upper halves
+            return b"".join(
+                ((self._ymm[i] >> 128)
+                 & ((1 << 128) - 1)).to_bytes(16, "little")
+                for i in range(16))
+        if bit == 0x20:                     # opmask k0-7
+            return b"".join(struct.pack("<Q", self.k[i])
+                            for i in range(8))
+        if bit == 0x40:                     # ZMM_Hi256 zmm0-15 top
+            self._sync_zmm_in()
+            return b"".join(
+                ((self._zmm[i] >> 256)
+                 & ((1 << 256) - 1)).to_bytes(32, "little")
+                for i in range(16))
+        self._sync_zmm_in()                 # Hi16_ZMM zmm16-31
+        return b"".join(self._zmm[16 + i].to_bytes(64, "little")
+                        for i in range(16))
+
+    def _xsave_area(self, mask, compacted=False):
+        """XSAVE area for the components in mask & 0xE7.
+
+        Standard format: the full 2432-byte area, unrequested
+        components zero-filled and clear in XSTATE_BV, XCOMP_BV 0.
+        Compacted format (XSAVEC/XSAVES): only the requested
+        extended components, packed in component order from offset
+        576 (every component size is a multiple of 64, so the
+        64-byte alignment rule never inserts padding here),
+        XCOMP_BV = mask | 1<<63, and the returned area ends at
+        the last packed component (576 when only legacy state is
+        requested) so a partial-mask save does not write past a
+        compacted-sized guest buffer.  Requested components are
+        always written and set in XSTATE_BV (the hardware
+        init-state omission is an optimisation XRSTOR does not
+        require).  In compacted form MXCSR is written only with
+        the SSE component, as on hardware."""
         mask &= 0xE7
+        offsets = {}
+        if compacted:
+            pos = 576
+            for bit, size, _std in self._XSAVE_COMPONENTS:
+                if mask & bit:
+                    offsets[bit] = pos
+                    pos += size
+            area = bytearray(max(576, pos))
+        else:
+            offsets = {bit: std for bit, _size, std
+                       in self._XSAVE_COMPONENTS}
+            area = bytearray(2432)
         if mask & 1:                        # x87
             struct.pack_into("<HH", area, 0, self.fpu_cw,
                              self.fpu_sw)
-        struct.pack_into("<I", area, 24, self.mxcsr)
+        if mask & 2 or not compacted:
+            struct.pack_into("<I", area, 24, self.mxcsr)
         if mask & 2:                        # SSE xmm0-15 low halves
             for i in range(16):
                 area[160 + i * 16:176 + i * 16] = \
                     (self._ymm[i] & ((1 << 128) - 1)).to_bytes(
                         16, "little")
         struct.pack_into("<Q", area, 512, mask)   # XSTATE_BV
-        if mask & 4:                        # AVX ymm upper halves
-            for i in range(16):
-                area[576 + i * 16:592 + i * 16] = \
-                    ((self._ymm[i] >> 128)
-                     & ((1 << 128) - 1)).to_bytes(16, "little")
-        if mask & 0x20:                     # opmask k0-7
-            for i in range(8):
-                struct.pack_into("<Q", area, 832 + i * 8, self.k[i])
-        if mask & 0x40:                     # ZMM_Hi256 zmm0-15 top
-            for i in range(16):
-                area[896 + i * 32:928 + i * 32] = \
-                    ((self._zmm[i] >> 256)
-                     & ((1 << 256) - 1)).to_bytes(32, "little")
-        if mask & 0x80:                     # Hi16_ZMM zmm16-31
-            for i in range(16):
-                area[1408 + i * 64:1472 + i * 64] = \
-                    self._zmm[16 + i].to_bytes(64, "little")
+        if compacted:
+            struct.pack_into("<Q", area, 520,
+                             mask | (1 << 63))    # XCOMP_BV
+        for bit, size, _std in self._XSAVE_COMPONENTS:
+            if mask & bit:
+                off = offsets[bit]
+                area[off:off + size] = \
+                    self._xsave_component_bytes(bit)
         return bytes(area)
 
     def _xrstor_area(self, area, mask):
-        """Restore components in mask & XSTATE_BV; components in
-        mask but clear in XSTATE_BV go to their init state
-        (zero, MXCSR/FPU defaults), per XRSTOR semantics."""
+        """Restore components in mask: those set in XSTATE_BV are
+        loaded, those clear go to their init state (zero,
+        MXCSR/FPU defaults).  XCOMP_BV[63] selects the compacted
+        layout (component slots are the XCOMP_BV bits, packed
+        from 576; a requested component with no slot is
+        initialised).  MXCSR: standard form loads it whenever
+        SSE or AVX is requested, compacted form only with SSE
+        (initialised to 0x1F80 when SSE is requested but clear
+        in XSTATE_BV)."""
         mask &= 0xE7
         bv = struct.unpack_from("<Q", area, 512)[0] & 0xE7
+        xcomp = struct.unpack_from("<Q", area, 520)[0]
+        compacted = bool(xcomp >> 63)
+        offsets = {}
+        if compacted:
+            pos = 576
+            for bit, size, _std in self._XSAVE_COMPONENTS:
+                if xcomp & bit:
+                    offsets[bit] = pos
+                    pos += size
+        else:
+            offsets = {bit: std for bit, _size, std
+                       in self._XSAVE_COMPONENTS}
+
+        def comp(bit, size):
+            if bv & bit and bit in offsets:
+                off = offsets[bit]
+                return area[off:off + size]
+            return bytes(size)
+
         if mask & 1:
             if bv & 1:
                 self.fpu_cw, self.fpu_sw = struct.unpack_from(
                     "<HH", area, 0)
             else:
                 self.fpu_cw, self.fpu_sw = 0x037F, 0
+        if compacted:
+            if mask & 2:
+                self.mxcsr = struct.unpack_from("<I", area, 24)[0] \
+                    if bv & 2 else 0x1F80
+        elif mask & 6:
+            self.mxcsr = struct.unpack_from("<I", area, 24)[0]
         if mask & 2:
-            self.mxcsr = struct.unpack_from("<I", area, 24)[0] \
-                if bv & 2 else 0x1F80
             for i in range(16):
                 low = int.from_bytes(
                     area[160 + i * 16:176 + i * 16], "little") \
@@ -1896,31 +2065,54 @@ class X86Min:
                 self._zmm[i] = (self._zmm[i]
                                 & ~((1 << 128) - 1)) | low
         if mask & 4:
+            data = comp(0x04, 256)
             for i in range(16):
-                hi = int.from_bytes(
-                    area[576 + i * 16:592 + i * 16], "little") \
-                    if bv & 4 else 0
+                hi = int.from_bytes(data[i * 16:16 + i * 16],
+                                    "little")
                 self._ymm[i] = (self._ymm[i]
                                 & ((1 << 128) - 1)) | (hi << 128)
                 self._zmm[i] = (self._zmm[i]
                                 & ~(((1 << 128) - 1) << 128)) \
                     | (hi << 128)
         if mask & 0x20:
+            data = comp(0x20, 64)
             for i in range(8):
                 self.k[i] = struct.unpack_from(
-                    "<Q", area, 832 + i * 8)[0] if bv & 0x20 else 0
+                    "<Q", data, i * 8)[0]
         if mask & 0x40:
+            data = comp(0x40, 512)
             for i in range(16):
-                top = int.from_bytes(
-                    area[896 + i * 32:928 + i * 32], "little") \
-                    if bv & 0x40 else 0
+                top = int.from_bytes(data[i * 32:32 + i * 32],
+                                     "little")
                 self._zmm[i] = (self._zmm[i]
                                 & ((1 << 256) - 1)) | (top << 256)
         if mask & 0x80:
+            data = comp(0x80, 1024)
             for i in range(16):
                 self._zmm[16 + i] = int.from_bytes(
-                    area[1408 + i * 64:1472 + i * 64], "little") \
-                    if bv & 0x80 else 0
+                    data[i * 64:64 + i * 64], "little")
+
+    def _xrstor_from(self, addr, mask, start,
+                     require_compacted=False):
+        """XRSTOR/XRSTORS from guest memory: read the legacy
+        region + header first, then only the extended bytes the
+        header layout actually spans (a compacted partial area
+        may be far smaller than 2432 bytes)."""
+        head = self.read(addr, 576)
+        xcomp = struct.unpack_from("<Q", head, 520)[0]
+        if require_compacted and not xcomp >> 63:
+            raise Trap("gp", start)         # XRSTORS: compacted only
+        if xcomp >> 63:
+            size = 576 + sum(sz for bit, sz, _s
+                             in self._XSAVE_COMPONENTS
+                             if xcomp & bit)
+        else:
+            size = 2432
+        area = head if size <= 576 else \
+            head + self.read(addr + 576, size - 576)
+        if len(area) < 2432:
+            area = area + bytes(2432 - len(area))
+        self._xrstor_area(area, mask)
 
     # ---- SSE / AVX ---------------------------------------------------------
     @staticmethod
@@ -2287,16 +2479,24 @@ class X86Min:
             self._sse_set_dest(ctx, src, 128)
             return True
         if op == 0x7E:
-            if prefix in (0x66, 0xF3):        # movq xmm, r/m64
+            if prefix == 0xF3:                # movq xmm, r/m64
                 src = self._ymm[rmv] & MASK64 if is_reg \
                     else self._read_int(rmv, 8)
                 self._sse_set_dest(ctx, src, 128)
-            elif prefix == 0:                 # movd r/m32, xmm
-                low = self._ymm[ctx["ridx"]] & 0xFFFFFFFF
+            elif prefix in (0, 0x66):         # movd/movq r/m, xmm
+                # 66 0F 7E is MOVD r/m32, xmm (REX.W: MOVQ
+                # r/m64, xmm); no prefix is the MMX form.  This
+                # was previously decoded as a load into xmm,
+                # which zeroed the source register and left the
+                # destination untouched (MSX1PaletteQuantizer
+                # read its extent_hint rect as left=stale,
+                # bottom=0 and early-returned a black frame).
+                size = 8 if ctx["w"] else 4
+                low = self._ymm[ctx["ridx"]] & ((1 << (size * 8)) - 1)
                 if is_reg:
-                    self._set_reg(rmv, low, 4, ctx["rex_present"])
+                    self._set_reg(rmv, low, size, ctx["rex_present"])
                 else:
-                    self._write_int(rmv, low, 4)
+                    self._write_int(rmv, low, size)
             else:
                 return False
             return True
@@ -2927,6 +3127,298 @@ class X86Min:
         if not lo <= r <= hi:
             return 1 << (lane - 1)
         return r & ((1 << lane) - 1)
+
+    # ---- AVX512DQ FP lane helpers (ps/pd/ss/sd) --------------------
+    @staticmethod
+    def _fp_format(pd):
+        """(exp_bits, frac_bits, bias, sign_bit, inf_bits,
+        quiet_bit) for binary64 (pd) or binary32."""
+        if pd:
+            return 11, 52, 1023, 1 << 63, 0x7FF << 52, 1 << 51
+        return 8, 23, 127, 1 << 31, 0xFF << 23, 1 << 22
+
+    @staticmethod
+    def _fp_class_mask(bits, pd):
+        """VFPCLASS imm8 class bit for one lane: 01 QNaN, 02 +0,
+        04 -0, 08 +inf, 10 -inf, 20 subnormal, 40 negative
+        finite, 80 SNaN.  Positive finite normals match none."""
+        exp_bits, frac_bits, _bias, sign_bit, _inf, quiet = \
+            X86Min._fp_format(pd)
+        sign = bool(bits & sign_bit)
+        exp = (bits >> frac_bits) & ((1 << exp_bits) - 1)
+        frac = bits & ((1 << frac_bits) - 1)
+        if exp == (1 << exp_bits) - 1:
+            if frac:
+                return 0x01 if frac & quiet else 0x80
+            return 0x10 if sign else 0x08
+        if exp == 0 and frac == 0:
+            return 0x04 if sign else 0x02
+        cls = 0
+        if exp == 0:
+            cls |= 0x20
+        if sign:
+            cls |= 0x40
+        return cls
+
+    @staticmethod
+    def _getmant_bits(bits, pd, imm):
+        """VGETMANT ps/pd/ss/sd one lane (imm8[7:4] must be 0;
+        caller checks).  Same interval/sign controls as the
+        binary16 form (_h_getmant), except the indefinite QNaN
+        for a negative input under sign control 1x is the
+        negative QNaN (host-measured 0xFFC00000 for ps)."""
+        exp_bits, frac_bits, bias, sign_bit, inf_bits, quiet = \
+            X86Min._fp_format(pd)
+        sign = bits & sign_bit
+        exp = (bits >> frac_bits) & ((1 << exp_bits) - 1)
+        frac = bits & ((1 << frac_bits) - 1)
+        if exp == (1 << exp_bits) - 1 and frac:
+            return bits | quiet               # NaN quieted
+        sc = (imm >> 2) & 3
+        interv = imm & 3
+        out_sign = 0 if sc & 1 else sign
+        one = bias << frac_bits
+        if exp == (1 << exp_bits) - 1 or (exp == 0 and frac == 0):
+            if sign and sc & 2 and exp:
+                return sign_bit | inf_bits | quiet
+            return out_sign | one             # +/-1.0
+        if sign and sc & 2:
+            return sign_bit | inf_bits | quiet
+        if exp == 0:                          # subnormal: normalize
+            e = 1 - bias
+            f = frac
+            while not f & (1 << frac_bits):
+                f <<= 1
+                e -= 1
+            frac = f & ((1 << frac_bits) - 1)
+        else:
+            e = exp - bias
+        if interv == 0:
+            out_exp = bias
+        elif interv == 1:
+            out_exp = bias - 1 if e & 1 else bias
+        elif interv == 2:
+            out_exp = bias - 1
+        else:
+            out_exp = bias - 1 if frac & (1 << (frac_bits - 1)) \
+                else bias
+        return out_sign | (out_exp << frac_bits) | frac
+
+    @staticmethod
+    def _reduce_bits(bits, pd, imm):
+        """VREDUCE ps/pd/ss/sd one lane: exact
+        src - ROUND(2^M*src)*2^-M, M = imm8[7:4], rounding mode
+        imm8[1:0] (imm8[2] selects MXCSR, RN here) applied both
+        to the integer rounding and to the final result.
+        NaN quieted; +/-inf gives +0; an exact zero is -0 only
+        under round-down."""
+        from fractions import Fraction
+        exp_bits, frac_bits, _bias, _sign, inf_bits, quiet = \
+            X86Min._fp_format(pd)
+        exp = (bits >> frac_bits) & ((1 << exp_bits) - 1)
+        frac = bits & ((1 << frac_bits) - 1)
+        if exp == (1 << exp_bits) - 1:
+            return bits | quiet if frac else 0
+        mode = 0 if imm & 4 else imm & 3
+        m = (imm >> 4) & 0xF
+        val = struct.unpack("<d" if pd else "<f",
+                            bits.to_bytes(8 if pd else 4,
+                                          "little"))[0]
+        x = Fraction(val)
+        scaled = x * (1 << m)
+        if mode == 0:
+            r = round(scaled)
+        elif mode == 1:
+            r = math.floor(scaled)
+        elif mode == 2:
+            r = math.ceil(scaled)
+        else:
+            r = int(scaled)
+        exact = x - Fraction(r, 1 << m)
+        return X86Min._round_fraction_to_bits(
+            exact, exp_bits, frac_bits, mode, neg_zero=(mode == 1))
+
+    @staticmethod
+    def _range_bits(a_bits, b_bits, pd, imm):
+        """VRANGE ps/pd/ss/sd one lane.  imm8[1:0]: 0 min,
+        1 max, 2 min magnitude, 3 max magnitude (the chosen
+        operand's magnitude); imm8[3:2] sign: 0 sign of src1,
+        1 sign of the chosen operand, 2 positive, 3 negative.
+        A signaling NaN in either operand is returned quieted
+        (sign control ignored); a quiet NaN loses to the other
+        operand.  -0 counts as less than +0; for magnitude
+        comparisons of x and -x the minimum is -x, maximum x
+        (host-measured).  Caller rejects imm8[7:4] != 0."""
+        exp_bits, frac_bits, _bias, sign_bit, _inf, quiet = \
+            X86Min._fp_format(pd)
+        mag_mask = sign_bit - 1
+
+        def is_nan(bits):
+            return (bits & mag_mask) > _inf
+
+        def is_snan(bits):
+            return is_nan(bits) and not bits & quiet
+
+        if is_snan(a_bits):
+            return a_bits | quiet
+        if is_snan(b_bits):
+            return b_bits | quiet
+        if is_nan(a_bits) and is_nan(b_bits):
+            chosen = a_bits
+        elif is_nan(a_bits):
+            chosen = b_bits
+        elif is_nan(b_bits):
+            chosen = a_bits
+        else:
+            a_mag, b_mag = a_bits & mag_mask, b_bits & mag_mask
+            op = imm & 3
+            if op in (2, 3):                  # magnitude compare
+                if a_mag != b_mag:
+                    pick_a = a_mag < b_mag if op == 2 \
+                        else a_mag > b_mag
+                elif a_mag == 0:
+                    pick_a = bool(a_bits & sign_bit) \
+                        if op == 2 else not a_bits & sign_bit
+                    # -0 is the minimum, +0 the maximum; when
+                    # both signs agree either operand is equal
+                    if (a_bits & sign_bit) == (b_bits & sign_bit):
+                        pick_a = True
+                else:
+                    # equal magnitude, opposite signs (or equal):
+                    # min magnitude picks the negative, max the
+                    # positive
+                    pick_a = bool(a_bits & sign_bit) \
+                        if op == 2 else not a_bits & sign_bit
+                    if (a_bits & sign_bit) == (b_bits & sign_bit):
+                        pick_a = True
+                chosen = a_bits if pick_a else b_bits
+            else:                             # value compare
+                def key(bits):
+                    # total order with -0 < +0
+                    mag = bits & mag_mask
+                    return -mag - 1 if bits & sign_bit else mag
+                pick_a = key(a_bits) <= key(b_bits) if op == 0 \
+                    else key(a_bits) >= key(b_bits)
+                chosen = a_bits if pick_a else b_bits
+        sign_ctl = (imm >> 2) & 3
+        if sign_ctl == 0:
+            sign = a_bits & sign_bit
+        elif sign_ctl == 1:
+            sign = chosen & sign_bit
+        elif sign_ctl == 2:
+            sign = 0
+        else:
+            sign = sign_bit
+        return sign | (chosen & mag_mask)
+
+    @staticmethod
+    def _fixup_class(bits, pd):
+        """VFIXUPIMM token class 0..7: QNaN, SNaN, zero, +1.0,
+        -inf, +inf, negative finite, positive finite."""
+        exp_bits, frac_bits, bias, sign_bit, inf_bits, quiet = \
+            X86Min._fp_format(pd)
+        sign = bool(bits & sign_bit)
+        exp = (bits >> frac_bits) & ((1 << exp_bits) - 1)
+        frac = bits & ((1 << frac_bits) - 1)
+        if exp == (1 << exp_bits) - 1:
+            if frac:
+                return 0 if frac & quiet else 1
+            return 4 if sign else 5
+        if exp == 0 and frac == 0:
+            return 2
+        if not sign and exp == bias and frac == 0:
+            return 3                          # +1.0
+        return 6 if sign else 7
+
+    @staticmethod
+    def _fixup_action(action, bits, dest_bits, pd):
+        """VFIXUPIMM response action 0..15 for one lane."""
+        _e, frac_bits, bias, sign_bit, inf_bits, quiet = \
+            X86Min._fp_format(pd)
+        one = bias << frac_bits
+        if action == 0:
+            return dest_bits                  # preserve dest
+        if action == 1:
+            return bits                       # input itself
+        if action == 2:
+            return bits | inf_bits | quiet    # input as QNaN
+        if action == 3:
+            return sign_bit | inf_bits | quiet
+        if action == 4:
+            return sign_bit | inf_bits
+        if action == 5:
+            return inf_bits
+        if action == 6:
+            return (bits & sign_bit) | inf_bits
+        if action == 7:
+            return sign_bit                   # -0
+        if action == 8:
+            return 0                          # +0
+        if action == 9:
+            return sign_bit | one             # -1
+        if action == 10:
+            return one                        # +1
+        if action == 11:
+            return (bias - 1) << frac_bits    # 0.5
+        if action == 12:                      # 90.0
+            return 0x4056800000000000 if pd else 0x42B40000
+        if action == 13:                      # pi/2
+            return 0x3FF921FB54442D18 if pd else 0x3FC90FDB
+        if action == 14:
+            return inf_bits - 1               # largest finite
+        return sign_bit | (inf_bits - 1)
+
+    @staticmethod
+    def _rcp14_bits(bits, pd, rsqrt):
+        """VRCP14/VRSQRT14 ps/pd/ss/sd one lane: the exact
+        reciprocal / reciprocal square root rounded to nearest
+        (inside the architectural 2^-14 relative error bound;
+        not bit-identical to the hardware approximation).
+        Special values follow the hardware: rcp(+/-0)=+/-inf,
+        rcp(+/-inf)=+/-0, rsqrt(-x)=QNaN indefinite for x>0
+        (including -inf), rsqrt(+/-0)=+/-inf."""
+        from fractions import Fraction
+        exp_bits, frac_bits, _bias, sign_bit, inf_bits, quiet = \
+            X86Min._fp_format(pd)
+        sign = bits & sign_bit
+        mag = bits & (sign_bit - 1)
+        if mag > inf_bits:                    # NaN quieted
+            return bits | quiet
+        if rsqrt and sign and mag:
+            return sign_bit | inf_bits | quiet
+        if mag == 0:
+            return sign | inf_bits
+        if mag == inf_bits:
+            return sign if not rsqrt else 0
+        val = struct.unpack("<d" if pd else "<f",
+                            bits.to_bytes(8 if pd else 4,
+                                          "little"))[0]
+        if not rsqrt:
+            return X86Min._round_fraction_to_bits(
+                Fraction(1) / Fraction(val), exp_bits, frac_bits,
+                0, neg_zero=bool(sign))
+        # exact-rounded 1/sqrt(val) by neighbour comparison,
+        # mirroring the binary16 path
+        cand = X86Min._round_fraction_to_bits(
+            Fraction(1.0 / math.sqrt(val)), exp_bits, frac_bits)
+        exact = Fraction(val)
+        best = cand
+        for delta in (-2, -1, 1, 2):
+            trial = cand + delta
+            if not 0 < trial < inf_bits:
+                continue
+            tv = Fraction(struct.unpack(
+                "<d" if pd else "<f",
+                trial.to_bytes(8 if pd else 4, "little"))[0])
+            bv = Fraction(struct.unpack(
+                "<d" if pd else "<f",
+                best.to_bytes(8 if pd else 4, "little"))[0])
+            mid = (tv + bv) / 2
+            threshold = Fraction(1) / (mid * mid)
+            if (tv > bv and exact < threshold) or \
+                    (tv < bv and exact > threshold):
+                best = trial
+        return best
 
     @staticmethod
     def _fma_lane(a, b, c, pd, negate_prod=False, subtract=False,
@@ -3659,6 +4151,184 @@ class X86Min:
             return True
         return False
 
+    # SM4 S-box (GB/T 32907-2016 table).
+    _SM4_SBOX = bytes((
+        0xd6, 0x90, 0xe9, 0xfe, 0xcc, 0xe1, 0x3d, 0xb7,
+        0x16, 0xb6, 0x14, 0xc2, 0x28, 0xfb, 0x2c, 0x05,
+        0x2b, 0x67, 0x9a, 0x76, 0x2a, 0xbe, 0x04, 0xc3,
+        0xaa, 0x44, 0x13, 0x26, 0x49, 0x86, 0x06, 0x99,
+        0x9c, 0x42, 0x50, 0xf4, 0x91, 0xef, 0x98, 0x7a,
+        0x33, 0x54, 0x0b, 0x43, 0xed, 0xcf, 0xac, 0x62,
+        0xe4, 0xb3, 0x1c, 0xa9, 0xc9, 0x08, 0xe8, 0x95,
+        0x80, 0xdf, 0x94, 0xfa, 0x75, 0x8f, 0x3f, 0xa6,
+        0x47, 0x07, 0xa7, 0xfc, 0xf3, 0x73, 0x17, 0xba,
+        0x83, 0x59, 0x3c, 0x19, 0xe6, 0x85, 0x4f, 0xa8,
+        0x68, 0x6b, 0x81, 0xb2, 0x71, 0x64, 0xda, 0x8b,
+        0xf8, 0xeb, 0x0f, 0x4b, 0x70, 0x56, 0x9d, 0x35,
+        0x1e, 0x24, 0x0e, 0x5e, 0x63, 0x58, 0xd1, 0xa2,
+        0x25, 0x22, 0x7c, 0x3b, 0x01, 0x21, 0x78, 0x87,
+        0xd4, 0x00, 0x46, 0x57, 0x9f, 0xd3, 0x27, 0x52,
+        0x4c, 0x36, 0x02, 0xe7, 0xa0, 0xc4, 0xc8, 0x9e,
+        0xea, 0xbf, 0x8a, 0xd2, 0x40, 0xc7, 0x38, 0xb5,
+        0xa3, 0xf7, 0xf2, 0xce, 0xf9, 0x61, 0x15, 0xa1,
+        0xe0, 0xae, 0x5d, 0xa4, 0x9b, 0x34, 0x1a, 0x55,
+        0xad, 0x93, 0x32, 0x30, 0xf5, 0x8c, 0xb1, 0xe3,
+        0x1d, 0xf6, 0xe2, 0x2e, 0x82, 0x66, 0xca, 0x60,
+        0xc0, 0x29, 0x23, 0xab, 0x0d, 0x53, 0x4e, 0x6f,
+        0xd5, 0xdb, 0x37, 0x45, 0xde, 0xfd, 0x8e, 0x2f,
+        0x03, 0xff, 0x6a, 0x72, 0x6d, 0x6c, 0x5b, 0x51,
+        0x8d, 0x1b, 0xaf, 0x92, 0xbb, 0xdd, 0xbc, 0x7f,
+        0x11, 0xd9, 0x5c, 0x41, 0x1f, 0x10, 0x5a, 0xd8,
+        0x0a, 0xc1, 0x31, 0x88, 0xa5, 0xcd, 0x7b, 0xbd,
+        0x2d, 0x74, 0xd0, 0x12, 0xb8, 0xe5, 0xb4, 0xb0,
+        0x89, 0x69, 0x97, 0x4a, 0x0c, 0x96, 0x77, 0x7e,
+        0x65, 0xb9, 0xf1, 0x09, 0xc5, 0x6e, 0xc6, 0x84,
+        0x18, 0xf0, 0x7d, 0xec, 0x3a, 0xdc, 0x4d, 0x20,
+        0x79, 0xee, 0x5f, 0x3e, 0xd7, 0xcb, 0x39, 0x48))
+
+    def _sm4_exec(self, key_sched, src1, src2, width):
+        """vsm4rnds4/vsm4key4 core: independent 128-bit lanes,
+        four rounds each.  src1 dwords are the state (rnds) or
+        K[i..i+3] (key), src2 dwords the round keys / CK words,
+        lowest dword first; the four produced words replace the
+        lane in production order.  The dest register is not an
+        input."""
+        sbox = self._SM4_SBOX
+
+        def rol(x, n):
+            return ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF
+
+        def t(word):
+            sub = 0
+            for i in range(4):
+                sub |= sbox[(word >> (8 * i)) & 0xFF] << (8 * i)
+            if key_sched:                 # L': rol 13, 23
+                return sub ^ rol(sub, 13) ^ rol(sub, 23)
+            # L: rol 2, 10, 18, 24
+            return (sub ^ rol(sub, 2) ^ rol(sub, 10)
+                    ^ rol(sub, 18) ^ rol(sub, 24))
+
+        a = self._lanes(src1, width, 32)
+        b = self._lanes(src2, width, 32)
+        out = []
+        for base in range(0, width // 32, 4):
+            x0, x1, x2, x3 = a[base:base + 4]
+            for j in range(4):
+                x4 = x0 ^ t(x1 ^ x2 ^ x3 ^ b[base + j])
+                out.append(x4)
+                x0, x1, x2, x3 = x1, x2, x3, x4
+        return self._pack_lanes(out, 32, width)
+
+    def _crypto_38(self, ctx, op):
+        """SHA512 / SM3-msg / SM4 VEX forms in 0F38 space.
+
+        SHA512: VEX.256.F2.W0 CB/CC/CD, register-only; dest is
+        read (CDGH / partial schedule), src1 is vvvv (rnds2
+        ABEF), src2 is r/m (rnds2 WK xmm, msg1 xmm q0, msg2
+        ymm q2/q3); msg1/msg2 encode the vvvv field as 1111
+        (decoded register 0 in this model's vex dict).
+        SM3: VEX.128.W0 DA, NP=msg1 / 66=msg2; dest is read,
+        src1 vvvv, src2 r/m128.
+        SM4: VEX.W0 DA, F2=rnds4 / F3=key4, L=0/1; dest is
+        write-only, src1 vvvv, src2 r/m at the vector width.
+        Returns False for any other prefix/W/L/mod shape."""
+        prefix, width, vex = ctx["prefix"], ctx["width"], ctx["vex"]
+        is_reg, rmv = ctx["rm"]
+        if not vex or ctx["w"]:
+            return False
+
+        def rol32(x, n):
+            return ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF
+
+        if prefix == 0xF2 and op in (0xCB, 0xCC, 0xCD):
+            # ---- SHA512 (VEX.256 only, mod=3 only)
+            if width != 256 or not is_reg:
+                return False
+            dest = self._lanes(
+                self._ymm[ctx["ridx"]] & ((1 << 256) - 1), 256, 64)
+
+            def rotr64(x, n):
+                return ((x >> n) | (x << (64 - n))) & MASK64
+
+            if op == 0xCB:                # vsha512rnds2
+                src1 = self._lanes(self._sse_a(ctx, 256), 256, 64)
+                wk = self._lanes(self._ymm[rmv] & ((1 << 128) - 1),
+                                 128, 64)
+                C, D, G, H = dest[3], dest[2], dest[1], dest[0]
+                A, B, E, F = src1[3], src1[2], src1[1], src1[0]
+                for rnd in range(2):
+                    s1 = rotr64(E, 14) ^ rotr64(E, 18) \
+                        ^ rotr64(E, 41)
+                    ch = (E & F) ^ (~E & G & MASK64)
+                    t1 = (H + s1 + ch + wk[rnd]) & MASK64
+                    s0 = rotr64(A, 28) ^ rotr64(A, 34) \
+                        ^ rotr64(A, 39)
+                    maj = (A & B) ^ (A & C) ^ (B & C)
+                    t2 = (s0 + maj) & MASK64
+                    H, G, F, E = G, F, E, (D + t1) & MASK64
+                    D, C, B, A = C, B, A, (t1 + t2) & MASK64
+                out = [F, E, B, A]
+            elif vex["vvvv"] != 0:
+                return False              # vvvv field reserved 1111
+            elif op == 0xCC:              # vsha512msg1
+                def s0(x):
+                    return rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7)
+                nxt = self._ymm[rmv] & MASK64   # src2 qword 0
+                out = [(dest[i] + s0(dest[i + 1] if i < 3 else nxt))
+                       & MASK64 for i in range(4)]
+            else:                         # vsha512msg2
+                def s1(x):
+                    return rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6)
+                src2 = self._lanes(
+                    self._ymm[rmv] & ((1 << 256) - 1), 256, 64)
+                out = [0, 0, 0, 0]
+                u, v = src2[2], src2[3]
+                for i in range(4):
+                    out[i] = (dest[i] + s1(u)) & MASK64
+                    u, v = v, out[i]
+            self._sse_set_dest(
+                ctx, self._pack_lanes(out, 64, 256), 256)
+            return True
+        if op == 0xDA and prefix in (0, 0x66):
+            # ---- SM3 message expansion (VEX.128 only)
+            if width != 128:
+                return False
+            dest = self._lanes(
+                self._ymm[ctx["ridx"]] & ((1 << 128) - 1), 128, 32)
+            src1 = self._lanes(self._sse_a(ctx, 128), 128, 32)
+            src2 = self._lanes(self._sse_src(ctx, 128), 128, 32)
+
+            def p1(x):
+                return x ^ rol32(x, 15) ^ rol32(x, 23)
+            if prefix == 0:               # vsm3msg1
+                out = []
+                for i in range(4):
+                    x = dest[i] ^ src2[i]
+                    if i < 3:
+                        x ^= rol32(src1[i], 15)
+                    out.append(p1(x))
+            else:                         # vsm3msg2
+                out = []
+                w = 0
+                for i in range(4):
+                    x = dest[i] ^ src2[i] ^ rol32(src1[i], 7)
+                    if i == 0:
+                        w = x
+                    elif i == 3:
+                        x ^= p1(rol32(w, 15))
+                    out.append(x)
+            self._sse_set_dest(
+                ctx, self._pack_lanes(out, 32, 128), 128)
+            return True
+        if op == 0xDA and prefix in (0xF2, 0xF3):
+            # ---- SM4 (VEX 128/256)
+            result = self._sm4_exec(prefix == 0xF3,
+                                    self._sse_a(ctx),
+                                    self._sse_src(ctx), width)
+            self._sse_set_dest(ctx, result, width)
+            return True
+        return False
+
     def _sse_38(self, ctx, op):
         prefix, width, vex = ctx["prefix"], ctx["width"], ctx["vex"]
         is_reg, rmv = ctx["rm"]
@@ -3710,6 +4380,9 @@ class X86Min:
         # ---- SHA-NI (0F38 C8-CD, no prefix, xmm only)
         if prefix == 0 and not vex and 0xC8 <= op <= 0xCD:
             return self._sha_38(ctx, op)
+        # ---- SHA512 / SM3-msg / SM4 (VEX 0F38 CB-CD F2, DA)
+        if vex and self._crypto_38(ctx, op):
+            return True
         if prefix in (0xF2, 0xF3) and op not in (0xF0, 0xF1):
             return False
         w = width if (prefix == 0x66 or vex) else 64
@@ -3952,6 +4625,55 @@ class X86Min:
         op = {0x38: 0x18, 0x39: 0x19, 0x46: 0x06}.get(op, op)
         prefix, width, vex = ctx["prefix"], ctx["width"], ctx["vex"]
         is_reg, rmv = ctx["rm"]
+        if op == 0xDE and prefix == 0x66 and vex:
+            # vsm3rnds2 xmm1, xmm2, xmm3/m128, imm8 (VEX.128.W0):
+            # dest holds C,D,G,H in dwords 3,2,1,0 (unrotated;
+            # the instruction pre-rotates C/D by 9 and G/H by
+            # 19), src1 A,B,E,F likewise, src2 W[j],W[j+1] in
+            # dwords 0,1 and W[j+4],W[j+5] in dwords 2,3.
+            # imm8 & 0x3E is the even round number j.
+            if width != 128 or ctx["w"]:
+                return False
+            imm = self._fetch1() & 0x3E
+            dest = self._lanes(
+                self._ymm[ctx["ridx"]] & ((1 << 128) - 1), 128, 32)
+            src1 = self._lanes(self._sse_a(ctx, 128), 128, 32)
+            src2 = self._lanes(self._sse_src(ctx, 128), 128, 32)
+
+            def rol32(x, n):
+                n &= 31
+                return ((x << n) | (x >> ((32 - n) & 31))) \
+                    & 0xFFFFFFFF
+
+            def p0(x):
+                return x ^ rol32(x, 9) ^ rol32(x, 17)
+            A, B, E, F = src1[3], src1[2], src1[1], src1[0]
+            C = rol32(dest[3], 9)
+            D = rol32(dest[2], 9)
+            G = rol32(dest[1], 19)
+            H = rol32(dest[0], 19)
+            const = 0x79CC4519 if imm < 16 else 0x7A879D8A
+            const = rol32(const, imm) if imm else const
+            for i in range(2):
+                s = rol32(A, 12)
+                ss1 = rol32((s + E + const) & 0xFFFFFFFF, 7)
+                ss2 = ss1 ^ s
+                if imm < 16:
+                    ff = A ^ B ^ C
+                    gg = E ^ F ^ G
+                else:
+                    ff = (A & B) | (A & C) | (B & C)
+                    gg = (E & F) | (~E & G & 0xFFFFFFFF)
+                w = src2[i]
+                t1 = (ff + D + ss2 + (w ^ src2[i + 2])) \
+                    & 0xFFFFFFFF
+                t2 = (gg + H + ss1 + w) & 0xFFFFFFFF
+                D, C, B, A = C, rol32(B, 9), A, t1
+                H, G, F, E = G, rol32(F, 19), E, p0(t2)
+                const = rol32(const, 1)
+            self._sse_set_dest(
+                ctx, self._pack_lanes([F, E, B, A], 32, 128), 128)
+            return True
         a = self._sse_a(ctx)
         b = self._sse_src(ctx)
 
@@ -4331,7 +5053,7 @@ class X86Min:
             if u and map_ == 0x38 and op in (0x56, 0x57, 0xD6, 0xD7) \
                     and pp in (2, 3):
                 return 4
-            if u or (map_ == 0x3A
+            if u or (map_ == 0x3A and pp in (0, 2)
                      and op in (0x08, 0x0A, 0x26, 0x27, 0x56, 0x57,
                                 0x66, 0x67, 0xC2)):
                 return 2
@@ -4392,6 +5114,18 @@ class X86Min:
             return 2
         if map_ == 0x38 and op in (0x1A, 0x5A):
             return 16
+        if map_ == 0x38 and op in (0x1B, 0x5B):
+            return 32                     # vbroadcastf/i32x8, f64x4
+        if map_ == 0x38 and pp == 1 and op in (0x2D, 0x43, 0x4D,
+                                               0x4F):
+            return 8 if w else 4          # scalar scalef/getexp/
+                                          # rcp14/rsqrt14 ss/sd
+        if map_ == 0x3A and pp == 1 and op in (0x51, 0x55, 0x57,
+                                               0x67):
+            return 8 if w else 4          # scalar range/fixup/
+                                          # reduce/fpclass ss/sd
+        if map_ == 0x3A and op in (0x1A, 0x1B, 0x3A, 0x3B):
+            return 32                     # insert/extract x8 (ymm)
         if map_ == 0x0F and pp in (2, 3) and op in (
                 0x10, 0x11, 0x2A, 0x2C, 0x2D, 0x2E, 0x2F, 0x51, 0x58,
                 0x59, 0x5A, 0x5C, 0x5D, 0x5E, 0x5F, 0xC2):
@@ -4583,8 +5317,11 @@ class X86Min:
                     (op in (0x57, 0xD7) and pp in (2, 3))
             return op in (0x0A, 0x27, 0x57, 0x67)
         if map_ == 0x3A:
-            return op in (0x0A, 0x27, 0x57, 0x67) or \
+            return op in (0x0A, 0x27, 0x51, 0x55, 0x57, 0x67) or \
                 (op == 0xC2 and pp == 2)
+        if map_ == 0x38 and pp == 1 and op in (0x2D, 0x43, 0x4D,
+                                               0x4F):
+            return True                   # scalar ss/sd forms
         return map_ == 0x0F and pp in (2, 3) and op in (
             0x10, 0x11, 0x2A, 0x2C, 0x2D, 0x51, 0x52, 0x53, 0x58,
             0x59, 0x5A, 0x5C, 0x5D, 0x5E, 0x5F, 0xC2)
@@ -4663,12 +5400,14 @@ class X86Min:
                 return True                   # vcvtps2qq/vcvtpd2qq
             if op == 0x2D and pp in (2, 3):
                 return True                   # vcvtss/sd2si
+            if op == 0x79 and pp in (2, 3):
+                return True                   # vcvtss/sd2usi
             return False
         if map_ == 0x38:
             if pp == 1 and 0x96 <= op <= 0xBF and (op & 0x0F) >= 0x6:
                 return True                   # FMA ps/pd/ss/sd
-            if op == 0x2C and pp == 1:
-                return True                   # vscalefps/pd
+            if op in (0x2C, 0x2D) and pp == 1:
+                return True                   # vscalefps/pd/ss/sd
             return False
         return False
 
@@ -4725,11 +5464,17 @@ class X86Min:
                 return True                   # vcvttps2qq/vcvttpd2qq
             if op == 0x2C and pp in (2, 3):
                 return True                   # vcvttss/sd2si
+            if op == 0x78 and pp in (2, 3):
+                return True                   # vcvttss/sd2usi
             return False
         if map_ == 0x38:
-            if op == 0x42 and pp == 1:
-                return True                   # vgetexpps/pd
+            if op in (0x42, 0x43) and pp == 1:
+                return True                   # vgetexpps/pd/ss/sd
             return False
+        if map_ == 0x3A and pp == 1 and op in (
+                0x26, 0x27, 0x50, 0x51, 0x54, 0x55, 0x56, 0x57):
+            return True                       # getmant/range/fixup/
+                                              # reduce {sae} only
         return False
 
     # EVEX operand helpers -------------------------------------------------
@@ -4743,7 +5488,7 @@ class X86Min:
                 elem = 32                 # complex pair broadcast
             else:
                 elem = 16 if ctx.get("u") or (
-                    ctx.get("map") == 0x3A
+                    ctx.get("map") == 0x3A and ctx.get("pp") in (0, 2)
                     and ctx.get("op") in (0x08, 0x0A, 0x26, 0x27,
                                           0x56, 0x57, 0x66, 0x67,
                                           0xC2)) \
@@ -5598,6 +6343,53 @@ class X86Min:
                 self.zf = True
                 self.pf = self.cf = False
             return True
+        if op in (0x12, 0x16) and prefix in (0xF2, 0xF3):
+            # vmovsldup (F3 12) / vmovshdup (F3 16) / vmovddup
+            # (F2 12, W selects pd element duplication)
+            if op == 0x16 and prefix == 0xF2:
+                return False
+            if prefix == 0xF2:                # vmovddup (W=1 only)
+                if not w:
+                    return False
+                vals = fp_lanes(self._evex_src2(ctx), True)
+                out = []
+                for half in range(width // 128):
+                    out += [vals[half * 2], vals[half * 2]]
+                self._evex_set_dest(
+                    ctx, self._fp_pack(out, width, True), 64)
+                return True
+            if w:
+                return False                  # sldup/shdup are W=0
+            vals = fp_lanes(self._evex_src2(ctx), False)
+            pick = (0, 0, 2, 2) if op == 0x12 else (1, 1, 3, 3)
+            out = []
+            for half in range(width // 128):
+                out += [vals[half * 4 + i] for i in pick]
+            self._evex_set_dest(ctx, self._fp_pack(out, width, False),
+                                32)
+            return True
+        if op == 0x7B and prefix in (0xF2, 0xF3):
+            spd = prefix == 0xF2              # vcvtusi2ss/sd
+            size = 8 if w else 4
+            src = self._get_reg(rmv, size, True) if is_reg \
+                else self._read_int(rmv, size)
+            from fractions import Fraction
+            val = self._fp_round_exact(
+                Fraction(src), spd, ctx.get("er") or 0)
+            self._evex_scalar_dest(
+                ctx, self._f64_bits(val) if spd
+                else self._f32_bits(val), spd)
+            return True
+        if op in (0x78, 0x79) and prefix in (0xF2, 0xF3):
+            spd = prefix == 0xF2              # vcvtt/cvt ss/sd -> usi
+            val = self._fp_unpack(self._evex_src2(ctx, 128), 128,
+                                  spd)[0]
+            size = 8 if w else 4
+            result = self._fp_to_int_bits(
+                val, ctx.get("er") or 0, op == 0x78, size * 8,
+                signed=False)
+            self._set_reg(ctx["ridx"], result, size, True)
+            return True
         if 0x51 <= op <= 0x5F or op in (0xE6, 0x78, 0x79, 0x7A,
                                         0x7B):
             return self._evex_fp(ctx, op, fp_lanes)
@@ -5678,9 +6470,10 @@ class X86Min:
             digit = ctx["ridx"] & 7
             lane = {0x71: 16, 0x72: 32, 0x73: 64}[op]
             src = self._evex_src2(ctx)
-            # vprold/q (72 /1 W0, 73 /1) and vprord/q (72 /0, 73 /0)
-            # use the reg field as digit and vvvv as dest.
-            if digit in (0, 1) and prefix == 0:
+            # vprold/q (66 0F72 /1, W=d/q) and vprord/q (66 0F72
+            # /0) use the reg field as digit and vvvv as dest.
+            if digit in (0, 1) and prefix == 0x66 and op == 0x72:
+                lane = 64 if w else 32
                 vals = self._lanes(src, width, lane)
                 count = imm & (lane - 1)
                 out = []
@@ -6116,6 +6909,39 @@ class X86Min:
                 "mul", self._evex_src1(ctx), self._evex_src2(ctx), width)
             self._evex_set_dest(ctx, result, 8)
             return True
+        if prefix == 0xF2 and op == 0x68:
+            # vp2intersectd/q k+1, src1, src2/m/bcst: the ModRM
+            # reg field names an even/odd k pair (low bit
+            # dropped); bit i of the even k says src1 element i
+            # occurs anywhere in src2, bit j of the odd k the
+            # same for src2 element j.  EVEX.aaa/z must be 0
+            # (no writemask); a reg field above k7 is #UD.
+            if ctx["mask"] or ctx["zeroing"] or ctx["ridx"] > 7:
+                return False
+            lane = 64 if w else 32
+            src1 = self._lanes(self._evex_src1(ctx), width, lane)
+            src2 = self._lanes(self._evex_src2(ctx), width, lane)
+            bits1 = bits2 = 0
+            for i, x in enumerate(src1):
+                for j, y in enumerate(src2):
+                    if x == y:
+                        bits1 |= 1 << i
+                        bits2 |= 1 << j
+            base = ctx["ridx"] & ~1
+            self.k[base] = bits1
+            self.k[base + 1] = bits2
+            return True
+        if op == 0xDA and prefix in (0xF2, 0xF3) and not w:
+            # vsm4rnds4/vsm4key4 EVEX forms (AVX10-gated on
+            # hardware; executed here, AVX10 itself stays
+            # unadvertised): no writemask, zeroing or broadcast.
+            if ctx["mask"] or ctx["zeroing"] or ctx["broadcast"]:
+                return False
+            result = self._sm4_exec(prefix == 0xF3,
+                                    self._evex_src1(ctx),
+                                    self._evex_src2(ctx), width)
+            self._evex_set_dest(ctx, result, 32)
+            return True
         if prefix != 0x66:
             # vpmov*2m / vpmovm2* / down-converts use F3 prefix
             if prefix == 0xF3 and op in (
@@ -6160,8 +6986,10 @@ class X86Min:
                     self._evex_set_dest(
                         ctx, self._pack_lanes(lo + hi, 16, width), 16)
                 return True
-            if prefix == 0xF3 and op == 0x27:     # vptestnm d/q -> k
-                lane = 64 if w else 32
+            if prefix == 0xF3 and op in (0x26, 0x27):
+                # vptestnm b/w (26) and d/q (27) -> k
+                lane = (16 if w else 8) if op == 0x26 \
+                    else (64 if w else 32)
                 a = self._lanes(self._evex_src1(ctx), width, lane)
                 b = self._lanes(self._evex_src2(ctx), width, lane)
                 bits = 0
@@ -6326,7 +7154,8 @@ class X86Min:
                     for h in halves]
             self._evex_set_dest(ctx, self._fp_pack(vals, width, False), 32)
             return True
-        if op in (0x18, 0x19, 0x1A, 0x58, 0x59, 0x5A, 0x78, 0x79):
+        if op in (0x18, 0x19, 0x1A, 0x1B, 0x58, 0x59, 0x5A, 0x5B,
+                  0x78, 0x79, 0x7A, 0x7B, 0x7C):
             if op == 0x18:                        # vbroadcastss
                 v = self._evex_src2(ctx, 32)
                 self._evex_set_dest(
@@ -6343,6 +7172,25 @@ class X86Min:
                 for base in range(0, width, 128):
                     out |= v << base
                 self._evex_set_dest(ctx, out, 32)
+            elif op in (0x1B, 0x5B):              # vbroadcastf/i32x8, f64x4
+                if is_reg or width != 512:
+                    return False              # m256 source, zmm dest
+                v = self._read_int(rmv, 32)
+                self._evex_set_dest(ctx, v | (v << 256), 32)
+            elif op in (0x7A, 0x7B, 0x7C):
+                # vpbroadcastb/w/d/q from a GPR (mod=3 only; the
+                # xmm/mem forms are 78/79/58/59 above)
+                if not is_reg:
+                    return False
+                lane = {0x7A: 8, 0x7B: 16}.get(
+                    op, 64 if w else 32)
+                if op in (0x7A, 0x7B) and w:
+                    return False
+                v = self._get_reg(rmv, 8 if lane == 64 else 4,
+                                  True) & ((1 << lane) - 1)
+                self._evex_set_dest(
+                    ctx, self._pack_lanes([v] * (width // lane),
+                                          lane, width), lane)
             elif op == 0x58:                      # vpbroadcastd
                 v = self._get_reg(rmv, 4, True) if is_reg \
                     else self._read_int(rmv, 4)
@@ -6393,8 +7241,9 @@ class X86Min:
             self._evex_set_dest(
                 ctx, self._pack_lanes(vals, dst_lane, width), dst_lane)
             return True
-        if op in (0x27,):                         # vptestmd/q -> k
-            lane = 64 if w else 32
+        if op in (0x26, 0x27):                    # vptestm b/w/d/q -> k
+            lane = (16 if w else 8) if op == 0x26 \
+                else (64 if w else 32)
             av = self._lanes(a, width, lane)
             bv = self._lanes(b, width, lane)
             bits = 0
@@ -6425,10 +7274,15 @@ class X86Min:
                     out += [sat(v) for v in lanes]
             self._evex_set_dest(ctx, self._pack_lanes(out, 16, width), 16)
             return True
-        if op == 0x2C:                            # vscalefps/pd
+        if op in (0x2C, 0x2D):                    # vscalefps/pd/ss/sd
             pd = bool(w)
-            av = fp_lanes(a, pd)
-            bv = fp_lanes(b, pd)
+            scalar = op == 0x2D
+            if scalar:
+                av = fp_lanes(self._evex_src1(ctx, 128), pd, 128)
+                bv = fp_lanes(self._evex_src2(ctx, 128), pd, 128)
+            else:
+                av = fp_lanes(a, pd)
+                bv = fp_lanes(b, pd)
             er = ctx.get("er") or 0
             out = []
             for x, y in zip(av, bv):
@@ -6454,33 +7308,82 @@ class X86Min:
                         out.append(math.ldexp(x, int(exp)))
                     except OverflowError:
                         out.append(math.copysign(float("inf"), x))
-            self._evex_set_dest(ctx, self._fp_pack(out, width, pd),
-                                64 if pd else 32)
+            if scalar:
+                lane = 64 if pd else 32
+                result = self._fp_pack(out, 128, pd)
+                self._evex_scalar_dest(
+                    ctx, result & ((1 << lane) - 1), pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._fp_pack(out, width, pd),
+                    64 if pd else 32)
             return True
-        if op in (0x11, 0x12, 0x45, 0x46, 0x47, 0x13 + 0x100):
+        if op in (0x04, 0x0B):                    # vpmaddubsw/vpmulhrsw
+            if w:
+                return False
+            if op == 0x04:
+                av = self._lanes(a, width, 8)
+                bv = self._lanes(b, width, 8, signed=True)
+                out = []
+                for i in range(0, len(av), 2):
+                    v = av[i] * bv[i] + av[i + 1] * bv[i + 1]
+                    out.append(max(-32768, min(32767, v)))
+            else:
+                av = self._lanes(a, width, 16, signed=True)
+                bv = self._lanes(b, width, 16, signed=True)
+                out = [((x * y + 0x4000) >> 15) & 0xFFFF
+                       for x, y in zip(av, bv)]
+            self._evex_set_dest(
+                ctx, self._pack_lanes(out, 16, width), 16)
+            return True
+        if op in (0x4C, 0x4D, 0x4E, 0x4F):
+            # vrcp14 (4C/4D) / vrsqrt14 (4E/4F) ps/pd/ss/sd
+            pd = bool(w)
+            lane = 64 if pd else 32
+            scalar = op in (0x4D, 0x4F)
+            src_w = 128 if scalar else width
+            vals = self._lanes(self._evex_src2(ctx, src_w), src_w,
+                               lane)
+            out = [self._rcp14_bits(v, pd, op in (0x4E, 0x4F))
+                   for v in vals]
+            if scalar:
+                self._evex_scalar_dest(ctx, out[0], pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(out, lane, width), lane)
+            return True
             pass
-        if op in (0x45, 0x46, 0x47, 0x11, 0x12, 0x14, 0x15):
+        if op in (0x45, 0x46, 0x47, 0x10, 0x11, 0x12, 0x14, 0x15):
             # variable shifts: 45 srlv, 46 srav, 47 sllv (d/q by W);
-            # 11 vpsravw, 12 vpsllvw, 14 vpsrlvw (word forms, W=1)
-            # 15 vprolvd/q (W), 14 with W=0 is vpsrlvw? -- see below
-            if op == 0x15:                        # vprolvd/q
+            # 10 vpsrlvw, 11 vpsravw, 12 vpsllvw (word forms, W=1);
+            # 14 vprorvd/q, 15 vprolvd/q (d/q by W)
+            if op in (0x14, 0x15):                # vprorv/vprolv d/q
                 lane = 64 if w else 32
                 av = self._lanes(a, width, lane)
                 bv = self._lanes(b, width, lane)
                 out = []
                 for v, count in zip(av, bv):
                     c = count & (lane - 1)
-                    out.append(((v << c) | (v >> ((lane - c) % lane)))
-                               & ((1 << lane) - 1) if c else v)
+                    if op == 0x15:
+                        out.append(((v << c)
+                                    | (v >> ((lane - c) % lane)))
+                                   & ((1 << lane) - 1) if c else v)
+                    else:
+                        out.append(((v >> c)
+                                    | (v << ((lane - c) % lane)))
+                                   & ((1 << lane) - 1) if c else v)
                 self._evex_set_dest(
                     ctx, self._pack_lanes(out, lane, width), lane)
                 return True
-            lane = 16 if op in (0x11, 0x12, 0x14) else (64 if w else 32)
+            if op in (0x10, 0x11, 0x12) and not w:
+                return False
+            lane = 16 if op in (0x10, 0x11, 0x12) \
+                else (64 if w else 32)
             av = self._lanes(a, width, lane, signed=(op in (0x46, 0x11)))
             bv = self._lanes(b, width, lane)
             out = []
             for v, count in zip(av, bv):
-                if op in (0x45, 0x14):
+                if op in (0x45, 0x10):
                     out.append(0 if count >= lane else
                                (v & ((1 << lane) - 1)) >> count)
                 elif op in (0x46, 0x11):
@@ -6511,9 +7414,11 @@ class X86Min:
                 ctx, lane_op(lane, lambda x, y: (x * y) & ((1 << lane) - 1),
                              True), lane)
             return True
-        if op == 0x42:                            # vgetexpps/pd
+        if op in (0x42, 0x43):                    # vgetexpps/pd/ss/sd
             pd = bool(w)
-            vals = fp_lanes(b, pd)
+            scalar = op == 0x43
+            vals = fp_lanes(self._evex_src2(ctx, 128), pd, 128) \
+                if scalar else fp_lanes(b, pd)
             out = []
             for y in vals:
                 if math.isnan(y):
@@ -6525,8 +7430,15 @@ class X86Min:
                 else:
                     _m, e = math.frexp(abs(y))
                     out.append(float(e - 1))
-            self._evex_set_dest(ctx, self._fp_pack(out, width, pd),
-                                64 if pd else 32)
+            if scalar:
+                lane = 64 if pd else 32
+                result = self._fp_pack(out, 128, pd)
+                self._evex_scalar_dest(
+                    ctx, result & ((1 << lane) - 1), pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._fp_pack(out, width, pd),
+                    64 if pd else 32)
             return True
         if op == 0x44:                            # vplzcntd/q
             lane = 64 if w else 32
@@ -6799,26 +7711,46 @@ class X86Min:
                 out |= piece << base
             self._evex_set_dest(ctx, out, 8)
             return True
-        if op in (0x18, 0x38) and prefix == 0x66:
-            imm = self._fetch1() & 3              # vinsertf32x4/i32x4/f64x2
+        if op in (0x18, 0x38, 0x1A, 0x3A) and prefix == 0x66:
+            # vinsertf32x4/i32x4/f64x2 (18/38, xmm source) and
+            # vinsertf32x8/i32x8/f64x4/i64x4 (1A/3A, ymm source,
+            # zmm dest, imm8[0] selects the half)
+            imm = self._fetch1()
+            if op in (0x1A, 0x3A):
+                if width != 512:
+                    return False
+                src256 = self._evex_src2(ctx, 256)
+                pos = imm & 1
+                result = (a & ~(((1 << 256) - 1) << (pos * 256))) \
+                    | (src256 << (pos * 256))
+                self._evex_set_dest(ctx, result, 32)
+                return True
             src128 = self._evex_src2(ctx, 128)
             base = a
-            pos = imm % (width // 128)
+            pos = (imm & 3) % (width // 128)
             result = (base & ~(((1 << 128) - 1) << (pos * 128))) \
                 | (src128 << (pos * 128))
             self._evex_set_dest(ctx, result, 32)
             return True
-        if op in (0x19, 0x39) and prefix == 0x66:
-            imm = self._fetch1() & 3              # vextractf32x4/i32x4/f64x2
+        if op in (0x19, 0x39, 0x1B, 0x3B) and prefix == 0x66:
+            # vextractf32x4/i32x4/f64x2 (19/39) and
+            # vextractf32x8/i32x8/f64x4/i64x4 (1B/3B, ymm dest)
+            imm = self._fetch1()
             src = self._zmm[ctx["ridx"]]
-            pos = imm % (width // 128)
-            half = (src >> (pos * 128)) & ((1 << 128) - 1)
+            if op in (0x1B, 0x3B):
+                if width != 512:
+                    return False
+                chunk_w, pos = 256, imm & 1
+            else:
+                chunk_w, pos = 128, (imm & 3) % (width // 128)
+            half = (src >> (pos * chunk_w)) & ((1 << chunk_w) - 1)
+            lane = 64 if w else 32
             if is_reg:
                 if ctx["mask"]:
-                    old = self._zmm[rmv] & ((1 << 128) - 1)
+                    old = self._zmm[rmv] & ((1 << chunk_w) - 1)
                     out = 0
-                    for i in range(4):
-                        lm = 0xFFFFFFFF << (i * 32)
+                    for i in range(chunk_w // lane):
+                        lm = ((1 << lane) - 1) << (i * lane)
                         if (self.k[ctx["mask"]] >> i) & 1:
                             out |= half & lm
                         elif not ctx["zeroing"]:
@@ -6826,12 +7758,14 @@ class X86Min:
                     half = out
                 self._zmm[rmv] = half
             elif ctx["mask"]:
-                for i in range(4):
+                for i in range(chunk_w // lane):
                     if (self.k[ctx["mask"]] >> i) & 1:
-                        self._write_int(rmv + i * 4,
-                                        (half >> (i * 32)) & 0xFFFFFFFF, 4)
+                        self._write_int(
+                            rmv + i * (lane // 8),
+                            (half >> (i * lane)) & ((1 << lane) - 1),
+                            lane // 8)
             else:
-                self._write_int(rmv, half, 16)
+                self._write_int(rmv, half, chunk_w // 8)
             return True
         if op == 0x1D and prefix == 0x66:         # vcvtps2ph imm
             # ModRM reg is the source, rm the destination (like the
@@ -6952,22 +7886,118 @@ class X86Min:
                     result &= ~(0xFFFFFFFF << (i * 32))
             self._zmm[ctx["ridx"]] = result & ((1 << 128) - 1)
             return True
-        if op == 0x26 and prefix == 0x66:         # vgetmantps/pd imm
+        if op in (0x26, 0x27) and prefix == 0x66:
+            imm = self._fetch1()                  # vgetmantps/pd/ss/sd
+            if imm & 0xF0:
+                return False                      # imm8[7:4] must be 0
+            pd = bool(w)
+            lane = 64 if pd else 32
+            scalar = op == 0x27
+            src_w = 128 if scalar else width
+            vals = self._lanes(self._evex_src2(ctx, src_w), src_w,
+                               lane)
+            out = [self._getmant_bits(v, pd, imm) for v in vals]
+            if scalar:
+                self._evex_scalar_dest(ctx, out[0], pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(out, lane, width), lane)
+            return True
+        if op in (0x50, 0x51) and prefix == 0x66:
+            imm = self._fetch1()                  # vrangeps/pd/ss/sd
+            if imm & 0xF0:
+                return False
+            pd = bool(w)
+            lane = 64 if pd else 32
+            scalar = op == 0x51
+            src_w = 128 if scalar else width
+            av = self._lanes(self._evex_src1(ctx, src_w), src_w, lane)
+            bv = self._lanes(self._evex_src2(ctx, src_w), src_w, lane)
+            out = [self._range_bits(x, y, pd, imm)
+                   for x, y in zip(av, bv)]
+            if scalar:
+                self._evex_scalar_dest(ctx, out[0], pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(out, lane, width), lane)
+            return True
+        if op in (0x56, 0x57) and prefix == 0x66:
+            imm = self._fetch1()                  # vreduceps/pd/ss/sd
+            pd = bool(w)
+            lane = 64 if pd else 32
+            scalar = op == 0x57
+            src_w = 128 if scalar else width
+            vals = self._lanes(self._evex_src2(ctx, src_w), src_w,
+                               lane)
+            out = [self._reduce_bits(v, pd, imm) for v in vals]
+            if scalar:
+                self._evex_scalar_dest(ctx, out[0], pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(out, lane, width), lane)
+            return True
+        if op in (0x54, 0x55) and prefix == 0x66:
+            # vfixupimmps/pd/ss/sd: src1 lanes are classified,
+            # the matching src2 dword is the 8-entry action
+            # table (4 bits per class), action 0 preserves the
+            # dest lane.  imm8 requests MXCSR exception flags
+            # per class (ZE bit2 / IE bit0 of MXCSR).
             imm = self._fetch1()
             pd = bool(w)
-            vals = fp_lanes(b, pd)
+            lane = 64 if pd else 32
+            scalar = op == 0x55
+            src_w = 128 if scalar else width
+            vals = self._lanes(self._evex_src1(ctx, src_w), src_w,
+                               lane)
+            tables = self._lanes(self._evex_src2(ctx, src_w), src_w,
+                                 32)
+            dest_old = self._lanes(
+                self._evex_dest_old(ctx, src_w), src_w, lane)
             out = []
-            for y in vals:
-                if math.isnan(y):
-                    out.append(float("nan"))
-                elif math.isinf(y) or y == 0:
-                    out.append(y)
-                else:
-                    mant, _e = math.frexp(abs(y))
-                    # normalized mantissa in [1,2) with sign of y
-                    out.append(math.copysign(mant * 2.0, y))
-            self._evex_set_dest(ctx, self._fp_pack(out, width, pd),
-                                64 if pd else 32)
+            for i, v in enumerate(vals):
+                cls = self._fixup_class(v, pd)
+                table = tables[i * (lane // 32)]
+                action = (table >> (cls * 4)) & 0xF
+                out.append(self._fixup_action(
+                    action, v, dest_old[i], pd))
+                if not ctx["mask"] or \
+                        (self.k[ctx["mask"]] >> i) & 1:
+                    # imm8: zero -> ZE(0)/IE(1), +1 -> ZE(2)/IE(3),
+                    # SNaN(4)/-inf(5)/neg(6)/+inf(7) -> IE
+                    if cls == 2:
+                        if imm & 1:
+                            self.mxcsr |= 1 << 2
+                        if imm & 2:
+                            self.mxcsr |= 1
+                    elif cls == 3:
+                        if imm & 4:
+                            self.mxcsr |= 1 << 2
+                        if imm & 8:
+                            self.mxcsr |= 1
+                    elif cls in (1, 4, 5, 6) and imm & (
+                            1 << {1: 4, 4: 5, 6: 6, 5: 7}[cls]):
+                        self.mxcsr |= 1
+            if scalar:
+                self._evex_scalar_dest(ctx, out[0], pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(out, lane, width), lane)
+            return True
+        if op in (0x66, 0x67) and prefix == 0x66:
+            imm = self._fetch1()                  # vfpclassps/pd/ss/sd
+            pd = bool(w)
+            lane = 64 if pd else 32
+            scalar = op == 0x67
+            src_w = 128 if scalar else width
+            vals = self._lanes(self._evex_src2(ctx, src_w), src_w,
+                               lane)
+            bits = 0
+            for i, v in enumerate(vals):
+                if imm & self._fp_class_mask(v, pd):
+                    bits |= 1 << i
+            if scalar:
+                bits &= 1
+            self._evex_set_dest_k(ctx, bits)
             return True
         return False
 
@@ -7158,10 +8188,15 @@ class X86Min:
                                       0x4A, 0x4B, 0x90, 0x91, 0x92, 0x93,
                                       0x98, 0x99):
             return False
-        if prefix not in (0, 0x66):
+        if op in (0x92, 0x93) and prefix == 0xF2:
+            # kmovd (F2/W0) / kmovq (F2/W1) GPR forms; the
+            # k/mem forms (90/91) encode d/q as 66/W1 and none/W1
+            width = 64 if w_bit else 32
+        elif prefix in (0, 0x66):
+            width = {(0x66, 0): 8, (0, 0): 16, (0x66, 1): 32,
+                     (0, 1): 64}[(prefix, w_bit)]
+        else:
             return False
-        width = {(0x66, 0): 8, (0, 0): 16, (0x66, 1): 32,
-                 (0, 1): 64}[(prefix, w_bit)]
         mask = (1 << width) - 1
         ridx, is_reg, rmv = self._decode_modrm(
             bits3[0], bits3[1], bits3[2], seg_base, addr32)

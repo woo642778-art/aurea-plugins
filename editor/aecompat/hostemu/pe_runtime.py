@@ -777,6 +777,25 @@ class PERuntime:
             cpu.xmm[0] = bits
         cpu.set_return(bits)
 
+    def _farg32(self, cpu, i):
+        # float argument: low 32 bits of xmm[i] (i<4) or of the
+        # stack slot.  Reading it as a double (the old math1f)
+        # turns e.g. 16.0f into a denormal ~0, which made a real
+        # guest's floorf-based posterize produce a black frame
+        # (MSX1PaletteQuantizer default render).
+        xmm = getattr(cpu, "xmm", None)
+        if xmm is not None and i < 4 and i < len(xmm):
+            bits = xmm[i] & 0xFFFFFFFF
+        else:
+            bits = cpu.arg(i) & 0xFFFFFFFF
+        return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+    def _fret32(self, cpu, val):
+        bits = struct.unpack("<I", struct.pack("<f", float(val)))[0]
+        if hasattr(cpu, "xmm") and cpu.xmm:
+            cpu.xmm[0] = bits
+        cpu.set_return(bits)
+
     def _build_stubs(self):
         S = {}
 
@@ -1027,6 +1046,28 @@ class PERuntime:
                     self._fret(cpu, float("nan"))
             return impl
 
+        def math1f(fn):
+            def impl(cpu):
+                try:
+                    self._fret32(cpu, fn(self._farg32(cpu, 0)))
+                except (ValueError, OverflowError):
+                    self._fret32(cpu, float("nan"))
+            return impl
+
+        def math2f(fn):
+            def impl(cpu):
+                try:
+                    self._fret32(cpu, fn(self._farg32(cpu, 0),
+                                         self._farg32(cpu, 1)))
+                except (ValueError, OverflowError, ZeroDivisionError):
+                    self._fret32(cpu, float("nan"))
+            return impl
+
+        def c_round(x):
+            # C round(): halfway away from zero (Python round()
+            # is banker's rounding).
+            return math.floor(x + 0.5) if x >= 0 else math.ceil(x - 0.5)
+
         for name, fn in [("sin", math.sin), ("cos", math.cos),
                          ("tan", math.tan), ("asin", math.asin),
                          ("acos", math.acos), ("atan", math.atan),
@@ -1035,15 +1076,16 @@ class PERuntime:
                          ("exp", math.exp), ("log", math.log),
                          ("log10", math.log10), ("log2", math.log2),
                          ("floor", math.floor), ("ceil", math.ceil),
-                         ("fabs", abs), ("round", round),
+                         ("fabs", abs), ("round", c_round),
                          ("trunc", math.trunc)]:
             S[name] = math1(fn)
-            S[name + "f"] = math1(fn)
+            S[name + "f"] = math1f(fn)
         for name, fn in [("pow", math.pow), ("atan2", math.atan2),
                          ("fmod", math.fmod), ("hypot", math.hypot),
-                         ("fmin", min), ("fmax", max)]:
+                         ("fmin", min), ("fmax", max),
+                         ("copysign", math.copysign)]:
             S[name] = math2(fn)
-            S[name + "f"] = math2(fn)
+            S[name + "f"] = math2f(fn)
         S["ldexp"] = lambda cpu: self._fret(
             cpu, math.ldexp(self._farg(cpu, 0), _signed(cpu.arg(1))))
         S["frexp"] = lambda cpu: self._frexp(cpu)
@@ -1072,6 +1114,62 @@ class PERuntime:
         def _onexit(cpu):
             self._atexit.append(cpu.arg(0))
             cpu.set_return(cpu.arg(0))
+
+        # UCRT onexit table (MSX1PaletteQuantizer imports these;
+        # they were missing and returned 0 through the generic
+        # trampoline, which happened to be the success value but
+        # dropped the registered destructors).
+        @stub("_initialize_onexit_table")
+        def _initialize_onexit_table(cpu):
+            if cpu.arg(0):
+                self.mem.write(cpu.arg(0), bytes(24))
+            cpu.set_return(0)
+
+        @stub("_register_onexit_function")
+        def _register_onexit_function(cpu):
+            self._atexit.append(cpu.arg(1))
+            cpu.set_return(0)
+
+        @stub("_execute_onexit_table _cexit")
+        def _execute_onexit_table(cpu):
+            fns, self._atexit = self._atexit, []
+            for fn in reversed(fns):
+                if fn:
+                    self.call_guest(fn, [])
+            cpu.set_return(0)
+
+        S["DisableThreadLibraryCalls"] = ret_const(1)
+        S["__std_type_info_destroy_list"] = ret_const(0)
+        S["_seh_filter_dll"] = ret_const(0)  # EXCEPTION_CONTINUE_SEARCH
+
+        @stub("?_Random_device@std@@YAIXZ")
+        def _random_device(cpu):
+            state = getattr(self, "_random_device_state", 0x9E3779B9)
+            state ^= (state << 13) & 0xFFFFFFFF
+            state ^= state >> 17
+            state ^= (state << 5) & 0xFFFFFFFF
+            self._random_device_state = state & 0xFFFFFFFF
+            cpu.set_return(self._random_device_state)
+
+        @stub("__stdio_common_vsprintf")
+        def _stdio_common_vsprintf(cpu):
+            # (options, buffer, count, format, locale, va_list)
+            va = cpu.arg(5)
+            mem = self.mem
+
+            class VaCpu:
+                def arg(self, i):
+                    return struct.unpack(
+                        "<Q", mem.read(va + i * 8, 8))[0]
+
+            text = self.format_guest(self.cstr(cpu.arg(3)), VaCpu(),
+                                     first=0)
+            raw = text.encode("utf-8", "replace")
+            cap = cpu.arg(2)
+            if cap:
+                raw = raw[:max(cap - 1, 0)]
+            self.mem.write(cpu.arg(1), raw + b"\0")
+            cpu.set_return(len(raw))
 
         @stub("_initterm")
         def _initterm(cpu):
@@ -1546,25 +1644,32 @@ class PERuntime:
         S["__chkstk_ms"] = S["__chkstk"]
 
         # ---- secure CRT / wide strings (real implementations)
-        def secure_copy(cpu, wide=False):
+        def secure_copy(cpu, wide=False, counted=False):
             dst, dst_size, src = cpu.arg(0), cpu.arg(1), cpu.arg(2)
             if not dst or not dst_size:
                 cpu.set_return(22)          # EINVAL
                 return
+            count = cpu.arg(3) if counted else None
             if wide:
                 text = self.wcstr(src)
+                if count is not None:
+                    text = text[:count]
                 raw = (text.encode("utf-16-le") + b"\0\0")
                 raw = raw[:max(dst_size - 1, 0) * 2] + b"\0\0"
             else:
-                raw = self.cstr(src).encode() + b"\0"
+                text = self.cstr(src)
+                if count is not None:
+                    text = text[:count]
+                raw = text.encode() + b"\0"
                 raw = raw[:max(dst_size - 1, 0)] + b"\0"
             self.mem.write(dst, raw)
             cpu.set_return(0)
 
         S["strcpy_s"] = lambda cpu: secure_copy(cpu)
-        S["strncpy_s"] = S["strcpy_s"]
+        S["strncpy_s"] = lambda cpu: secure_copy(cpu, counted=True)
         S["wcscpy_s"] = lambda cpu: secure_copy(cpu, wide=True)
-        S["wcsncpy_s"] = S["wcscpy_s"]
+        S["wcsncpy_s"] = lambda cpu: secure_copy(
+            cpu, wide=True, counted=True)
 
         @stub("memcpy_s memmove_s")
         def _memcpy_s(cpu):

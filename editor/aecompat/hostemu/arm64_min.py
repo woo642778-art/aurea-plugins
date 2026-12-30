@@ -120,9 +120,13 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     predicate-as-counter, whilelt/le/lo/ls/gt/ge/hi/hs pn (vlx2/
     vlx4) and ptrue pn, multi-vector add (b/h/w/d x2/x4, single
     vector operand) and fmul (h/s/d x2/x4, single vector operand),
-    ldr/str/zero zt0 and LUTI2/LUTI4 (single/pair/quad destination,
+    ldr/str/zero zt0, LUTI2/LUTI4 (single/pair/quad destination,
     .b/.h/.s elements, segment index modulo the architectural
-    segment count), and ZA-targeting multi-vector FMLA/FMLS
+    segment count; consecutive and SME2p1 strided pair/quad
+    destinations), LUTI6 (single and quad .b, consecutive and
+    strided, 6-bit indices into the 64 ZT0 bytes) and the LUTv2
+    quad-.b LUTI4 reading two index vectors (consecutive and
+    strided), and ZA-targeting multi-vector FMLA/FMLS
     (multiple+single, multiple+multiple and multiple+indexed
     forms, .h/.s/.d, VGx2/VGx4, fused single rounding via exact
     rational arithmetic).  PN internal representation:
@@ -136,20 +140,52 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
 
   SVE2 crypto at VL=128: AESE/AESD/AESMC/AESIMC and PMULLB/PMULLT
     (.h/.d/.q destination elements; FEAT_SVE_AES/PMULL128),
-    RAX1 (FEAT_SVE_SHA3), EOR3/BCAX/XAR (SVE2 ternary logical /
-    SHA3 helpers), SM4E/SM4EKEY (FEAT_SVE_SM4).  ID_AA64ZFR0_EL1
-    advertises AES=1/SHA3=1/SM4=1; ID_AA64SMFR0_EL1 advertises
-    SMEver=1 (SME2) only -- F16F16/F64F64 stay 0 because the full
-    ZA FP16/FP64 instruction set is not implemented, even though
-    the FMLA/FMLS .h/.d forms above execute.
+    multi-vector AESE/AESD/AESEMC/AESDIMC x2/x4 and PMULL/PMLAL
+    x2 (FEAT_SVE_AES2; the round-key index is architecturally
+    forced to 0 at VL=128), BDEP/BEXT/BGRP .b/.h/.s/.d
+    (FEAT_SVE_BitPerm), RAX1 (FEAT_SVE_SHA3), EOR3/BCAX/XAR
+    (SVE2 ternary logical / SHA3 helpers), SM4E/SM4EKEY
+    (FEAT_SVE_SM4).  SME2 ZA multi-vector ADD .s/.d, FADD
+    .h/.s/.d, BFMLA/BFMLS .h (BF16 accumulate) and
+    SDOT/UDOT/SUDOT/USDOT (.s from .b, .d from .h; mixed-sign
+    forms are .s only) in multiple+single, multiple+multiple
+    (FADD is unary multiple) and multiple+indexed forms.
+    ID_AA64ZFR0_EL1 advertises AES=2/BitPerm=1/SHA3=1/SM4=1;
+    ID_AA64SMFR0_EL1 advertises SMEver=1 (SME2) only --
+    F16F16/F64F64/B16B16/I16I64/LUTv2 stay 0 and SMEver is not
+    raised for the strided-LUTI (SME2p1) / LUTI6 (SME2p3) forms
+    above, because those full feature sets are not implemented,
+    even though the individual forms execute.
+  NEON crypto: AESE/AESD/AESMC/AESIMC, PMULL/PMULL2 (64-bit
+    polynomial), SHA1C/P/M/H/SU0/SU1, SHA256H/H2/SU0/SU1,
+    SHA512H/H2/SU0/SU1, EOR3/BCAX/RAX1/XAR,
+    SM3SS1/SM3TT1A/SM3TT1B/SM3TT2A/SM3TT2B/SM3PARTW1/SM3PARTW2
+    and SM4E/SM4EKEY.  ID_AA64ISAR0_EL1 advertises exactly
+    AES=2 (AES+PMULL), SHA1=1, SHA2=2 (SHA256+SHA512), CRC32=1,
+    Atomic=1 (LSE), SHA3=1, SM3=1, SM4=1 and DP=1 (dot
+    product) at their architectural field positions
+    (DP bits47-44, SM4 43-40, SM3 39-36, SHA3 35-32);
+    RDM/FHM/TS stay 0 because those NEON instruction sets are
+    not implemented here.
+  FP8 dot products (exact rational accumulation, single
+    round-to-nearest-even, FPMR F8S1/F8S2 format select --
+    0=E5M2, 1=E4M3, other values rejected -- and LSCALE
+    down-scaling, LSCALE[3:0] for .h and LSCALE[5:0] for .s;
+    mrs/msr FPMR): NEON FDOT vector and by-element (.2s/.4s
+    4-way, .4h/.8h 2-way), SVE FDOT vector and indexed
+    (.s 4-way, .h 2-way, VL=128) and SME ZA FDOT
+    multiple+single / multiple+multiple / multiple+indexed
+    (ZA.h 2-way, ZA.s 4-way, VGx2/VGx4).  No FP8 feature is
+    advertised in any ID register (ID_AA64ISAR2_EL1 is not
+    implemented) because the full FP8 instruction sets
+    (converts, FMLA/FVDOT/FMOPA and friends) are not here,
+    even though these dot forms execute.
 
 NOT implemented (raise UnsupportedInstruction with pc + encoding):
-  the rest of SVE/SME (SVE2 bit-permute, multi-vector AES
-  AESEMC/AESDIMC, SME2 multi-vector mova/clamp and ZA
-  ADD/FADD/BFMLA/FMLAL/SDOT multi-vector forms, LUTI6, strided
-  SME2p1 LUTI and LUTv2 quad-.b LUTI4, FP8 dot products,
-  streaming-mode VL changes -- VL/SVL are fixed at 128 bits
-  here), NEON crypto (AES/SHA1/SHA256), exceptions
+  the rest of SVE/SME (SME2 multi-vector mova/clamp, MOVT and
+  the rest of LUTv2, LUTI6 vector-table forms needing
+  VL>=512, FP8 converts/FMLA/FVDOT/FMOPA, streaming-mode VL
+  changes -- VL/SVL are fixed at 128 bits here), exceptions
   (svc/brk/hlt), FPCR/FPSR rounding modes (round-to-nearest-even
   only), denormal flushing control, precise FP exception flags,
   and system registers other than the ones listed above.
@@ -201,9 +237,24 @@ SUPPORTED = (
     "sme2 multi-vector ld1/st1 x2/x4 + pn while/ptrue (vl128)",
     "sme2 multi-vector add/fmul single-operand x2/x4, ldr/str zt0",
     "sme2 luti2/luti4 single/pair/quad .b/.h/.s, zero zt0",
+    "sme2p1 strided luti2/luti4 pair/quad .b/.h",
+    "luti6 single/quad .b consecutive+strided, lutv2 quad .b luti4",
+    "fp8 fdot neon vector+by-element .2s/.4s/.4h/.8h, fpmr",
+    "fp8 fdot sve vector+indexed .s/.h",
+    "fp8 fdot za.h/za.s multi+single/multi/indexed vgx2/vgx4",
     "sme2 za fmla/fmls multi+single/multi/indexed .h/.s/.d vgx2/vgx4",
+    "sme2 za add .s/.d, fadd .h/.s/.d, bfmla/bfmls .h vgx2/vgx4",
+    "sme2 za sdot/udot/sudot/usdot multi+single/multi/indexed",
     "sve2 crypto aese/aesd/aesmc/aesimc/pmullb/pmullt",
     "sve2 crypto rax1/eor3/bcax/xar, sm4e/sm4ekey",
+    "sve2 bit-permute bdep/bext/bgrp .b/.h/.s/.d",
+    "sve aes2 multi-vector aese/aesd/aesemc/aesdimc x2/x4",
+    "sve aes2 multi-vector pmull/pmlal x2",
+    "neon crypto aese/aesd/aesmc/aesimc, pmull/pmull2",
+    "neon crypto sha1c/p/m/h/su0/su1, sha256h/h2/su0/su1",
+    "neon crypto sha512h/h2/su0/su1, eor3/bcax/rax1/xar",
+    "neon crypto sm3ss1/tt1a/tt1b/tt2a/tt2b/partw1/partw2",
+    "neon crypto sm4e/sm4ekey",
 )
 
 COND_NAMES = ("eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc",
@@ -348,19 +399,21 @@ def _poly_mul(a, b):
 _FP_FORMATS = {16: (5, 10), 32: (8, 23), 64: (11, 52)}
 
 
-def _fp_bits_parts(bits_val, esize):
-    exp_bits, mant_bits = _FP_FORMATS[esize]
-    sign = (bits_val >> (esize - 1)) & 1
+def _fp_bits_parts_fmt(bits_val, exp_bits, mant_bits):
+    sign = (bits_val >> (exp_bits + mant_bits)) & 1
     exp = (bits_val >> mant_bits) & ((1 << exp_bits) - 1)
     mant = bits_val & ((1 << mant_bits) - 1)
     return sign, exp, mant
 
 
-def _fp_bits_to_fraction(bits_val, esize):
+def _fp_bits_parts(bits_val, esize):
+    return _fp_bits_parts_fmt(bits_val, *_FP_FORMATS[esize])
+
+
+def _fp_bits_to_fraction_fmt(bits_val, exp_bits, mant_bits):
     """Exact value of a finite FP element as a Fraction (the caller
     handles NaN/infinity/zero signs separately)."""
-    exp_bits, mant_bits = _FP_FORMATS[esize]
-    sign, exp, mant = _fp_bits_parts(bits_val, esize)
+    sign, exp, mant = _fp_bits_parts_fmt(bits_val, exp_bits, mant_bits)
     bias = (1 << (exp_bits - 1)) - 1
     if exp == 0:                               # subnormal / zero
         value = Fraction(mant, 1 << (bias - 1 + mant_bits))
@@ -368,6 +421,10 @@ def _fp_bits_to_fraction(bits_val, esize):
         value = Fraction((1 << mant_bits) | mant, 1 << mant_bits) \
             * Fraction(2) ** (exp - bias)
     return -value if sign else value
+
+
+def _fp_bits_to_fraction(bits_val, esize):
+    return _fp_bits_to_fraction_fmt(bits_val, *_FP_FORMATS[esize])
 
 
 def _round_fraction_to_int(value):
@@ -379,13 +436,12 @@ def _round_fraction_to_int(value):
     return floor
 
 
-def _fraction_to_fp_bits(value, esize, zero_sign=0):
+def _fraction_to_bits_fmt(value, exp_bits, mant_bits, zero_sign=0):
     """Round an exact Fraction to FP element bits (round-to-nearest
     even, subnormals included, overflow to infinity)."""
-    exp_bits, mant_bits = _FP_FORMATS[esize]
     bias = (1 << (exp_bits - 1)) - 1
     sign = 1 if value < 0 else zero_sign
-    sign_bit = sign << (esize - 1)
+    sign_bit = sign << (exp_bits + mant_bits)
     if value == 0:
         return sign_bit
     magnitude = abs(value)
@@ -414,14 +470,21 @@ def _fraction_to_fp_bits(value, esize, zero_sign=0):
         | (mant & ((1 << mant_bits) - 1))
 
 
-def _fma_bits(acc_bits, a_bits, b_bits, esize, subtract):
-    """Fused acc +/- a*b on raw element bits with a single
-    round-to-nearest-even rounding (exact rational arithmetic).
-    NaN results are the canonical quiet NaN, matching the rest of
-    this interpreter's FP behaviour."""
-    exp_bits, mant_bits = _FP_FORMATS[esize]
+def _fraction_to_fp_bits(value, esize, zero_sign=0):
+    return _fraction_to_bits_fmt(value, *_FP_FORMATS[esize], zero_sign)
+
+
+def _fma_bits_fmt(acc_bits, a_bits, b_bits, exp_bits, mant_bits,
+                  subtract):
+    """Fused acc +/- a*b on raw element bits of an arbitrary
+    (exp_bits, mant_bits) format -- binary16/32/64 and BF16
+    (8, 7) -- with a single round-to-nearest-even rounding
+    (exact rational arithmetic).  NaN results are the canonical
+    quiet NaN, matching the rest of this interpreter's FP
+    behaviour."""
+    esize = exp_bits + mant_bits + 1
     exp_max = (1 << exp_bits) - 1
-    parts = [_fp_bits_parts(v, esize)
+    parts = [_fp_bits_parts_fmt(v, exp_bits, mant_bits)
              for v in (acc_bits, a_bits, b_bits)]
     if any(exp == exp_max and mant for _, exp, mant in parts):
         return (exp_max << mant_bits) | (1 << (mant_bits - 1))
@@ -438,9 +501,9 @@ def _fma_bits(acc_bits, a_bits, b_bits, esize, subtract):
         return acc_bits
     if prod_inf:
         return (prod_sign << (esize - 1)) | (exp_max << mant_bits)
-    acc = _fp_bits_to_fraction(acc_bits, esize)
-    product = _fp_bits_to_fraction(a_bits, esize) \
-        * _fp_bits_to_fraction(b_bits, esize)
+    acc = _fp_bits_to_fraction_fmt(acc_bits, exp_bits, mant_bits)
+    product = _fp_bits_to_fraction_fmt(a_bits, exp_bits, mant_bits) \
+        * _fp_bits_to_fraction_fmt(b_bits, exp_bits, mant_bits)
     total = acc - product if subtract else acc + product
     if total == 0:
         # exact cancellation rounds to +0; a sum of two zeros keeps
@@ -448,7 +511,98 @@ def _fma_bits(acc_bits, a_bits, b_bits, esize, subtract):
         if acc == 0 and product == 0 and acc_sign == prod_sign:
             return acc_sign << (esize - 1)
         return 0
-    return _fraction_to_fp_bits(total, esize)
+    return _fraction_to_bits_fmt(total, exp_bits, mant_bits)
+
+
+def _fma_bits(acc_bits, a_bits, b_bits, esize, subtract):
+    return _fma_bits_fmt(acc_bits, a_bits, b_bits,
+                         *_FP_FORMATS[esize], subtract)
+
+
+def _fp8_unpack(byte, fmt):
+    """One FP8 element -> (kind, sign, Fraction value), kind in
+    {"finite", "inf", "nan"}.  fmt is the FPMR format select:
+    0 = E5M2 (IEEE-like, bias 15, infinities and NaNs),
+    1 = E4M3 (bias 7, no infinity; S.1111.111 is the only NaN,
+    S.1111.110 = 448 is the largest finite value).  Any other
+    select value is reserved and returns None."""
+    sign = (byte >> 7) & 1
+    if fmt == 0:                               # E5M2
+        exp, mant = (byte >> 2) & 0x1F, byte & 3
+        if exp == 0x1F:
+            return ("nan" if mant else "inf"), sign, Fraction(0)
+        if exp == 0:
+            value = Fraction(mant, 4) * Fraction(2) ** -14
+        else:
+            value = Fraction(4 + mant, 4) * Fraction(2) ** (exp - 15)
+    elif fmt == 1:                             # E4M3
+        exp, mant = (byte >> 3) & 0xF, byte & 7
+        if exp == 0xF and mant == 7:
+            return "nan", sign, Fraction(0)
+        if exp == 0:
+            value = Fraction(mant, 8) * Fraction(2) ** -6
+        else:
+            value = Fraction(8 + mant, 8) * Fraction(2) ** (exp - 7)
+    else:
+        return None
+    return "finite", sign, -value if sign else value
+
+
+def _fp8_dot_add(acc_bits, esize, a_bytes, b_bytes, fpmr):
+    """FP8DotAddFP: acc + 2^-LSCALE * sum(a_i * b_i) with the
+    products summed exactly and one round-to-nearest-even to
+    the .h (esize 16, LSCALE[3:0]) or .s (esize 32,
+    LSCALE[5:0]) accumulator.  a_bytes/b_bytes are the packed
+    FP8 groups (2 bytes for .h, 4 for .s) in element order;
+    their formats come from FPMR.F8S1/F8S2.  NaN inputs, 0*inf
+    and opposite-signed infinities give the default quiet NaN;
+    a zero result keeps its sign only when the addend and
+    every product are zeros of that sign.  Returns None when
+    an FPMR format select holds a reserved value."""
+    exp_bits, mant_bits = _FP_FORMATS[esize]
+    exp_max = (1 << exp_bits) - 1
+    default_nan = (exp_max << mant_bits) | (1 << (mant_bits - 1))
+    acc_sign, acc_exp, acc_mant = _fp_bits_parts(acc_bits, esize)
+    if acc_exp == exp_max and acc_mant:
+        return default_nan
+    fmt1, fmt2 = fpmr & 7, (fpmr >> 3) & 7
+    products = []                              # (kind, sign, value)
+    for a_byte, b_byte in zip(a_bytes, b_bytes):
+        a = _fp8_unpack(a_byte, fmt1)
+        b = _fp8_unpack(b_byte, fmt2)
+        if a is None or b is None:
+            return None
+        if a[0] == "nan" or b[0] == "nan":
+            return default_nan
+        sign = a[1] ^ b[1]
+        if a[0] == "inf" or b[0] == "inf":
+            other = b if a[0] == "inf" else a
+            if other[0] == "finite" and other[2] == 0:
+                return default_nan             # inf * 0
+            products.append(("inf", sign, Fraction(0)))
+        else:
+            products.append(("finite", sign, a[2] * b[2]))
+    inf_signs = {sign for kind, sign, _ in products if kind == "inf"}
+    if len(inf_signs) > 1:
+        return default_nan
+    if acc_exp == exp_max:                     # addend is infinity
+        if inf_signs and inf_signs != {acc_sign}:
+            return default_nan
+        return acc_bits
+    if inf_signs:
+        return (inf_signs.pop() << (esize - 1)) \
+            | (exp_max << mant_bits)
+    lscale = (fpmr >> 16) & (0xF if esize == 16 else 0x3F)
+    total = _fp_bits_to_fraction(acc_bits, esize) \
+        + sum(value for _, _, value in products) \
+        * Fraction(2) ** -lscale
+    if total == 0:
+        acc_zero = acc_exp == 0 and acc_mant == 0
+        if acc_zero and all(value == 0 and sign == acc_sign
+                            for _, sign, value in products):
+            return acc_sign << (esize - 1)
+        return 0
+    return _fraction_to_bits_fmt(total, exp_bits, mant_bits)
 
 
 def decode_bitmask_imm(sf, n_bit, immr, imms):
@@ -541,6 +695,7 @@ class ARM64CPU:
         self.tpidrro_el0 = 0
         self.fpcr = 0
         self.fpsr = 0
+        self.fpmr = 0              # FP8 format/scale select (FDOT)
         self.cntfrq_el0 = 24_000_000
         self.cntvct_base = 0
         self.pac_ops = 0           # PAC instructions executed (identity)
@@ -1151,6 +1306,7 @@ class ARM64CPU:
     _SYSREG_NAMES = {
         0x5E82: "TPIDR_EL0", 0x5E83: "TPIDRRO_EL0",
         0x5A10: "NZCV", 0x5A20: "FPCR", 0x5A21: "FPSR",
+        0x5A22: "FPMR",
         0x5801: "CTR_EL0", 0x5807: "DCZID_EL0",
         0x5F00: "CNTFRQ_EL0", 0x5F02: "CNTVCT_EL0",
         0x4000: "MIDR_EL1", 0x4005: "MPIDR_EL1",
@@ -1207,6 +1363,8 @@ class ARM64CPU:
                     value = self.fpcr
                 elif name == "FPSR":
                     value = self.fpsr
+                elif name == "FPMR":
+                    value = self.fpmr
                 elif name == "CTR_EL0":
                     # DminLine=IminLine=4 (64B lines), IDC/DIC set
                     value = 0xB4440004
@@ -1224,12 +1382,16 @@ class ARM64CPU:
                     # SME field bits27-24 = 1 (SVL fixed at 128)
                     value = 1 << 24
                 elif name == "ID_AA64ZFR0_EL1":
-                    # SVEver=1 (SVE2), AES=1 (single-vector AES +
-                    # PMULL128), SHA3=1 (RAX1), SM4=1; BitPerm=0
-                    value = 1 | (1 << 4) | (1 << 32) | (1 << 40)
+                    # SVEver=1 (SVE2), AES=2 (FEAT_SVE_AES2:
+                    # single+multi-vector AES/PMULL/PMLAL),
+                    # BitPerm=1 (BDEP/BEXT/BGRP), SHA3=1 (RAX1),
+                    # SM4=1
+                    value = 1 | (2 << 4) | (1 << 8) | (1 << 32) \
+                        | (1 << 40)
                 elif name == "ID_AA64SMFR0_EL1":
-                    # SMEver=1 (SME2 subset); F16F16/F64F64/LUTv2=0
-                    # (full ZA FP16/FP64 set not implemented -- see
+                    # SMEver=1 (SME2 subset); F16F16/F64F64/
+                    # B16B16/I16I64/LUTv2=0 (full ZA FP16/FP64/
+                    # BF16/INT64 sets not implemented -- see
                     # module docstring)
                     value = 1 << 56
                 elif name == "ZCR_EL1":
@@ -1238,8 +1400,18 @@ class ARM64CPU:
                     value = (1 if self.streaming_mode else 0) | \
                         (2 if self.za_enabled else 0)
                 elif name == "ID_AA64ISAR0_EL1":
-                    # AES/SHA1/SHA256/CRC32/atomics/dotprod fields set
-                    value = 0x0001211101112120
+                    # Exactly the implemented NEON/scalar sets, at
+                    # their architectural field positions:
+                    # AES[7:4]=2 (AES+PMULL), SHA1[11:8]=1,
+                    # SHA2[15:12]=2 (SHA256+SHA512),
+                    # CRC32[19:16]=1, Atomic[23:20]=1 (LSE),
+                    # SHA3[35:32]=1, SM3[39:36]=1, SM4[43:40]=1,
+                    # DP[47:44]=1 (dot product).  TME[27:24],
+                    # RDM[31:28], FHM[51:48] and TS[55:52] stay 0:
+                    # those instruction sets are not implemented.
+                    value = (2 << 4) | (1 << 8) | (2 << 12) \
+                        | (1 << 16) | (1 << 20) | (1 << 32) \
+                        | (1 << 36) | (1 << 40) | (1 << 44)
                 elif name == "ID_AA64ISAR1_EL1":
                     value = 0x0000000000000001   # DPB-ish; minimal
                 else:
@@ -1257,6 +1429,9 @@ class ARM64CPU:
                     self.fpcr = value & MASK32
                 elif name == "FPSR":
                     self.fpsr = value & MASK32
+                elif name == "FPMR":
+                    # RES0 bits63-38, bit23 and bits13-9 read as 0
+                    self.fpmr = value & 0x3F_FF7F_C1FF
                 # CTR/DCZID/CNTFRQ/ID regs are read-only: ignore writes
             return True
         # sys / sysl: cache, TLB, address-translation maintenance.
@@ -1484,7 +1659,7 @@ class ARM64CPU:
             return self._sve2_crypto(pc, w)
         if top == 0x04 and self._sve2_crypto(pc, w):
             return True
-        # ---------------- SME2 LUTI / ZA FMLA ----------------
+        # ---------------- SME2 LUTI / ZA ops ----------------
         # Routed before the generic SME decode: LUTI shares the
         # 0xC0 space with MOVA, and indexed FMLA encodings overlap
         # the multi-vector arithmetic class bits.
@@ -1494,7 +1669,7 @@ class ARM64CPU:
         if w == 0xC0480001:                    # zero {zt0}
             self.zt = bytearray(64)
             return True
-        if top == 0xC1 and self._sme2_za_fmla(pc, w):
+        if top == 0xC1 and self._sme2_za_ops(pc, w):
             return True
         # ---------------- SME2 multi-vector / ZT ----------------
         if top == 0xA0 and ((w >> 21) & 7) in (2, 3):
@@ -1548,6 +1723,9 @@ class ARM64CPU:
                     result |= 1 << (i * (esize // 8))
             self.p[rd & 15] = result
             return True
+        # ---------------- FP8 FDOT (0x64) ----------------
+        if top == 0x64:
+            return self._sve_fdot(pc, w)
         # ---------------- FP (0x65) ----------------
         if top == 0x65:
             return self._sve_fp(pc, w)
@@ -2367,8 +2545,24 @@ class ARM64CPU:
           bits15-10 = 13, bits23-16 in [160,191] or [224,255]:
             XAR, Zm bits9-5, rotate-right amount 224-field for
             field < 192 else 256-field (1..64)
-        Anything else (e.g. SVE2 bit-permute in the 0x45 space)
-        returns False and is reported unsupported by the caller.
+          bits15-10 = 44/45/46, bit21 = 0: BEXT/BDEP/BGRP
+            (FEAT_SVE_BitPerm), size bits23-22, Zm bits20-16
+            (mask), Zn bits9-5 (source), Zd bits4-0
+          bits15-10 = 58/59, size = 00, bit21 = 1: multi-vector
+            AESE/AESEMC (58) and AESD/AESDIMC (59), FEAT_SVE_AES2.
+            bits17-16 = 10 plain / 11 with MixColumns, bit18 =
+            four-register form, round-key index bits20-19
+            (architecturally forced to 0 at VL=128, so the whole
+            Zm vector is the round key for every destination),
+            Zm bits9-5, destructive Zdn group scaled by 2
+            (bits4-1, bit0 = 0) or 4 (bits4-2, bits1-0 = 00)
+          bits15-10 = 62/63, size = 00, bit21 = 1: multi-vector
+            PMULL/PMLAL (FEAT_SVE_AES2), Zm bits20-16, Zn
+            bits9-5, destination pair Zdn bits4-1 (bit0 = 0);
+            the low/high 64-bit halves of Zn/Zm produce the two
+            128-bit carryless products (PMLAL accumulates)
+        Anything else returns False and is reported unsupported
+        by the caller.
         """
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         top = (w >> 24) & 0xFF
@@ -2447,40 +2641,200 @@ class ARM64CPU:
                    for i in range(128 // esize)]
             self.z[rd] = self._pack_lanes(out, esize, 128)
             return True
+        if field in (44, 45, 46) and ((w >> 21) & 1) == 0:
+            # BEXT (44) / BDEP (45) / BGRP (46), per element:
+            # mask = Zm, source = Zn.  BEXT packs the source bits
+            # at mask-1 positions into the low bits; BDEP deposits
+            # the low source bits into the mask-1 positions (the
+            # rest zero); BGRP groups mask-1 bits low and mask-0
+            # bits high, each preserving order.
+            esize = 8 << ((w >> 22) & 3)
+            src = self._lanes(self.z[rn], esize, 128)
+            mask = self._lanes(self.z[rm], esize, 128)
+            out = []
+            for value, m in zip(src, mask):
+                if field == 45:                # bdep
+                    result, bit = 0, 0
+                    for pos in range(esize):
+                        if (m >> pos) & 1:
+                            result |= ((value >> bit) & 1) << pos
+                            bit += 1
+                else:
+                    low, bit = 0, 0
+                    for pos in range(esize):
+                        if (m >> pos) & 1:
+                            low |= ((value >> pos) & 1) << bit
+                            bit += 1
+                    if field == 44:            # bext
+                        result = low
+                    else:                      # bgrp
+                        high, hbit = 0, 0
+                        for pos in range(esize):
+                            if not (m >> pos) & 1:
+                                high |= ((value >> pos) & 1) << hbit
+                                hbit += 1
+                        result = low | (high << bit)
+                out.append(result)
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        if field in (58, 59) and ((w >> 22) & 3) == 0 \
+                and ((w >> 21) & 1) and ((w >> 16) & 3) in (2, 3):
+            # Multi-vector AESE/AESD/AESEMC/AESDIMC.  At VL=128
+            # the encoded round-key index is forced to 0, so Zm
+            # itself is the round key for every vector in the
+            # destructive destination group (snapshot first: Zm
+            # may overlap the group).
+            inverse = field == 59
+            mix = ((w >> 16) & 3) == 3
+            if (w >> 18) & 1:                  # four registers
+                if w & 3:
+                    return False
+                nreg, dn = 4, (w & 31) & ~3
+            else:                              # two registers
+                if w & 1:
+                    return False
+                nreg, dn = 2, (w & 31) & ~1
+            key = (self.z[rn] & MASK128).to_bytes(16, "little")
+            states = [(self.z[dn + r] & MASK128).to_bytes(16,
+                                                           "little")
+                      for r in range(nreg)]
+            table = _AES_INV_SBOX if inverse else _AES_SBOX
+            for r, state in enumerate(states):
+                xored = bytes(a ^ b for a, b in zip(state, key))
+                shifted = _aes_shift_rows(xored, inverse)
+                result = bytes(table[b] for b in shifted)
+                if mix:
+                    result = _aes_mix_columns(result, inverse)
+                self.z[dn + r] = int.from_bytes(result, "little")
+            return True
+        if field in (62, 63) and ((w >> 22) & 3) == 0 \
+                and ((w >> 21) & 1):
+            # Multi-vector PMULL (62) / PMLAL (63): the two
+            # 64-bit halves of Zn and Zm give the pair of 128-bit
+            # carryless products in the destination pair.
+            if w & 1:
+                return False
+            dn = (w & 31) & ~1
+            a = self._lanes(self.z[rn], 64, 128)
+            b = self._lanes(self.z[rm], 64, 128)
+            products = [_poly_mul(a[i], b[i]) & MASK128
+                        for i in range(2)]
+            if field == 63:                    # pmlal accumulates
+                products = [products[i] ^ self.z[dn + i]
+                            for i in range(2)]
+            self.z[dn], self.z[dn + 1] = products
+            return True
         return False
 
     def _sme2_luti(self, pc, w):
-        """SME2 LUTI2/LUTI4 reading the ZT0 table, at SVL=128.
+        """SME2 LUTI2/LUTI4/LUTI6 reading the ZT0 table, SVL=128.
 
         Encoding (assembler-verified): top byte 0xC0; bits23-21 =
-        110 single destination / 100 pair-or-quad; bits20-18 = 010
-        LUTI4 / 011 LUTI2 (110/111 are the SME2p1 strided forms,
-        not implemented); size bits13-12 = 00 .b / 01 .h / 10 .s
-        (11 reserved); bits11-10 = 00; Zn bits9-5 (packed indices),
-        Zd bits4-0 (destination base, aligned to the group size).
+        110 single destination / 100 pair-or-quad; bits20-18 =
+        010 LUTI4 / 011 LUTI2 consecutive, 110 LUTI4 / 111 LUTI2
+        with SME2p1 strided destinations (pair stride 8, quad
+        stride 4, .b/.h only); size bits13-12 = 00 .b / 01 .h /
+        10 .s (11 reserved); bits11-10 = 00; Zn bits9-5 (packed
+        indices), Zd bits4-0 (first destination).
         The segment/count field is bits17-14: single LUTI4 has
         bit17 set with the segment in bits16-14, single LUTI2 has
         the segment in bits17-14; in the pair/quad space an odd
         field is a pair (segment above bit14) and a field == 2
-        (mod 4) is a quad (segment above bit15), while a field
-        == 0 (mod 4) is LUTI6/other and is rejected.  The segment
+        (mod 4) is a quad (segment above bit15).  The segment
         actually used is imm modulo esize/(isize*nreg), per the
         architectural operation; each destination element takes
         the low esize bits of the indexed 32-bit ZT0 entry.
+        Two field == 0 (mod 4) forms are not LUTI2/4 segments:
+          seg_field 8, kind 2/6, size .b: LUTI6 quad -- three
+            index vectors Z[Zn>>2 .. +2] (Zn bits6-5 = 00, first
+            index register z0-z7), 64 byte outputs from packed
+            6-bit indices into the 64 ZT0 bytes; kind 6 is the
+            strided-destination form.
+          seg_field 12, kind 2/6, size .b: LUTv2 quad-.b LUTI4
+            -- two index vectors Z[Zn], Z[Zn+1] (Zn even), 64
+            byte outputs, low byte of the indexed ZT0 entry;
+            kind 6 strided.  (MOVT and the rest of LUTv2 are
+            not implemented and LUTv2 is not advertised.)
+        Single LUTI6 is group 6, kind 2, seg_field 1, size .b:
+        16 byte outputs from the low 96 index bits of Z[Zn].
+        Index sources are snapshotted before any destination
+        write (destinations may overlap sources).  Strided
+        destinations: pair Zd in 0-7/16-23 (+8), quad Zd in
+        0-3/16-19 (+4/+8/+12); consecutive bases are aligned
+        to the group size.
         """
         if ((w >> 10) & 3) != 0:
             return False
         kind = (w >> 18) & 7
-        if kind not in (2, 3):
+        if kind not in (2, 3, 6, 7):
             return False
-        isize = 4 if kind == 2 else 2
+        isize = 4 if kind in (2, 6) else 2
+        strided = kind in (6, 7)
         size = (w >> 12) & 3
         if size == 3:
             return False
         esize = 8 << size
         group = (w >> 21) & 7
         seg_field = (w >> 14) & 0xF
+        zd, zn = w & 31, (w >> 5) & 31
+
+        def destinations(nreg):
+            """Destination register list, or None if the Zd
+            field is not a valid base for this form."""
+            if strided:
+                if nreg == 2:
+                    valid = zd < 8 or 16 <= zd < 24
+                    stride = 8
+                elif nreg == 4:
+                    valid = zd < 4 or 16 <= zd < 20
+                    stride = 4
+                else:
+                    return None
+                if not valid:
+                    return None
+                return [zd + stride * r for r in range(nreg)]
+            if zd % nreg or zd + nreg > 32:
+                return None
+            return [zd + r for r in range(nreg)]
+
+        # ---- LUTI6 single / quad and LUTv2 quad-.b LUTI4 -------
+        if group == 6 and kind == 2 and seg_field == 1 and size == 0:
+            indexes = self.z[zn] & MASK128     # snapshot
+            out = [self.zt[(indexes >> (6 * e)) & 0x3F]
+                   for e in range(16)]
+            self.z[zd] = self._pack_lanes(out, 8, 128)
+            return True
+        if group == 4 and kind in (2, 6) and size == 0 \
+                and seg_field in (8, 12):
+            dests = destinations(4)
+            if dests is None:
+                return False
+            if seg_field == 8:                 # LUTI6 quad
+                if zn & 3 or zn >> 2 > 7:
+                    return False
+                first = zn >> 2
+                indexes = sum((self.z[first + i] & MASK128)
+                              << (128 * i) for i in range(3))
+                out = [self.zt[(indexes >> (6 * e)) & 0x3F]
+                       for e in range(64)]
+            else:                              # LUTv2 quad .b LUTI4
+                if zn & 1 or zn + 1 > 31:
+                    return False
+                indexes = (self.z[zn] & MASK128) \
+                    | ((self.z[zn + 1] & MASK128) << 128)
+                table = [int.from_bytes(self.zt[4 * i:4 * i + 4],
+                                        "little") for i in range(16)]
+                out = [table[(indexes >> (4 * e)) & 0xF] & 0xFF
+                       for e in range(64)]
+            for r, dest in enumerate(dests):
+                self.z[dest] = self._pack_lanes(
+                    out[16 * r:16 * r + 16], 8, 128)
+            return True
+
+        # ---- ordinary LUTI2/LUTI4 ------------------------------
         if group == 6:                         # single destination
+            if strided:
+                return False
             nreg = 1
             if isize == 4:
                 if not seg_field & 8:
@@ -2494,149 +2848,369 @@ class ARM64CPU:
             elif seg_field & 2:
                 nreg, imm = 4, seg_field >> 2
             else:
-                return False                   # LUTI6 / other
+                return False
+            if strided and size == 2:
+                return False                   # no strided .s
         else:
             return False
-        zd, zn = w & 31, (w >> 5) & 31
-        if zd % nreg or zd + nreg > 32:
+        dests = destinations(nreg)
+        if dests is None:
             return False
         segments = esize // (isize * nreg)
         if segments < 1:
-            return False                   # e.g. quad .b LUTI4 (LUTv2)
+            return False       # quad .b LUTI4 needs the LUTv2 form
         segment = imm % segments
         elements = 128 // esize
         indexes = self.z[zn] & MASK128       # snapshot: Zd may = Zn
         table = [int.from_bytes(self.zt[4 * i:4 * i + 4], "little")
                  for i in range(16)]
-        for r in range(nreg):
+        for r, dest in enumerate(dests):
             base = (segment * nreg + r) * elements
             out = []
             for e in range(elements):
                 index = (indexes >> ((base + e) * isize)) \
                     & ((1 << isize) - 1)
                 out.append(table[index] & ((1 << esize) - 1))
-            self.z[zd + r] = self._pack_lanes(out, esize, 128)
+            self.z[dest] = self._pack_lanes(out, esize, 128)
         return True
 
-    def _sme2_za_fmla(self, pc, w):
-        """SME2 ZA-targeting multi-vector FMLA/FMLS at SVL=128.
+    def _sme2_za_ops(self, pc, w):
+        """SME2 ZA-targeting multi-vector operations at SVL=128:
+        FMLA/FMLS (.h/.s/.d), BFMLA/BFMLS (.h, BF16 accumulate),
+        ADD (.s/.d integer), FADD (.h/.s/.d, unary),
+        SDOT/UDOT/SUDOT/USDOT (.s from .b, .d from .h;
+        mixed-sign forms exist for .s only) and FP8 FDOT
+        (ZA.h 2-way / ZA.s 4-way, FPMR formats; single and
+        multiple forms have marker 100 with sz bit22=0 --
+        single: sign bits4-3 = 01 .h / 11 .s, Zn bits9-5 full;
+        multiple: bit3=0, bit4 = .s, Zn field bits9-5 = Zn+1;
+        indexed: .s tag 010 bit12=0, sign bits 11 (VGx2, Zn
+        field = Zn+1) / 01 (VGx4, Zn field = Zn), index
+        bits11-10; .h VGx2 tag 110 / VGx4 tag 000, bit4=0,
+        index bits11-10:bit3, Zn field = Zn+1 (VGx2) /
+        Zn+2 (VGx4), bit12 = VGx4).
 
-        Three forms (encodings assembler-verified; Rv selects
-        W8-W11, off3 bits2-0, S is the subtract bit):
+        Three operand forms (encodings assembler-verified; Rv
+        selects W8-W11, off3 bits2-0):
           multiple+single: bit23=0, bit21=1, bit20 = VGx4,
-            Zm bits19-16, bit15=0, Rv bits14-13, bits12-10 = 110
-            (.s/.d by sz bit22, S bit3, bit4=0) or 111 (.h,
-            sz=0), Zn bits9-5 (group wraps modulo 32).
-          multiple+multiple: bit23=1, bit21=1, bits12-10 = 110
-            (.s/.d, S bit3, bit4=0) or 100 (.h, sz=0, bit3=1,
-            S bit4); VGx2 has bits16-15=00, Zm bits20-17 and
-            Zn bits9-6 (both scaled by 2, bit5=0), VGx4 has
-            bits16-15=10, bit17=0, Zm bits20-18 and Zn bits9-7
-            (both scaled by 4, bits6-5=00).
-          multiple+indexed: bit20=1, bit15 = VGx4, S bit4,
-            Zm bits19-16, Rv bits14-13, Zn scaled as above;
-            .h: bits23-21=000, bit12=1, index bits11-10:bit3;
-            .s: bits23-21=010, bit12=0, index bits11-10, bit3=0;
-            .d: bits23-21=110, bits12-11=00, index bit10, bit3=0.
-        Neighbouring ZA operations (ADD/BFMLA/SDOT/FADD multi-
-        vector forms) differ in the fixed bits checked here and
-        fall through to UnsupportedInstruction.  The ZA operand
-        is nreg single-vector groups: group r is ZA byte row
-        ((Wv + off3) mod (16/nreg)) + r*(16/nreg).  Accumulation
-        is fused with a single rounding (see _fma_bits).
+            Zm bits19-16, bit15=0, Rv bits14-13, Zn bits9-5
+            (group wraps modulo 32), marker bits12-10:
+            111 = FMLA .h (sz bit22=0, S bit3, bit4=0) or
+            BFMLA .h (sz=1); 110 = FMLA .s/.d (sz, S bit3,
+            bit4=0) or ADD .s/.d (sz, bit4=1, bit3=0);
+            101 = dot product (.s/.d by sz, sign bits4-3).
+          multiple+multiple: bit23=1, bit21=1, VGx2 has
+            bits16-15=00, Zm bits20-17 and Zn bits9-6 (scaled
+            by 2, bit5=0); VGx4 has bits16-15=10, bit17=0, Zm
+            bits20-18 and Zn bits9-7 (scaled by 4, bits6-5=00).
+            Marker bits12-10: 100 = FMLA/BFMLA .h (sz, bit3=1,
+            S bit4); 110 = FMLA/ADD .s/.d as above; 101 = dot
+            product as above; 111 = FADD (unary: bits20-19=00,
+            bit17=0, bit15=0, bit16 = VGx4, Zn scaled as above,
+            bits4-3=00; .d when sz bit22=1, else .h when
+            bit18=1, else .s).
+          multiple+indexed: bit20=1, bit15 = VGx4, Zm bits19-16,
+            Rv bits14-13, Zn scaled as in multiple+multiple
+            except bit5 is an operation flag (below), and the
+            tag bits23-21 selects the element size:
+            000 = .h, bit12=1, index bits11-10:bit3, S bit4;
+            bit5=0 FMLA, bit5=1 BFMLA.
+            010 = .s, index bits11-10; bit5=0 FMLA (bit12=0,
+            S bit4, bit3=0), bit5=1 dot product from .b
+            (bit12=1, sign bits4-3, index selects a 4-byte
+            group).
+            110 = .d, bits12-11=00, index bit10, bit5=0;
+            bit3=0 FMLA (S bit4), bit3=1 dot product from .h
+            (bit4 = unsigned, index selects a 2-halfword group).
+        Dot-product sign bits4-3 (single/multiple, and indexed
+        .s): 00 SDOT, 10 UDOT, 11 SUDOT (Zn signed, Zm
+        unsigned), 01 USDOT.  Mixed-sign .d forms do not exist
+        and are rejected.  The ZA operand is nreg single-vector
+        groups: group r is ZA byte row
+        ((Wv + off3) mod (16/nreg)) + r*(16/nreg).  FP
+        accumulation is fused with a single rounding (see
+        _fma_bits / _fma_bits_fmt); FADD is the exact FP add.
+        Neighbouring encodings outside this table return False
+        and are reported unsupported by the caller.
         """
         if (w >> 24) & 0xFF != 0xC1:
             return False
         rv = 8 + ((w >> 13) & 3)
         offset = w & 7
-        form = None
+        sz = (w >> 22) & 1
+        marker = (w >> 10) & 7
+        sign_bits = (w >> 3) & 3
+        form = op = None
+        esize = index = subtract = None
+        dot_signs = None               # (zn_unsigned, zm_unsigned)
+
+        def dot_decode():
+            # sign bits4-3 -> (zn_unsigned, zm_unsigned) or None
+            table = {0: (False, False), 2: (True, True),
+                     3: (False, True), 1: (True, False)}
+            signs = table[sign_bits]
+            if esize == 64 and signs[0] != signs[1]:
+                return None            # no mixed-sign .d dot
+            return signs
+
         if ((w >> 23) & 1) == 0 and ((w >> 21) & 1) \
-                and ((w >> 15) & 1) == 0 and ((w >> 4) & 1) == 0 \
-                and ((w >> 10) & 7) in (6, 7):
+                and ((w >> 15) & 1) == 0:
             # multiple + single vector
-            if ((w >> 10) & 7) == 7:
-                if (w >> 22) & 1:
-                    return False               # BFMLA .h, not FMLA
-                esize = 16
-            else:
-                esize = 64 if (w >> 22) & 1 else 32
             nreg = 4 if (w >> 20) & 1 else 2
             n = (w >> 5) & 31
             m = (w >> 16) & 0xF
-            subtract = (w >> 3) & 1
             form = "single"
-        elif ((w >> 23) & 1) and ((w >> 21) & 1) \
-                and ((w >> 10) & 7) in (4, 6):
-            # multiple + multiple vectors
-            if ((w >> 10) & 7) == 4:
-                if (w >> 22) & 1 or not ((w >> 3) & 1):
-                    return False               # BFMLA .h / reserved
-                esize, subtract = 16, (w >> 4) & 1
-            else:
+            if marker == 7 and not ((w >> 4) & 1):
+                op = "bfmla" if sz else "fmla"
+                esize, subtract = 16, (w >> 3) & 1
+            elif marker == 6:
+                esize = 64 if sz else 32
                 if (w >> 4) & 1:
-                    return False               # ADD ZA, not FMLA
-                esize = 64 if (w >> 22) & 1 else 32
-                subtract = (w >> 3) & 1
-            if ((w >> 15) & 3) == 0:           # VGx2
-                if (w >> 5) & 1:
+                    if (w >> 3) & 1:
+                        return False
+                    op = "add"
+                else:
+                    op, subtract = "fmla", (w >> 3) & 1
+            elif marker == 5:
+                esize = 64 if sz else 32
+                op = "dot"
+                dot_signs = dot_decode()
+                if dot_signs is None:
                     return False
-                nreg = 2
-                n = ((w >> 6) & 0xF) * 2
-                m = ((w >> 17) & 0xF) * 2
-            elif ((w >> 15) & 3) == 2 and not ((w >> 17) & 1):
-                if (w >> 5) & 3:
-                    return False
-                nreg = 4
-                n = ((w >> 7) & 7) * 4
-                m = ((w >> 18) & 7) * 4
+            elif marker == 4 and not sz \
+                    and sign_bits in (1, 3):
+                op = "fdot"                    # FP8, .h / .s
+                esize = 32 if sign_bits == 3 else 16
             else:
                 return False
-            form = "multiple"
-        elif ((w >> 20) & 1) and ((w >> 5) & 1) == 0:
-            # multiple + indexed element
+        elif ((w >> 23) & 1) and ((w >> 21) & 1):
+            if marker == 7:
+                # FADD, unary multiple: no Zm operand
+                if (w >> 19) & 3 or (w >> 17) & 1 \
+                        or (w >> 15) & 1 or sign_bits:
+                    return False
+                op, form = "fadd", "unary"
+                esize = 64 if sz else (16 if (w >> 18) & 1 else 32)
+                if (w >> 16) & 1:      # VGx4
+                    if (w >> 5) & 3:
+                        return False
+                    nreg, n = 4, ((w >> 7) & 7) * 4
+                else:                  # VGx2
+                    if (w >> 5) & 1:
+                        return False
+                    nreg, n = 2, ((w >> 6) & 0xF) * 2
+                m = None
+            elif marker in (4, 5, 6):
+                form = "multiple"
+                if marker == 4 and ((w >> 3) & 1):
+                    op = "bfmla" if sz else "fmla"
+                    esize, subtract = 16, (w >> 4) & 1
+                elif marker == 4 and not sz and ((w >> 5) & 1):
+                    op = "fdot"                # FP8, .h / .s
+                    esize = 32 if (w >> 4) & 1 else 16
+                elif marker == 6:
+                    esize = 64 if sz else 32
+                    if (w >> 4) & 1:
+                        if (w >> 3) & 1:
+                            return False
+                        op = "add"
+                    else:
+                        op, subtract = "fmla", (w >> 3) & 1
+                elif marker == 5:
+                    esize = 64 if sz else 32
+                    op = "dot"
+                    dot_signs = dot_decode()
+                    if dot_signs is None:
+                        return False
+                else:
+                    return False
+                if ((w >> 15) & 3) == 0:           # VGx2
+                    nreg = 2
+                    m = ((w >> 17) & 0xF) * 2
+                elif ((w >> 15) & 3) == 2 and not ((w >> 17) & 1):
+                    nreg = 4
+                    m = ((w >> 18) & 7) * 4
+                else:
+                    return False
+                if op == "fdot":
+                    # Zn field bits9-5 holds Zn+1
+                    n = ((w >> 5) & 31) - 1
+                    if n < 0 or n % nreg:
+                        return False
+                elif nreg == 2:
+                    if (w >> 5) & 1:
+                        return False
+                    n = ((w >> 6) & 0xF) * 2
+                else:
+                    if (w >> 5) & 3:
+                        return False
+                    n = ((w >> 7) & 7) * 4
+            else:
+                return False
+        elif (w >> 20) & 1:
+            # multiple + indexed element; bit5 is an op flag,
+            # so the Zn group scaling checks only bit6 (VGx4)
+            form = "indexed"
             tag = (w >> 21) & 7
-            if tag == 0 and ((w >> 12) & 1):
+            flag5 = (w >> 5) & 1
+            zn_field = (w >> 5) & 31
+            vgx4 = (w >> 15) & 1
+            fdot_n = None
+            if tag == 2 and not ((w >> 12) & 1) and (
+                    (not vgx4 and sign_bits == 3 and flag5)
+                    or (vgx4 and sign_bits == 1 and not flag5
+                        and zn_field % 4 == 0)):
+                op, esize, index = "fdot", 32, (w >> 10) & 3
+                fdot_n = zn_field - 1 if not vgx4 else zn_field
+            elif not ((w >> 4) & 1) and (
+                    (tag == 6 and not vgx4 and flag5
+                     and not ((w >> 12) & 1))
+                    or (tag == 0 and vgx4 and ((w >> 12) & 1)
+                        and zn_field % 4 == 2)):
+                op, esize = "fdot", 16
+                index = (((w >> 10) & 3) << 1) | ((w >> 3) & 1)
+                fdot_n = zn_field - 1 if not vgx4 else zn_field - 2
+            if fdot_n is not None:
+                nreg = 4 if vgx4 else 2
+                if fdot_n < 0 or fdot_n % nreg:
+                    return False
+                n, m = fdot_n, (w >> 16) & 0xF
+            elif tag == 0 and ((w >> 12) & 1):
+                op = "bfmla" if flag5 else "fmla"
                 esize = 16
                 index = (((w >> 10) & 3) << 1) | ((w >> 3) & 1)
-            elif tag == 2 and not ((w >> 12) & 1) \
-                    and not ((w >> 3) & 1):
+                subtract = (w >> 4) & 1
+            elif tag == 2:
                 esize, index = 32, (w >> 10) & 3
+                if flag5 and ((w >> 12) & 1):
+                    op = "dot"
+                    dot_signs = dot_decode()
+                    if dot_signs is None:
+                        return False
+                elif not flag5 and not ((w >> 12) & 1) \
+                        and not ((w >> 3) & 1):
+                    op, subtract = "fmla", (w >> 4) & 1
+                else:
+                    return False
             elif tag == 6 and ((w >> 10) & 7) in (0, 1) \
-                    and not ((w >> 3) & 1):
+                    and not flag5:
                 esize, index = 64, (w >> 10) & 1
+                if (w >> 3) & 1:
+                    op = "dot"
+                    unsigned = bool((w >> 4) & 1)
+                    dot_signs = (unsigned, unsigned)
+                else:
+                    op, subtract = "fmla", (w >> 4) & 1
             else:
                 return False
-            subtract = (w >> 4) & 1
-            m = (w >> 16) & 0xF
-            if (w >> 15) & 1:                  # VGx4
-                if (w >> 5) & 3:
-                    return False
-                nreg, n = 4, ((w >> 7) & 7) * 4
-            else:                              # VGx2
-                nreg, n = 2, ((w >> 6) & 0xF) * 2
-            form = "indexed"
+            if fdot_n is None:
+                m = (w >> 16) & 0xF
+                if (w >> 15) & 1:              # VGx4
+                    if (w >> 6) & 1:
+                        return False
+                    nreg, n = 4, ((w >> 7) & 7) * 4
+                else:                          # VGx2
+                    nreg, n = 2, ((w >> 6) & 0xF) * 2
         else:
             return False
+
         elements = 128 // esize
         vstride = 16 // nreg
         vec = (self.get_w(rv) + offset) % vstride
+        # snapshot the vector sources: ZA rows are written in
+        # place, and a source group may wrap modulo 32
+        zn_values = [self.z[(n + r) % 32] for r in range(nreg)]
+        if form == "single":
+            zm_values = [self.z[m]] * nreg
+        elif form == "multiple":
+            zm_values = [self.z[(m + r) % 32] for r in range(nreg)]
+        elif form == "indexed":
+            zm_values = [self.z[m]] * nreg
+        else:                                  # unary FADD
+            zm_values = [0] * nreg
+        one_bits = {16: 0x3C00, 32: 0x3F800000,
+                    64: 0x3FF0000000000000}[esize]
+        rows_out = []                  # write ZA only on success
         for r in range(nreg):
             row = vec + r * vstride
             acc = self._lanes(
                 int.from_bytes(self.za[row * 16:(row + 1) * 16],
                                "little"), esize, 128)
-            a = self._lanes(self.z[(n + r) % 32], esize, 128)
-            if form == "single":
-                b = self._lanes(self.z[m], esize, 128)
-            elif form == "multiple":
-                b = self._lanes(self.z[(m + r) % 32], esize, 128)
-            else:
-                b = [self._lanes(self.z[m], esize, 128)[index]] \
-                    * elements
-            out = [_fma_bits(acc[e], a[e], b[e], esize,
-                             bool(subtract))
-                   for e in range(elements)]
+            a = self._lanes(zn_values[r], esize, 128)
+            if op == "dot":
+                # sub-elements: .b groups of 4 into .s, .h
+                # groups of 2 into .d
+                sub = 8 if esize == 32 else 16
+                group = 4 if esize == 32 else 2
+                a_sub = self._lanes(zn_values[r], sub, 128)
+                if form == "indexed":
+                    b_sub = self._lanes(zm_values[r], sub,
+                                        128)[index * group:
+                                             (index + 1) * group]
+                    b_groups = [b_sub] * elements
+                else:
+                    b_sub = self._lanes(zm_values[r], sub, 128)
+                    b_groups = [b_sub[e * group:(e + 1) * group]
+                                for e in range(elements)]
+                zn_unsigned, zm_unsigned = dot_signs
+                out = []
+                for e in range(elements):
+                    total = _sext(acc[e], esize)
+                    for k in range(group):
+                        x = a_sub[e * group + k]
+                        y = b_groups[e][k]
+                        if not zn_unsigned:
+                            x = _sext(x, sub)
+                        if not zm_unsigned:
+                            y = _sext(y, sub)
+                        total += x * y
+                    out.append(total & ((1 << esize) - 1))
+            elif op == "fdot":
+                group = 4 if esize == 32 else 2
+                a_bytes = self._lanes(zn_values[r], 8, 128)
+                if form == "indexed":
+                    b_bytes = self._lanes(zm_values[r], 8, 128)
+                    b_group = b_bytes[index * group:
+                                      (index + 1) * group]
+                    b_groups = [b_group] * elements
+                else:
+                    b_bytes = self._lanes(zm_values[r], 8, 128)
+                    b_groups = [b_bytes[e * group:(e + 1) * group]
+                                for e in range(elements)]
+                out = []
+                for e in range(elements):
+                    result = _fp8_dot_add(
+                        acc[e], esize,
+                        a_bytes[e * group:(e + 1) * group],
+                        b_groups[e], self.fpmr)
+                    if result is None:     # reserved FPMR select
+                        return False
+                    out.append(result)
+            elif op == "fadd":
+                out = [_fma_bits(acc[e], a[e], one_bits, esize,
+                                 False) for e in range(elements)]
+            elif op == "add":
+                b = self._lanes(zm_values[r], esize, 128)
+                out = [(acc[e] + a[e] + b[e])
+                       & ((1 << esize) - 1)
+                       for e in range(elements)]
+            else:                              # fmla / bfmla
+                if form == "indexed":
+                    b = [self._lanes(zm_values[r], esize,
+                                     128)[index]] * elements
+                else:
+                    b = self._lanes(zm_values[r], esize, 128)
+                if op == "bfmla":
+                    out = [_fma_bits_fmt(acc[e], a[e], b[e], 8, 7,
+                                         bool(subtract))
+                           for e in range(elements)]
+                else:
+                    out = [_fma_bits(acc[e], a[e], b[e], esize,
+                                     bool(subtract))
+                           for e in range(elements)]
             packed = self._pack_lanes(out, esize, 128)
+            rows_out.append((row, packed))
+        for row, packed in rows_out:
             self.za[row * 16:(row + 1) * 16] = \
                 packed.to_bytes(16, "little")
         return True
@@ -3162,6 +3736,16 @@ class ARM64CPU:
                 return True
             raise UnsupportedInstruction(pc, w, "scalar FP encoding")
 
+        # ---- FP8 FDOT (before the generic NEON classes, whose
+        # fields these encodings overlap) -----------------------
+        if self._neon_fdot(pc, w):
+            return True
+
+        # ---- NEON crypto (before the generic NEON classes,
+        # whose fields these encodings overlap) ------------------
+        if self._neon_crypto(pc, w):
+            return True
+
         # ---- NEON ---------------------------------------------------------
         if ((w >> 31) & 1) == 0 and ((w >> 24) & 0x1F) in \
                 (0b01110, 0b01111, 0b01100, 0b01101):
@@ -3184,6 +3768,402 @@ class ARM64CPU:
         # scalar result; mask the destination to the element size.
         if top in (0x5E, 0x7E, 0x5F, 0x7F):
             return self._neon_scalar(pc, w)
+        return False
+
+    def _neon_fdot(self, pc, w):
+        """NEON FP8 FDOT (assembler-verified encodings).
+        Vector: bits29-24=001110, size bits23-22 = 00 .s (4-way)
+        / 01 .h (2-way), Rm bits20-16, bits15-10=111111.
+        By-element: bits29-24=001111, size as above, L bit21,
+        M bit20, Rm low bits19-16, bits15-12=0000, H bit11,
+        bit10=0; .s takes Rm = M:Rm[3:0], index = H:L (4-byte
+        group), .h takes Rm = Rm[3:0], index = H:L:M (2-byte
+        group).  Q bit30 selects 128- vs 64-bit datasize (the
+        upper half is zeroed for Q=0).  Vd is the accumulator.
+        Returns False for other encodings and for a reserved
+        FPMR format select."""
+        rd, rn = w & 31, (w >> 5) & 31
+        size = (w >> 22) & 3
+        if size not in (0, 1):
+            return False
+        esize = 32 if size == 0 else 16
+        group = 4 if size == 0 else 2        # FP8 bytes per lane
+        datasize = 128 if (w >> 30) & 1 else 64
+        elements = datasize // esize
+        if (w & 0xBF20FC00) == 0x0E00FC00:     # vector
+            rm = (w >> 16) & 31
+            b_value = self.q[rm]
+            b_groups = [[(b_value >> (8 * (e * group + k))) & 0xFF
+                         for k in range(group)]
+                        for e in range(elements)]
+        elif (w & 0xBF00F400) == 0x0F000000:   # by element
+            low_rm = (w >> 16) & 0xF
+            l_bit, m_bit = (w >> 21) & 1, (w >> 20) & 1
+            h_bit = (w >> 11) & 1
+            if size == 0:
+                rm = (m_bit << 4) | low_rm
+                index = (h_bit << 1) | l_bit
+            else:
+                rm = low_rm
+                index = (h_bit << 2) | (l_bit << 1) | m_bit
+            b_value = self.q[rm]
+            b_group = [(b_value >> (8 * (index * group + k))) & 0xFF
+                       for k in range(group)]
+            b_groups = [b_group] * elements
+        else:
+            return False
+        a_value, acc_value = self.q[rn], self.q[rd]
+        out = []
+        for e in range(elements):
+            a_group = [(a_value >> (8 * (e * group + k))) & 0xFF
+                       for k in range(group)]
+            acc = (acc_value >> (e * esize)) & ((1 << esize) - 1)
+            result = _fp8_dot_add(acc, esize, a_group,
+                                  b_groups[e], self.fpmr)
+            if result is None:                 # reserved FPMR select
+                return False
+            out.append(result)
+        self.q[rd] = self._pack_lanes(out, esize, 128)
+        return True
+
+    def _sve_fdot(self, pc, w):
+        """SVE FP8 FDOT at VL=128 (assembler-verified): top byte
+        0x64, bits23-21 = 011 .s (4-way) / 001 .h (2-way).
+        Vector form has bits15-10=100001 and Zm bits20-16;
+        indexed form has bits15-12=0100, bit10=1, Zm bits18-16
+        (z0-z7), index bits20-19 (.s, 4-byte group) or
+        bits20-19:bit11 (.h, 2-byte group).  Zd is the
+        accumulator.  Returns False for other encodings and for
+        a reserved FPMR format select."""
+        rd, rn = w & 31, (w >> 5) & 31
+        if ((w >> 23) & 1) or not ((w >> 21) & 1):
+            return False
+        esize = 32 if (w >> 22) & 1 else 16
+        group = 4 if esize == 32 else 2
+        elements = 128 // esize
+        marker = (w >> 10) & 0x3F
+        if marker == 0b100001:                 # vector
+            rm = (w >> 16) & 31
+            b_value = self.z[rm]
+            b_groups = [[(b_value >> (8 * (e * group + k))) & 0xFF
+                         for k in range(group)]
+                        for e in range(elements)]
+        elif marker & 0b111101 == 0b010001:    # indexed
+            if esize == 32 and marker != 0b010001:
+                return False
+            rm = (w >> 16) & 7
+            index = (w >> 19) & 3
+            if esize == 16:
+                index = (index << 1) | ((w >> 11) & 1)
+            b_value = self.z[rm]
+            b_group = [(b_value >> (8 * (index * group + k))) & 0xFF
+                       for k in range(group)]
+            b_groups = [b_group] * elements
+        else:
+            return False
+        a_value, acc_value = self.z[rn], self.z[rd]
+        out = []
+        for e in range(elements):
+            a_group = [(a_value >> (8 * (e * group + k))) & 0xFF
+                       for k in range(group)]
+            acc = (acc_value >> (e * esize)) & ((1 << esize) - 1)
+            result = _fp8_dot_add(acc, esize, a_group,
+                                  b_groups[e], self.fpmr)
+            if result is None:
+                return False
+            out.append(result)
+        self.z[rd] = self._pack_lanes(out, esize, 128)
+        return True
+
+    def _neon_crypto(self, pc, w):
+        """NEON cryptographic instructions (encodings
+        assembler-verified).  Returns False for anything else.
+        The 0xCE space holds SHA512/SHA3/SM3/SM4: four-register
+        forms (bit15=0, Ra bits14-10, group bits23-21 = 0 EOR3 /
+        1 BCAX / 2 SM3SS1), SM3TT1A/TT1B/TT2A/TT2B (group 2,
+        bits15-14=10, imm2 bits13-12, opcode bits11-10),
+        three-register forms (group 3, opcode bits15-10 =
+        32 SHA512H / 33 SHA512H2 / 34 SHA512SU1 / 35 RAX1 /
+        48 SM3PARTW1 / 49 SM3PARTW2 / 50 SM4EKEY), XAR
+        (group 4, imm6 bits15-10 is the rotate amount, 0 =
+        no rotation), and two-register forms (group 6, Rm=0,
+        opcode bits15-10 = 32 SHA512SU0 / 33 SM4E).  Lane 0 is
+        the low lane throughout; SM4 state/key lanes reuse the
+        SVE SM4E/SM4EKEY core (_sm4_four_rounds).
+
+          AES: 0x4E28xxxx, opcode bits15-12 = 4 AESE / 5 AESD
+            (destructive: Vd ^= Vn, then ShiftRows+SubBytes or
+            the inverses) / 6 AESMC / 7 AESIMC (Vd =
+            MixColumns(Vn) or its inverse), bits11-10 = 10.
+          PMULL/PMULL2: (w & 0xBFE0FC00) == 0x0EE0E000, Q bit
+            selects the high 64-bit halves; Vd = carryless
+            product of the selected 64-bit halves of Vn and Vm.
+          SHA three-register: 0x5E0xxxxx with bits23-21 = 000,
+            bits11-10 = 00, opcode bits15-12 = 0 SHA1C / 1
+            SHA1P / 2 SHA1M / 3 SHA1SU0 / 4 SHA256H / 5
+            SHA256H2 / 6 SHA256SU1.  Hash state lanes are in
+            A,B,C,D (and E,F,G,H) order from lane 0; SHA1C/P/M
+            take E from the low 32 bits of Vn and four WK words
+            from Vm, SHA256H takes ABCD in Vd and EFGH in Vn,
+            SHA256H2 takes EFGH in Vd and ABCD in Vn (both
+            compute the same four rounds, returning the ABCD
+            resp. EFGH half).
+          SHA two-register: 0x5E28xxxx, bits11-10 = 10, opcode
+            bits15-12 = 0 SHA1H (Sd = ROL32(Sn, 30), upper bits
+            zeroed) / 1 SHA1SU1 / 2 SHA256SU0.
+        Schedule updates follow the architectural definitions:
+        SHA1SU0 Vd = (Vn<63:0>:Vd<127:64>) ^ Vd ^ Vm; SHA1SU1
+        T = Vd ^ (Vn >> 32), lanes 0-2 ROL32(T,1), lane 3
+        ROL32(T3,1) ^ ROL32(T0,2); SHA256SU0 lane i = Vd[i] +
+        sigma0(next word, Vn[0] for lane 3); SHA256SU1
+        r0 = Vd[0]+Vn[1]+sigma1(Vm[2]), r1 = Vd[1]+Vn[2]+
+        sigma1(Vm[3]), r2 = Vd[2]+Vn[3]+sigma1(r0),
+        r3 = Vd[3]+Vm[0]+sigma1(r1).
+        """
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        opcode = (w >> 12) & 0xF
+
+        def lanes32(reg):
+            return self._lanes(self.q[reg], 32, 128)
+
+        if (w & 0xFFFF0C00) == 0x4E280800 and opcode in (4, 5, 6, 7):
+            inverse = opcode in (5, 7)
+            if opcode in (6, 7):               # aesmc / aesimc
+                state = (self.q[rn] & MASK128).to_bytes(16, "little")
+                result = _aes_mix_columns(state, inverse)
+            else:                              # aese / aesd
+                state = (self.q[rd] & MASK128).to_bytes(16, "little")
+                key = (self.q[rn] & MASK128).to_bytes(16, "little")
+                xored = bytes(a ^ b for a, b in zip(state, key))
+                shifted = _aes_shift_rows(xored, inverse)
+                table = _AES_INV_SBOX if inverse else _AES_SBOX
+                result = bytes(table[b] for b in shifted)
+            self.q[rd] = int.from_bytes(result, "little")
+            return True
+        if (w & 0xBFE0FC00) == 0x0EE0E000:     # pmull / pmull2
+            half = 1 if (w >> 30) & 1 else 0
+            a = self._lanes(self.q[rn], 64, 128)[half]
+            b = self._lanes(self.q[rm], 64, 128)[half]
+            self.q[rd] = _poly_mul(a, b) & MASK128
+            return True
+        if (w & 0xFFFF0C00) == 0x5E280800 and opcode in (0, 1, 2):
+            if opcode == 0:                    # sha1h
+                self.q[rd] = _rol(self.q[rn] & MASK32, 30, 32)
+            elif opcode == 1:                  # sha1su1
+                vd, vn = lanes32(rd), lanes32(rn)
+                t = [vd[0] ^ vn[1], vd[1] ^ vn[2], vd[2] ^ vn[3],
+                     vd[3]]
+                out = [_rol(t[0], 1, 32), _rol(t[1], 1, 32),
+                       _rol(t[2], 1, 32),
+                       _rol(t[3], 1, 32) ^ _rol(t[0], 2, 32)]
+                self.q[rd] = self._pack_lanes(out, 32, 128)
+            else:                              # sha256su0
+                vd, vn = lanes32(rd), lanes32(rn)
+
+                def sigma0(x):
+                    return _ror(x, 7, 32) ^ _ror(x, 18, 32) ^ (x >> 3)
+                out = [(vd[i] + sigma0(vd[i + 1] if i < 3
+                                        else vn[0])) & MASK32
+                       for i in range(4)]
+                self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
+        if ((w >> 24) & 0xFF) == 0xCE:
+            return self._neon_crypto_ce(pc, w)
+        if (w & 0xFFE00C00) != 0x5E000000 or opcode > 6:
+            return False
+        if opcode in (0, 1, 2):                # sha1c / sha1p / sha1m
+            a, b, c, d = lanes32(rd)
+            e = self.q[rn] & MASK32
+            for wk in lanes32(rm):
+                if opcode == 0:                # choose
+                    f = (b & c) | (~b & d)
+                elif opcode == 1:              # parity
+                    f = b ^ c ^ d
+                else:                          # majority
+                    f = (b & c) | (b & d) | (c & d)
+                t = (_rol(a, 5, 32) + (f & MASK32) + e + wk) & MASK32
+                e, d, c, b, a = d, c, _rol(b, 30, 32), a, t
+            self.q[rd] = self._pack_lanes([a, b, c, d], 32, 128)
+            return True
+        if opcode == 3:                        # sha1su0
+            vd, vn, vm = lanes32(rd), lanes32(rn), lanes32(rm)
+            t = [vd[2], vd[3], vn[0], vn[1]]
+            out = [t[i] ^ vd[i] ^ vm[i] for i in range(4)]
+            self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
+        if opcode == 6:                        # sha256su1
+            vd, vn, vm = lanes32(rd), lanes32(rn), lanes32(rm)
+
+            def sigma1(x):
+                return _ror(x, 17, 32) ^ _ror(x, 19, 32) ^ (x >> 10)
+            r0 = (vd[0] + vn[1] + sigma1(vm[2])) & MASK32
+            r1 = (vd[1] + vn[2] + sigma1(vm[3])) & MASK32
+            r2 = (vd[2] + vn[3] + sigma1(r0)) & MASK32
+            r3 = (vd[3] + vm[0] + sigma1(r1)) & MASK32
+            self.q[rd] = self._pack_lanes([r0, r1, r2, r3], 32, 128)
+            return True
+        # sha256h (4) / sha256h2 (5): same four rounds; H takes
+        # ABCD in Vd, EFGH in Vn and returns ABCD, H2 the reverse
+        if opcode == 4:
+            abcd, efgh = lanes32(rd), lanes32(rn)
+        else:
+            efgh, abcd = lanes32(rd), lanes32(rn)
+        a, b, c, d = abcd
+        e, f, g, h = efgh
+        for wk in lanes32(rm):
+            s1 = _ror(e, 6, 32) ^ _ror(e, 11, 32) ^ _ror(e, 25, 32)
+            ch = (e & f) ^ (~e & g)
+            t1 = (h + s1 + (ch & MASK32) + wk) & MASK32
+            s0 = _ror(a, 2, 32) ^ _ror(a, 13, 32) ^ _ror(a, 22, 32)
+            maj = (a & b) ^ (a & c) ^ (b & c)
+            t2 = (s0 + maj) & MASK32
+            h, g, f, e, d, c, b, a = \
+                g, f, e, (d + t1) & MASK32, c, b, a, (t1 + t2) & MASK32
+        result = [a, b, c, d] if opcode == 4 else [e, f, g, h]
+        self.q[rd] = self._pack_lanes(result, 32, 128)
+        return True
+
+    def _neon_crypto_ce(self, pc, w):
+        """The 0xCE NEON crypto space: SHA512, SHA3 (EOR3/BCAX/
+        RAX1/XAR), SM3 and SM4.  See _neon_crypto for the field
+        layout; reserved neighbours return False."""
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        group = (w >> 21) & 7
+        opcode = (w >> 10) & 0x3F
+
+        def lanes(reg, esize):
+            return self._lanes(self.q[reg], esize, 128)
+
+        if group in (0, 1, 2) and not (w >> 15) & 1:
+            ra = (w >> 10) & 31                # four-register
+            if group == 0:                     # eor3
+                self.q[rd] = self.q[rn] ^ self.q[rm] ^ self.q[ra]
+            elif group == 1:                   # bcax
+                self.q[rd] = self.q[rn] \
+                    ^ (self.q[rm] & ~self.q[ra]) & MASK128
+            else:                              # sm3ss1
+                top = (_rol(lanes(rn, 32)[3], 12, 32)
+                       + lanes(rm, 32)[3] + lanes(ra, 32)[3]) \
+                    & MASK32
+                self.q[rd] = _rol(top, 7, 32) << 96
+            return True
+        if group == 2 and ((w >> 14) & 3) == 2:
+            # sm3tt1a/tt1b/tt2a/tt2b: imm2 bits13-12 selects the
+            # Vm word, opcode bits11-10 the round flavour.  The
+            # state rotates: result lanes are
+            # [d1, ROL(d2, 9 or 19), d3, TT].
+            d = lanes(rd, 32)
+            n3 = lanes(rn, 32)[3]
+            wj = lanes(rm, 32)[(w >> 12) & 3]
+            kind = (w >> 10) & 3
+            if kind in (0, 1):                 # tt1a / tt1b
+                if kind == 0:
+                    ff = d[3] ^ d[2] ^ d[1]
+                else:
+                    ff = (d[3] & d[2]) | (d[3] & d[1]) | (d[2] & d[1])
+                tt = (ff + d[0] + (n3 ^ _rol(d[3], 12, 32)) + wj) \
+                    & MASK32
+                out = [d[1], _rol(d[2], 9, 32), d[3], tt]
+            else:                              # tt2a / tt2b
+                if kind == 2:
+                    gg = d[3] ^ d[2] ^ d[1]
+                else:
+                    gg = (d[3] & d[2]) | (~d[3] & d[1])
+                tt = (gg & MASK32) + d[0] + n3 + wj
+                tt &= MASK32
+                out = [d[1], _rol(d[2], 19, 32), d[3],
+                       tt ^ _rol(tt, 9, 32) ^ _rol(tt, 17, 32)]
+            self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
+        if group == 4:                         # xar, imm6 = rotate
+            imm = opcode
+            out = [_ror(n ^ m, imm, 64) if imm else n ^ m
+                   for n, m in zip(lanes(rn, 64), lanes(rm, 64))]
+            self.q[rd] = self._pack_lanes(out, 64, 128)
+            return True
+        if group == 6 and rm == 0:             # two-register
+            if opcode == 32:                   # sha512su0
+                d, n = lanes(rd, 64), lanes(rn, 64)
+
+                def sigma0(x):
+                    return _ror(x, 1, 64) ^ _ror(x, 8, 64) ^ (x >> 7)
+                out = [(d[0] + sigma0(d[1])) & MASK64,
+                       (d[1] + sigma0(n[0])) & MASK64]
+                self.q[rd] = self._pack_lanes(out, 64, 128)
+                return True
+            if opcode == 33:                   # sm4e
+                out = _sm4_four_rounds(lanes(rd, 32), lanes(rn, 32),
+                                       False)
+                self.q[rd] = self._pack_lanes(out, 32, 128)
+                return True
+            return False
+        if group != 3:
+            return False
+        # three-register forms, opcode bits15-10
+        if opcode in (32, 33, 34, 35):         # SHA512 / RAX1
+            d, n, m = lanes(rd, 64), lanes(rn, 64), lanes(rm, 64)
+
+            def ch(x, y, z):
+                return (x & y) ^ (~x & z) & MASK64
+
+            def maj(x, y, z):
+                return (x & y) ^ (x & z) ^ (y & z)
+
+            def big0(x):
+                return _ror(x, 28, 64) ^ _ror(x, 34, 64) \
+                    ^ _ror(x, 39, 64)
+
+            def big1(x):
+                return _ror(x, 14, 64) ^ _ror(x, 18, 64) \
+                    ^ _ror(x, 41, 64)
+
+            if opcode == 32:                   # sha512h
+                d1 = (d[1] + big1(m[1]) + ch(m[1], n[0], n[1])) \
+                    & MASK64
+                tmp = (d1 + m[0]) & MASK64
+                d0 = (d[0] + big1(tmp) + ch(tmp, m[1], n[0])) \
+                    & MASK64
+                out = [d0, d1]
+            elif opcode == 33:                 # sha512h2
+                d1 = (d[1] + big0(m[0]) + maj(n[0], m[1], m[0])) \
+                    & MASK64
+                d0 = (d[0] + big0(d1) + maj(d1, m[0], m[1])) \
+                    & MASK64
+                out = [d0, d1]
+            elif opcode == 34:                 # sha512su1
+                def sigma1(x):
+                    return _ror(x, 19, 64) ^ _ror(x, 61, 64) \
+                        ^ (x >> 6)
+                out = [(d[i] + sigma1(n[i]) + m[i]) & MASK64
+                       for i in range(2)]
+            else:                              # rax1
+                out = [n[i] ^ _rol(m[i], 1, 64) for i in range(2)]
+            self.q[rd] = self._pack_lanes(out, 64, 128)
+            return True
+        if opcode in (48, 49):                 # sm3partw1 / w2
+            d, n, m = lanes(rd, 32), lanes(rn, 32), lanes(rm, 32)
+            if opcode == 48:
+                out = [d[i] ^ n[i] ^ _rol(m[i + 1], 15, 32)
+                       for i in range(3)] + [0]
+                for i in range(4):
+                    if i == 3:
+                        # lane 0 is already P1-transformed here
+                        out[3] = d[3] ^ n[3] ^ _rol(out[0], 15, 32)
+                    out[i] ^= _rol(out[i], 15, 32) \
+                        ^ _rol(out[i], 23, 32)
+            else:
+                tmp = [n[i] ^ _rol(m[i], 7, 32) for i in range(4)]
+                out = [d[i] ^ tmp[i] for i in range(4)]
+                tmp2 = _rol(tmp[0], 15, 32)
+                tmp2 ^= _rol(tmp2, 15, 32) ^ _rol(tmp2, 23, 32)
+                out[3] ^= tmp2
+            self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
+        if opcode == 50:                       # sm4ekey
+            out = _sm4_four_rounds(lanes(rn, 32), lanes(rm, 32),
+                                   True)
+            self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
         return False
 
     def _neon_scalar(self, pc, w):

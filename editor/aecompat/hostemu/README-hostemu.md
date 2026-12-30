@@ -310,3 +310,27 @@ CUDA/Metal/DirectX 제안은 커널 인터셉트 경계가 없어 거부한다.
 `native/test_gpu_native.py` 5개 + `hostemu_cli gpu-selftest` 11개,
 C++/Python × CPU/GPU 4경로 64x64 비트 동일). 실제 서드파티 GPU
 플러그인 실측과 앱(JNI/Kotlin) 활성화는 not-run.
+
+## x86 잔여 VP2INTERSECT/SHA512/SM3/SM4 (2026-12-30)
+
+- Python(`x86_min.py`)과 C++(`native/x86_64.cpp`) 양쪽 구현:
+  VP2INTERSECTD/Q(EVEX F2 0F38 68, 128/256/512, broadcast,
+  짝/홀 k 쌍, aaa/z≠0·k7 초과 거부), SHA512(VEX.256 F2 0F38
+  CB/CC/CD, 레지스터 전용), SM3(vsm3msg1/msg2 0F38 DA,
+  vsm3rnds2 66 0F3A DE imm8), SM4(vsm4rnds4/vsm4key4 0F38 DA
+  F2/F3, VEX 128/256 + EVEX 128/256/512, writemask/broadcast
+  거부). CPUID 광고를 실구현에 맞춤: VP2INTERSECT(7.0 EDX.8),
+  SHA512/SM3/SM4(7.1 EAX.0/1/2).
+- 검증: VP2INTERSECT는 호스트(Zen 5) 실측 벡터 대조,
+  SHA512는 전체 압축을 hashlib과, SM3는 "abc" 다이제스트와,
+  SM4는 키 확장+암호화를 GB/T 32907 벡터와 대조
+  (`test_x86_vp2_sha512_sm.py` 13개). 골든 케이스 8개 추가
+  (342케이스 Python/C++ 비트 일치).
+- 미지원 유지(사유 기록): AMX는 타일 레지스터 파일+팔레트
+  설정+XSAVE 컴포넌트 17/18+tdp*/tile 명령군이 새 아키텍처
+  상태 블록이라 벡터 코어의 부분집합이 아니며, 일부만 광고하면
+  게스트가 UnsupportedOpcode로 떨어진다. AVX10은 leaf 0x24/
+  7.1 EDX.19 광고 계약(수렴 ISA 전체)이 실구현 범위보다 넓어
+  미광고로 두되, AVX10이 게이트하는 SM4 EVEX형 자체는 실행한다.
+  CET은 endbr64/incsspq nop·rdsspq 0으로 실행만 하고, 섀도
+  스택/IBT 강제가 없어 CET-SS/CET-IBT를 광고하지 않는다.

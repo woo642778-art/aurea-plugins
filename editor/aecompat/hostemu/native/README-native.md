@@ -227,7 +227,12 @@ AcquireSuite 실패→게스트 C++ 예외. (3) TLS 템플릿 셋업 누락으�
   rounding은 구현). FP16 무효 연산 QNaN은 Python 관례대로
   0x7E00이며, 실하드웨어 기본 NaN은 0xFE00으로 알려져 있어
   (Intel 포럼/SDE 보고) 하드웨어 대조 시 차이가 날 수 있다.
-  BITALG/VP2INTERSECT/AMX 등은 양쪽 다 unsupported로 보고.
+  BITALG·VP2INTERSECT·SHA512·SM3·SM4는 Python+C++ 양쪽 구현
+  완료(2026-12-30, CPUID 광고 포함; 골든 342케이스 비트 일치,
+  `test_x86_vp2_sha512_sm.py`). AMX(타일 상태 블록)·AVX10 광고
+  (수렴 ISA 계약이 실구현보다 넓음; SM4 EVEX형은 실행)·CET 광고
+  (섀도 스택/IBT 없음)는 미지원 유지, 사유는 README-hostemu
+  해당 절 참조.
   GPU는 에뮬레이션 OpenCL 디바이스까지 구현(기본 CPU 폴백,
   opt-in OPENCL; 자체 샘플 PE CPU/GPU·Python 4경로 비트 동일,
   `test_gpu_native.py` 5개 + `gpu-selftest` 11개). 실제 GPU

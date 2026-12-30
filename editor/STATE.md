@@ -778,3 +778,172 @@ rounding, CPUID/XSAVE). 워크플로 무변경, 서드파티 바이너리
   빌드/IPA, 디바이스 렌더·실추론·실청취, 실제 서드파티 GPU
   플러그인, 후보 플러그인 실측(승인 대기), 실하드웨어 대조.
   CI 블로커(워크플로 교체는 사용자 몫) 유지.
+
+## 슬라이스 E~H 푸시 + 잔여 I~K (2026-12-29 오후)
+
+사용자 지시 "푸시하고 작업" (16:15). 푸시 먼저: 승인 1회,
+22개 파일, main 헤드 `56294a2b` 검증 완료 (슬라이스 E~H:
+SME2/SVE2, C++ GPU, EVEX 변환, 협업 auth/TLS/CRDT). 워크플로
+무변경, 서드파티 바이너리 미포함. 이후 슬라이스 I~K는 로컬
+미푸시(두 번째 푸시 안 함).
+
+- I ARM64: SVE2 bit-permute(BDEP/BEXT/BGRP 전 크기),
+  멀티벡터 AES x2/x4(SVE_AES2)+PMULL/PMLAL x2, SME2 ZA
+  ADD/FADD/BFMLA/BFMLS/SDOT 계열, NEON crypto(AES/PMULL/
+  SHA1/SHA256). ID 레지스터 과광고 정정(ISAR0 SHA2=1 등,
+  ZFR0 AES=2/BitPerm=1). SHA-1/256 전체 해시를 명령
+  시퀀스로 구동해 hashlib 대조. 잔여: NEON SHA512/SHA3/
+  SM3/SM4, LUTI6, strided LUTI, FP8 dot, VL 128 고정.
+- J x86 Python+C++: XSAVEC/XSAVES/XRSTORS 실구현+CPUID
+  leaf D 정합(컴포넌트 비트 위치 오류 수정), MOVNTI/
+  MOVDIRI/MOVDIR64B/ENQCMD/RDPID, 광고됐으나 미지원이던
+  AVX512 VRANGE/VREDUCE/VFIXUPIMM/VFPCLASS/VRCP14/
+  VRSQRT14(exact-rounded) 등 다수. 골든 302→333케이스
+  비트 일치, 호스트 실측 579레인 비트 동일. 잔여:
+  VP2INTERSECT/SHA512/AMX/AVX10/CET 등 미광고·미구현.
+- K 협업: CRDT 톰스톤 GC(인과 안정성+gc-op 복제+stale
+  스냅샷 부활 방지), E2E(X25519/Ed25519/HKDF/ChaCha20-
+  Poly1305 RFC 벡터 검증, sender-key 래칫, 릴레이 와이어
+  평문 부재 실측), ICE/TURN 클라이언트(후보/체크/노미
+  네이션/consent, TURN allocate 전 과정 fake 서버 검증;
+  실 NAT·실 TURN 할당은 자격증명 필요해 not-run).
+- 통합 검증(실측): 낡은 미지원 단언 2곳 수정, 패치 0036
+  내장 x86_64 사본·0043 pe_pf 재생성, 패치 0001~0044
+  깨끗한 v5.7.1 순서 적용 44/44, 적용본 x86_64/pe_pf
+  소스와 바이트 동일. hostemu discover 251개 통과,
+  residual 75개 중 73 통과·2 스킵(실UDP EPERM),
+  verify_all 빠른 등급 31스위트/524테스트 새 실패 0.
+- **not-run**: Kotlin 컴파일·JUnit, Skia 의존 C++ 전체,
+  iOS 빌드/IPA, 디바이스 렌더·실추론·실청취, 후보
+  플러그인 실측(승인 대기), 실 NAT/TURN, 실하드웨어
+  대조. CI 블로커(워크플로 교체는 사용자 몫) 유지.
+
+## MSX1PaletteQuantizer 실측 (2026-12-29 오후)
+
+사용자 승인(16:23 KST) 후 두 번째 실제 서드파티 .aex 실측.
+harayoki/MMSXX_MSX1PaletteQuantizer v0.8b, MIT(Copyright (c)
+2025 harayoki). 릴리스 zip SHA-256 `1873bd3d…`, .aex
+75,264바이트 SHA-256 `5524b295…`. 바이너리는 /tmp에만,
+저장소 미커밋. matchName 대체 없음(식별·보고만).
+
+- readers: PE32+ x86-64, PiPL 이름 "MSX1 Palette
+  Quantizer", 카테고리 MMSXX, 임포트 40개/9 DLL, 익스포트
+  EffectMain·PluginDataEntryFunction2.
+- 도달: 로드/DllMain/CRT → ABOUT("MSX1 Palette
+  Quantizer, v0.8 (263169)…") → GLOBAL_SETUP(out_flags
+  32768, out_flags2 134218752 = SmartFX+Threaded, float
+  미선언) → PARAMS_SETUP 39개 → SEQUENCE_SETUP →
+  SMART_PRE_RENDER → SMART_RENDER. missing_imports 0,
+  missing_suites 0(Python·C++ 양쪽).
+- 렌더(기본값, 그라디언트+체커): 16×16 고유색 12,
+  32×32 14, 64×64·128×128 15(MSX1 팔레트 전체),
+  알파 255. Python/C++ 16·32 출력 SHA·명령 수
+  (2,112,478 / 8,441,307) 비트 동일. 이미지 육안 확인:
+  팔레트 양자화+디더 패턴 정상. 파라미터 변형(Dither
+  off, MSX2, 92-color, 8-dot None, Posterize 0) 전부
+  서로 다른 출력. float 입력은 8bpc 변환 경로로 렌더.
+- 성능: Python 16×16 14.23s(~148k instr/s), C++ 0.065s
+  (~31M instr/s, 약 210×). 픽셀당 약 8,240명령이라
+  1080p는 C++로도 분 단위 추정 — 게스트 알고리즘 비용,
+  디바이스 실용성 미주장.
+- 실측 중 고친 호스트 결함: (1) `66 0F 7E` MOVD 방향
+  역전(Python+C++, extent_hint를 거꾸로 읽어 검은 화면),
+  (2) iterate suite 이름 오기("PF Iterate8 Suite" 등
+  정확한 대소문자·v1/v2 등록, C++ iterate16 스텁 해소),
+  (3) PF_UtilCallbacks ansi sprintf/수학·iterate/
+  iterate_origin 미구현(ABOUT 빈 문자열 원인),
+  (4) float 수학 스텁이 float32를 double로 읽음
+  (floorf/roundf/powf → Posterize 검은 화면; C++ powf
+  등 누락 포함), (5) 누락 임포트 9종 스텁(onexit
+  테이블, __stdio_common_vsprintf, Random_device 등),
+  (6) C++ strncpy_s 누락·strcpy_s 시그니처 오류(파라미터
+  이름 빈 문자열), (7) float 미선언 게스트에 float
+  프레임 변환, (8) CLI 8bpc 모드·JSON 이스케이프.
+  회귀 테스트 추가(MOVD 방향, suite 이름, ansi, float
+  수학, 임포트 스텁, 골든 movd_movq_dir).
+- 검증: hostemu discover 255개 통과, aecompat_check
+  PASS, 골든 4테스트(334케이스 Python/C++ 패리티) OK,
+  verify_all 빠른 등급 31스위트/524테스트 새 실패 0.
+  패치 0043 재생성(pe_pf 델타; 합성 베이스에 git apply
+  --check+적용 후 소스와 바이트 동일 확인). 패치 0036
+  내장 x86_64 사본은 이미 현재 소스와 동일. 깨끗한
+  v5.7.1 전체 44/44 순서 적용은 이번 슬라이스에서
+  재실행하지 않음(/tmp 용량·클론 실행위험 검사로 중단;
+  직전 I~K 슬라이스의 44/44가 마지막 전체 확인).
+- **not-run/잔여**: Kotlin 컴파일·JUnit, Skia 의존 C++
+  전체, iOS 빌드/IPA, 디바이스 렌더. 레거시 RENDER·
+  Premiere BGRA 경로, 버튼(USER_CHANGED_PARAM)·커스텀
+  UI 스와치, 시간 변화 거동 미측정. 16bpc 렌더 경로
+  없음(게스트 8bpc 선언이라 해당 없음). 다음 후보
+  (NF-Plugins 레거시, DropletLab, aod Rust, Momentum
+  GPU, AeMcpNative AEGP)는 승인 대기.
+
+## 저녁 점검 (2026-12-29 19:20 KST)
+
+- 깨끗한 v5.7.1 소스 존재 확인(텍스트 읽기만):
+  `~/workspace/absentmotion-editor/upstream`
+  versionName=5.7.1, `.git/HEAD`=50f3bc2891d1….
+  단 패치 0001~0044 전체 순서 적용 재실행은 이번에도
+  실행하지 않음 — 스크래치 클론 목록 조회 결과가
+  실행위험 검사에 걸려, 그 내용에 대한 git 실행·복사·
+  패치 적용이 사용자 승인 전 금지됨(/tmp는 512M 중
+  0 사용으로 비어 있음이 원인은 아님). 마지막 전체
+  44/44 확인은 슬라이스 I~K 시점 기록 그대로이며,
+  MSX1 수정 후 패치 0043 재생성본의 전체 순서 적용은
+  여전히 미확인. 적용본 x86_64/pe_pf 바이트 동일도
+  이번 점검에서는 재확인하지 않음(not-run).
+- 56294a2b 이후 로컬 미푸시: 동기화 기록
+  (16:17:33 KST) 이후 변경된 비-__pycache__ 파일
+  29개(신규 6·기존 경로 수정 23, 합계 3,005,897바이트).
+  범주: I ARM64 3, J x86 7, K 협업 4, MSX1 호스트
+  수정 7, 패치 0036/0043·STATE·후보 문서·verify
+  리포트 8. 워크플로 파일 무변경(목록에 없음),
+  .aex 등 서드파티 바이너리 확장자 0, 비밀값 패턴
+  (GitHub/AWS 토큰, 개인키, bearer, secret 할당) 0.
+  이 STATE.md 기록 자체는 이미 29개에 포함된 파일의
+  수정이라 미푸시 파일 수를 늘리지 않음(29 유지).
+- verify_all 빠른 등급은 재실행하지 않음; 최신 기록
+  2026-12-29 16:52, 31스위트/524테스트 통과와 충돌
+  없음. **not-run 유지**: 패치 전체 적용(위 사유),
+  Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS
+  빌드/IPA, 디바이스 렌더·실추론·실청취.
+- 푸시 시 29개 파일·약 3.0MB로 과거 22~33개 파일
+  푸시가 승인 1회로 처리된 전례 범위 안이라 승인
+  1회 예상(보장 아님).
+
+## 통합 슬라이스 (2026-12-30 09:09 KST)
+
+- 푸시 승인 만료로 기존 29개 파일 미푸시 상태 유지,
+  원격 헤드 56294a2b 그대로. 이번 슬라이스 변경분도
+  로컬에만 있음(푸시·다운로드 없음, matchName 대체 없음).
+- x86 잔여: VP2INTERSECT/SHA512/SM3/SM4를 x86_min.py와
+  native/x86_64.cpp/h에 구현(CPUID 광고 정합 포함).
+  VP2INTERSECT는 호스트 실측 벡터, SHA512/SM3/SM4는
+  hashlib·GB/T 32905/32907 벡터로 전체 압축/암호화 검증
+  (test_x86_vp2_sha512_sm.py).
+- ARM64 잔여: arm64_min.py에 NEON SHA512/SHA3/SM3/SM4,
+  SVE2 crypto(AES/PMULL/BitPerm/SHA3/SM4), SME2
+  LUTI2/LUTI4/LUTI6(연속·strided)와 ZA 다중벡터 연산,
+  FP8 dot(NEON/SVE/SME, FPMR) 구현. ID 레지스터 광고는
+  구현 범위와 정합하게 유지(strided-LUTI/LUTI6/FP8 전체
+  기능셋은 미광고). 잔여: VL/SVL 128 고정, LUTv2 나머지,
+  FP8 변환/FMLA 등.
+- 패치 0036 내장 x86_64.cpp/h 사본을 현재 소스로 재생성
+  (신규 파일 섹션 교체, index blob 해시 갱신; 타 6개 섹션
+  무변경 확인). 0043은 pe_pf 무변경이라 그대로.
+- 적용 검증: 0036(x86_64+pe_pf) → 0042(pe_pf) →
+  0043(pe_pf) 섹션을 빈 트리에 git apply해 x86_64.cpp/h,
+  pe_pf.cpp/h 4개 모두 현재 소스와 바이트 동일 확인.
+  단 깨끗한 v5.7.1 베이스에 0001~0044 전체 순서 적용
+  재실행은 이번에도 not-run: upstream 체크아웃이
+  실행위험 검사에 걸려 git archive/복사/적용이 사용자
+  승인 전 금지됨. 마지막 전체 44/44 확인은 슬라이스
+  I~K 시점 기록이며, 이번 변경은 0036 신규 파일 섹션
+  뿐이고 후속 패치는 x86_64를 건드리지 않음.
+- verify_all 빠른 등급 재실행(2026-12-30): 31스위트/
+  524테스트, 새 실패 0, 알려진 실패 0
+  (verify/report-20261230-090942.json).
+- **not-run 유지**: 패치 전체 44/44 재적용(위 사유),
+  Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS 빌드/IPA,
+  디바이스 렌더·실추론·실청취, 실 NAT/TURN, 실하드웨어
+  대조. CI 블로커(워크플로 교체는 사용자 몫) 유지.

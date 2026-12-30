@@ -190,7 +190,10 @@ int run_case() {
 }
 int run_pe(int argc, char** argv) {
     // pe <file> <w> <h> <gain> <invert> <channels>
-    //    [load_base_hex|-] [gpu_framework] [fail-build]
+    //    [load_base_hex|-] [gpu_framework] [fail-build] [8bpc]
+    // 8bpc renders through render8 with a gradient+checker ARGB
+    // input (for 8-bit-only guests such as MSX1PaletteQuantizer);
+    // pixels_hex then holds raw ARGB bytes instead of float32.
     std::ifstream f(argv[2], std::ios::binary);
     std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
                               std::istreambuf_iterator<char>());
@@ -203,6 +206,7 @@ int run_pe(int argc, char** argv) {
         base = std::stoull(argv[8], nullptr, 16);
     std::string gpu_framework = argc > 9 ? argv[9] : "NONE";
     bool fail_build = argc > 10 && std::string(argv[10]) == "fail-build";
+    bool bpc8 = argc > 11 && std::string(argv[11]) == "8bpc";
     auto t0 = std::chrono::steady_clock::now();
     PeReport rep = rt.load_pe(data, base);
     auto em = rt.resolve_export("EffectMain");
@@ -230,19 +234,36 @@ int run_pe(int argc, char** argv) {
     }
     uint64_t exec_before = rt.cpu.executed;
     auto t1 = std::chrono::steady_clock::now();
-    auto out = host.render(pixels, w, h);
+    std::vector<uint8_t> out8;
+    std::vector<float> out;
+    if (bpc8) {
+        std::vector<uint8_t> in8(w * h * 4);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                int i = (y * w + x) * 4;
+                int checker = ((x / 8) + (y / 8)) % 2;
+                in8[i + 0] = 255;
+                in8[i + 1] = w > 1 ? x * 255 / (w - 1) : 0;
+                in8[i + 2] = h > 1 ? y * 255 / (h - 1) : 0;
+                in8[i + 3] = checker * 191 + 25;
+            }
+        out8 = host.render8(in8, w, h);
+        out.assign(out8.begin(), out8.end());
+    } else {
+        out = host.render(pixels, w, h);
+    }
     auto t2 = std::chrono::steady_clock::now();
     double render_s = std::chrono::duration<double>(t2 - t1).count();
     double total_s = std::chrono::duration<double>(t2 - t0).count();
     double checksum = 0;
     for (float v : out) checksum += v;
-    printf("{\"about\":\"%s\",\"my_version\":%u,\"params\":[", about.c_str(),
-           gs.my_version);
+    printf("{\"about\":\"%s\",\"my_version\":%u,\"params\":[",
+           json_escape(about).c_str(), gs.my_version);
     for (size_t i = 0; i < params.size(); ++i)
         printf("%s{\"name\":\"%s\",\"type\":\"%s\",\"value\":%g,\"names\":\"%s\"}",
-               i ? "," : "", params[i].name.c_str(),
+               i ? "," : "", json_escape(params[i].name).c_str(),
                params[i].type_name().c_str(), params[i].value,
-               params[i].names.c_str());
+               json_escape(params[i].names).c_str());
     printf("],\"imports\":%d,\"missing_imports\":%zu,\"missing_suites\":%zu,"
            "\"executed_total\":%llu,\"executed_render\":%llu,"
            "\"render_s\":%.6f,\"total_s\":%.6f,\"checksum\":%.9g,"
@@ -280,7 +301,8 @@ int run_pe(int argc, char** argv) {
     printf(",\"missing_suite_names\":");
     print_string_list(host.missing_suites);
     printf(",\"pixels_hex\":\"%s\"",
-           hexs((const uint8_t*)out.data(), out.size() * 4).c_str());
+           bpc8 ? hexs(out8.data(), out8.size()).c_str()
+                : hexs((const uint8_t*)out.data(), out.size() * 4).c_str());
     if (gpu.emulated_device) {
         const EmulatedDeviceReport& dev = *gpu.emulated_device;
         printf(",\"emulated_device\":{\"framework\":\"%s\","

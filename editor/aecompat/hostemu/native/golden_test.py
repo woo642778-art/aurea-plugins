@@ -182,6 +182,17 @@ CASES = [
      {"ymm": {0: i8x16(*([10] * 16)), 1: i8x16(*([20] * 16)),
               2: i8x16(*([30] * 16))}}),
     ("movd_xmm", "mov eax, 0xdeadbeef\n movd xmm0, eax\n movd ebx, xmm0\n ret", {}),
+    # 66 0F 7E is a store (movd r/m32, xmm); REX.W movq store;
+    # F3 0F 7E movq xmm, r/m64 load.  Direction measured with
+    # the real MSX1PaletteQuantizer .aex (extent_hint rect read
+    # via movd r12d, xmm6); both interpreters had it reversed,
+    # which parity alone could not catch.
+    ("movd_movq_dir",
+     "mov rax, 0x1122334455667788\n movq xmm0, rax\n"
+     " movd ebx, xmm0\n movq rcx, xmm0\n"
+     " movd dword ptr [0x20000], xmm0\n"
+     " movq xmm1, qword ptr [0x20000]\n ret",
+     {"dumps": [(DATA, 8)]}),
     ("movss_mem", "movss xmm0, dword ptr [0x20000]\n addss xmm0, xmm0\n movss dword ptr [0x20004], xmm0\n ret",
      {"mem": {DATA: struct.pack("<f", 1.5)}, "dumps": [(DATA, 8)]}),
     ("haddps", "haddps xmm0, xmm1\n ret",
@@ -1209,6 +1220,345 @@ CASES = [
       "zmm": {1: h16(hb(9.0), hb(8.0)) + bytes(60)},
       "mem": {DATA: struct.pack("<H", hb(2.25)),
               DATA + 64: struct.pack("<H", hb(-2.25))}}),
+    # ---- slice J: XSAVEC/XSAVES/XRSTORS, MOVNTI/MOVDIRI/RDPID,
+    # AVX512DQ range/reduce/fixup/fpclass/getmant/rcp14 residuals
+    ("xsavec_partial_xrstor",
+     "mov rbx, 0x20000\n mov eax, 0x22\n xor edx, edx\n"
+     "xsavec [rbx]\n"
+     "vpxord zmm0, zmm0, zmm0\n kxorw k1, k1, k1\n"
+     "mov eax, 0x22\n xor edx, edx\n xrstor [rbx]\n ret",
+     {"zmm": {0: bytes(range(64))}, "k": {1: 0xBEEF},
+      "mem": {DATA: bytes([0xAA] * 1024)}, "dumps": [(DATA, 1024)]}),
+    ("xsaves_xrstors",
+     "mov rbx, 0x20000\n mov eax, 0x84\n xor edx, edx\n"
+     "xsaves [rbx]\n"
+     "vpxord zmm0, zmm0, zmm0\n vpxord zmm17, zmm17, zmm17\n"
+     "mov eax, 0x84\n xor edx, edx\n xrstors [rbx]\n ret",
+     {"zmm": {0: bytes(range(64)), 17: bytes(range(64, 128))},
+      "mem": {DATA: bytes([0xAA] * 2048)}, "dumps": [(DATA, 2048)]}),
+    ("xrstor_compacted_init_missing",
+     "mov rbx, 0x20000\n mov eax, 0x20\n xor edx, edx\n"
+     "xsavec [rbx]\n"
+     "mov eax, 0xe7\n xor edx, edx\n xrstor [rbx]\n ret",
+     {"zmm": {0: bytes([0xFF] * 64), 20: bytes([0x77] * 64)},
+      "k": {2: 0x1234}, "dumps": [(DATA, 640)]}),
+    ("trap_xrstors_standard",
+     "mov rbx, 0x20000\n mov eax, 0xe7\n xor edx, edx\n"
+     "xsave [rbx]\n xrstors [rbx]\n ret",
+     {"mem": {DATA: bytes(2432)}}),
+    ("xgetbv1_cpuid_d",
+     "mov rdi, 0x20000\n"
+     "mov ecx, 1\n xgetbv\n mov [rdi], rax\n mov [rdi+8], rdx\n"
+     "mov eax, 13\n mov ecx, 1\n cpuid\n"
+     "mov [rdi+16], rax\n mov [rdi+24], rbx\n"
+     "mov [rdi+32], rcx\n mov [rdi+40], rdx\n"
+     "mov eax, 13\n mov ecx, 2\n cpuid\n"
+     "mov [rdi+48], rax\n mov [rdi+56], rbx\n"
+     "mov eax, 13\n mov ecx, 3\n cpuid\n"
+     "mov [rdi+64], rax\n mov [rdi+72], rbx\n"
+     "mov eax, 13\n mov ecx, 6\n cpuid\n"
+     "mov [rdi+80], rax\n mov [rdi+88], rbx\n"
+     "mov eax, 13\n mov ecx, 7\n cpuid\n"
+     "mov [rdi+96], rax\n mov [rdi+104], rbx\n ret",
+     {"dumps": [(DATA, 112)]}),
+    ("trap_xgetbv2", "mov ecx, 2\n xgetbv\n ret", {}),
+    ("movnti_movdiri",
+     "mov rbx, 0x20000\n mov rax, 0x1122334455667788\n"
+     "movnti [rbx], rax\n movnti [rbx+8], eax\n"
+     "movdiri [rbx+16], rax\n movdiri [rbx+24], eax\n ret",
+     {"dumps": [(DATA, 32)]}),
+    ("movdir64b_enqcmd",
+     "mov rbx, 0x20000\n lea rax, [rbx+0x100]\n"
+     "movdir64b rax, [rbx]\n"
+     "lea rax, [rbx+0x200]\n enqcmd rax, [rbx+64]\n"
+     "setz cl\n movzx ecx, cl\n"
+     "lea rax, [rbx+0x300]\n enqcmds rax, [rbx]\n"
+     "setz dl\n movzx edx, dl\n ret",
+     {"mem": {DATA: bytes(range(128))},
+      "dumps": [(DATA + 0x100, 64), (DATA + 0x200, 64),
+                (DATA + 0x300, 64)]}),
+    ("rdpid_flags",
+     "stc\n rdpid rax\n rdpid r8\n setc bl\n movzx ebx, bl\n ret",
+     {"regs": {0: 0xFFFF, 1: 0xFFFF}}),
+    ("kmov_dq_gpr",
+     "mov eax, 0xdeadbeef\n kmovd k1, eax\n"
+     "mov rax, 0x1122334455667788\n kmovq k2, rax\n"
+     "kmovd ecx, k1\n kmovq rdx, k2\n ret", {}),
+    ("vrange_ps",
+     "vrangeps zmm0, zmm1, zmm2, 0\n"
+     "vrangeps zmm3, zmm1, zmm2, 5\n"
+     "vrangeps zmm4, zmm1, zmm2, 13\n"
+     "vrangess xmm5, xmm1, xmm2, 1\n ret",
+     {"zmm": {1: struct.pack("<16I", *([0x40400000, 0xC0400000,
+                                        0x7FC00000, 0x7F812345,
+                                        0x80000000, 0x00000000,
+                                        0x7F800000, 0xFF800000] * 2)),
+              2: struct.pack("<16I", *([0x40000000] * 8 +
+                                        [0x00000000, 0x80000000] * 4))}}),
+    ("vrange_pd_bcast_disp",
+     "vrangepd zmm0, zmm1, qword ptr [rbx+8]{1to8}, 2\n"
+     "vrangesd xmm3, xmm1, qword ptr [rbx+16], 3\n ret",
+     {"regs": {3: DATA},
+      "zmm": {1: f64x8(3.0, -3.0, 0.5, -0.5, 0.0, -0.0,
+                       float("inf"), float("nan"))},
+      "mem": {DATA + 8: struct.pack("<d", 2.0),
+              DATA + 16: struct.pack("<d", -1.5)}}),
+    ("vreduce_ps",
+     "vreduceps zmm0, zmm1, 0\n vreduceps zmm3, zmm1, 1\n"
+     "vreduceps zmm4, zmm1, 0x21\n vreduceps zmm5, zmm1, 0xf2\n"
+     "vreducess xmm6, xmm7, xmm1, 3\n ret",
+     {"zmm": {1: f32x16(*([3.7, -3.7, 0.3, -0.0, 0.0,
+                            float("inf"), float("-inf"),
+                            float("nan")] * 2)),
+              7: f32x16(*([9.0] * 16))}}),
+    ("vreduce_pd",
+     "vreducepd zmm0, zmm1, 0x13\n vreducesd xmm3, xmm4, xmm1, 2\n ret",
+     {"zmm": {1: f64x8(3.7, -3.7, 100.25, -100.25, 1e300, 1e-300,
+                       0.0, -0.0),
+              4: f64x8(*([9.0] * 8))}}),
+    ("vfixupimm_ps_mxcsr",
+     "mov rbx, 0x20000\n"
+     "vfixupimmps zmm0, zmm1, zmm2, 0xff\n"
+     "stmxcsr dword ptr [rbx]\n ret",
+     {"regs": {3: DATA},
+      "zmm": {0: f32x16(*([111.0] * 16)),
+              1: struct.pack("<16I", 0x7FC00000, 0x7F812345, 0,
+                             0x3F800000, 0xFF800000, 0x7F800000,
+                             0xC0200000, 0x40200000,
+                             *([0x40200000] * 8)),
+              2: struct.pack("<16I", *([0x76543210] * 16))},
+      "dumps": [(DATA, 4)]}),
+    ("vfixupimm_pd_scalar",
+     "vfixupimmpd zmm0, zmm1, zmm2, 0\n"
+     "vfixupimmss xmm3, xmm1, xmm2, 0xff\n"
+     "vfixupimmsd xmm4, xmm1, xmm2, 0\n ret",
+     {"zmm": {0: f64x8(*([111.0] * 8)),
+              1: f64x8(0.0, 1.0, -2.5, float("inf"),
+                       float("-inf"), float("nan"), 2.5, -0.0),
+              2: struct.pack("<8Q", *([0x76543210] * 8)),
+              3: f32x16(*([222.0] * 16)),
+              4: f64x8(*([333.0] * 8))}}),
+    ("vfpclass_ps_pd_scalar",
+     "vfpclassps k1, zmm1, 0xff\n vfpclasspd k2, zmm2, 0x5a\n"
+     "vfpclassss k3, xmm1, 0x02\n vfpclasssd k4, xmm2, 0x10\n ret",
+     {"zmm": {1: struct.pack("<16I", 0x7FC00000, 0, 0x80000000,
+                             0x7F800000, 0xFF800000, 0x00000001,
+                             0xBF800000, 0x7F812345,
+                             *([0x3F800000] * 8)),
+              2: struct.pack("<8Q", 0xFFF8000000000000, 0,
+                             0x8000000000000000, 0x7FF0000000000000,
+                             0xFFF0000000000000, 1,
+                             0xBFF0000000000000, 0x7FF4000000000000)}}),
+    ("vgetmant_ps_pd_scalar",
+     "vgetmantps zmm0, zmm1, 0\n vgetmantps zmm3, zmm1, 5\n"
+     "vgetmantps zmm4, zmm1, 8\n vgetmantpd zmm5, zmm2, 3\n"
+     "vgetmantss xmm6, xmm7, xmm1, 1\n"
+     "vgetmantsd xmm8, xmm7, xmm2, 2\n ret",
+     {"zmm": {1: f32x16(*([3.0, -3.0, 0.0, -0.0, float("inf"),
+                            float("-inf"), float("nan"),
+                            1e-40] * 2)),
+              2: f64x8(3.0, -3.0, 0.75, 1.5, 0.0, -0.0,
+                       float("inf"), 5e-324),
+              7: f32x16(*([9.0] * 16))}}),
+    ("vrcp14_ps_pd_scalar",
+     "vrcp14ps zmm0, zmm1\n vrcp14pd zmm3, zmm2\n"
+     "vrcp14ss xmm4, xmm5, xmm1\n vrcp14sd xmm6, xmm5, xmm2\n ret",
+     {"zmm": {1: struct.pack("<16I", *([0x40400000, 0, 0x80000000,
+                                        0x7F800000, 0xFF800000,
+                                        0x00000001, 0x7F7FFFFF,
+                                        0x7FC12345] * 2)),
+              2: f64x8(3.0, 0.0, -0.0, float("inf"),
+                       float("-inf"), 5e-324, 1.7976931348623157e308,
+                       float("nan")),
+              5: f32x16(*([9.0] * 16))}}),
+    ("vrsqrt14_ps_pd_scalar",
+     "vrsqrt14ps zmm0, zmm1\n vrsqrt14pd zmm3, zmm2\n"
+     "vrsqrt14ss xmm4, xmm5, xmm1\n vrsqrt14sd xmm6, xmm5, xmm2\n ret",
+     {"zmm": {1: struct.pack("<16I", *([0x40400000, 0, 0x80000000,
+                                        0x7F800000, 0xC0400000,
+                                        0x00000001, 0x7F7FFFFF,
+                                        0x7FC12345] * 2)),
+              2: f64x8(3.0, 0.0, -0.0, float("inf"),
+                       -3.0, 5e-324, 1.7976931348623157e308,
+                       float("nan")),
+              5: f32x16(*([9.0] * 16))}}),
+    ("vgetexp_vscalef_scalar",
+     "vgetexpss xmm0, xmm1, xmm2\n vgetexpsd xmm3, xmm1, xmm4\n"
+     "vscalefss xmm5, xmm1, xmm2\n vscalefsd xmm6, xmm1, xmm4\n"
+     "vscalefss xmm7, xmm1, xmm2, {rd-sae}\n ret",
+     {"zmm": {1: struct.pack("<4Q", *([0x400921FB54442D18] * 4)) +
+              bytes(32),
+              2: f32x16(*([2.7] + [0.0] * 15)),
+              4: f64x8(*([2.7] + [0.0] * 7))}}),
+    ("vcvtusi_family",
+     "mov rax, -1\n vcvtusi2ss xmm0, xmm1, rax\n"
+     "vcvtusi2sd xmm3, xmm1, rax\n"
+     "vcvtss2usi rax, xmm2\n vcvttss2usi ecx, xmm2\n"
+     "vcvtsd2usi rdx, xmm4\n vcvttsd2usi esi, xmm4\n"
+     "vcvtss2usi rdi, xmm2, {rd-sae}\n ret",
+     {"zmm": {1: f32x16(*([9.0] * 16)),
+              2: f32x16(*([3.7] + [0.0] * 15)),
+              4: f64x8(*([-0.5] + [0.0] * 7))}}),
+    ("vmovdup_evex",
+     "vmovsldup zmm0, zmm1\n vmovshdup ymm3, ymm1\n"
+     "vmovddup zmm4{k1}, zmm2\n ret",
+     {"zmm": {1: f32x16(*range(16)),
+              2: f64x8(*range(8)),
+              4: f64x8(*([111.0] * 8))},
+      "k": {1: 0x55}}),
+    ("vprol_vpror_imm_var",
+     "vprold zmm0, zmm1, 5\n vprord zmm3, zmm1, 5\n"
+     "vprolq zmm4, zmm2, 9\n vprorq zmm5, zmm2, 9\n"
+     "vprolvd zmm6, zmm1, zmm7\n vprorvq zmm8, zmm2, zmm9\n ret",
+     {"zmm": {1: i32x16(*range(16)),
+              2: u64x8(*range(8)),
+              7: i32x16(*([0, 1, 31, 32] * 4)),
+              9: u64x8(*([0, 1, 63, 64] * 2))}}),
+    ("vpshiftvw",
+     "vpsrlvw zmm0, zmm1, zmm2\n vpsravw zmm3, zmm1, zmm2\n"
+     "vpsllvw zmm4, zmm1, zmm2\n ret",
+     {"zmm": {1: struct.pack("<32H", *([0x8001, 0x7FFF, 0xFFFF,
+                                        0x1234] * 8)),
+              2: struct.pack("<32H", *([0, 1, 15, 16] * 8))}}),
+    ("vptestm_b_w",
+     "vptestmb k1, zmm1, zmm2\n vptestmw k2, zmm1, zmm2\n"
+     "vptestnmb k3, zmm1, zmm2\n vptestnmw k4, zmm1, zmm2\n ret",
+     {"zmm": {1: bytes([0x0F, 0xF0, 0x00, 0xFF] * 16),
+              2: bytes([0xF0, 0xF0, 0xFF, 0x00] * 16)}}),
+    ("vpmaddubsw_vpmulhrsw",
+     "vpmaddubsw zmm0, zmm1, zmm2\n vpmulhrsw zmm3, zmm4, zmm5\n ret",
+     {"zmm": {1: bytes([255, 255, 128, 0] * 16),
+              2: bytes([127, 127, 0x80, 0x80] * 16),
+              4: struct.pack("<32h", *([-32768, 16384, 1000,
+                                         -1000] * 8)),
+              5: struct.pack("<32h", *([-32768, 16384, -1000,
+                                         1000] * 8))}}),
+    ("vpbroadcast_gpr",
+     "mov eax, 0x11223344\n vpbroadcastb zmm0, eax\n"
+     "vpbroadcastw zmm3, eax\n vpbroadcastd zmm4, eax\n"
+     "mov rax, 0x1122334455667788\n vpbroadcastq zmm5, rax\n ret",
+     {}),
+    ("vbroadcast_x8_insert_extract",
+     "mov rbx, 0x20000\n"
+     "vbroadcastf32x8 zmm0, ymmword ptr [rbx]\n"
+     "vbroadcasti64x4 zmm3, ymmword ptr [rbx+64]\n"
+     "vinsertf32x8 zmm4, zmm0, ymm5, 1\n"
+     "vextractf64x4 ymmword ptr [rbx+0x100]{k1}, zmm3, 1\n"
+     "vextracti32x8 ymm6, zmm4, 0\n ret",
+     {"regs": {3: DATA},
+      "zmm": {5: f32x16(*range(16))},
+      "k": {1: 0x5},
+      "mem": {DATA: bytes(range(32)) + bytes(32) +
+              bytes(range(32, 64)),
+              DATA + 0x100: bytes([0xAA] * 32)},
+      "dumps": [(DATA + 0x100, 32)]}),
+    ("sae_dq_forms",
+     "vrangeps zmm0, zmm1, zmm2, {sae}, 2\n"
+     "vreduceps zmm3, zmm1, {sae}, 0x21\n"
+     "vfixupimmps zmm4, zmm1, zmm2, {sae}, 0xff\n"
+     "vgetmantps zmm5, zmm1, {sae}, 5\n"
+     "vgetexpss xmm6, xmm7, xmm1, {sae}\n ret",
+     {"zmm": {1: f32x16(*([3.7, -3.7, 0.0, 1.0] * 4)),
+              2: struct.pack("<16I", *([0x76543210] * 16)),
+              4: f32x16(*([111.0] * 16)),
+              7: f32x16(*([9.0] * 16))}}),
+    ("disp8_scalar_dq",
+     "mov rbx, 0x20000\n"
+     "vrangess xmm0, xmm1, dword ptr [rbx+4], 1\n"
+     "vfpclasssd k1, qword ptr [rbx+8], 0x08\n"
+     "vrcp14ss xmm3, xmm1, dword ptr [rbx+8]\n"
+     "vreducess xmm4, xmm1, dword ptr [rbx+12], 0\n ret",
+     {"regs": {3: DATA},
+      "zmm": {1: f32x16(*([3.7] + [9.0] * 15))},
+      "mem": {DATA: struct.pack("<f", 99.0) +
+              struct.pack("<f", 2.0) +
+              struct.pack("<d", float("inf")) +
+              struct.pack("<f", 3.7)}}),
+    # ---- VP2INTERSECT / SHA512 / SM3 / SM4 residuals
+    ("vp2intersect_d_q_bcast",
+     "mov rbx, 0x20000\n"
+     "vp2intersectd k0, zmm3, zmm4\n"
+     "vp2intersectq k2, ymm5, ymmword ptr [rbx]\n"
+     "vp2intersectd k4, xmm3, dword ptr [rbx+64]{1to4}\n"
+     "vp2intersectq k6, zmm5, qword ptr [rbx+72]{1to8}\n ret",
+     {"regs": {3: DATA},
+      "zmm": {3: struct.pack("<16I", *[i * 7 % 11
+                                        for i in range(16)]),
+              4: struct.pack("<16I", *[i * 5 % 11
+                                        for i in range(16)]),
+              5: struct.pack("<8Q", *[i * 3 % 7
+                                       for i in range(8)])},
+      "k": {0: (1 << 64) - 1, 1: (1 << 64) - 1},
+      "mem": {DATA: struct.pack("<4Q", 0, 2, 4, 6) + bytes(32)
+              + struct.pack("<I", 5) + bytes(4)
+              + struct.pack("<Q", 3)}}),
+    ("vp2intersect_aaa_unsupported",
+     ".byte 0x62, 0xf2, 0x67, 0x49, 0x68, 0xdc\n ret", {}),
+    ("sha512_rnds_msg",
+     "vsha512msg1 ymm1, xmm2\n vsha512msg2 ymm1, ymm3\n"
+     "vsha512rnds2 ymm4, ymm5, xmm6\n"
+     "vsha512rnds2 ymm5, ymm4, xmm6\n ret",
+     {"ymm": {1: struct.pack("<4Q", 0x0123456789abcdef,
+                             0xfedcba9876543210, 42,
+                             0x8000000000000000),
+              2: struct.pack("<4Q", 0x1111111111111111, 2, 3, 4),
+              3: struct.pack("<4Q", 5, 6, 0x7777777777777777,
+                             0x1234567890abcdef),
+              4: struct.pack("<4Q", 0x5be0cd19137e2179,
+                             0x1f83d9abfb41bd6b,
+                             0xa54ff53a5f1d36f1,
+                             0x3c6ef372fe94f82b),
+              5: struct.pack("<4Q", 0x9b05688c2b3e6c1f,
+                             0x510e527fade682d1,
+                             0xbb67ae8584caa73b,
+                             0x6a09e667f3bcc908),
+              6: struct.pack("<4Q", 0x6162638000000000
+                             + 0x428a2f98d728ae22, 0x7137449123ef65cd,
+                             9, 9)}}),
+    ("sha512_msg_mem_unsupported",
+     "mov rbx, 0x20000\n"
+     ".byte 0xc4, 0xe2, 0x7f, 0xcc, 0x08\n ret",
+     {"regs": {3: DATA}}),
+    ("sm3_msg_rnds",
+     "mov rbx, 0x20000\n"
+     "vsm3msg1 xmm1, xmm2, xmmword ptr [rbx]\n"
+     "vsm3msg2 xmm1, xmm4, xmm5\n"
+     "vsm3rnds2 xmm6, xmm7, xmmword ptr [rbx+16], 0\n"
+     "vsm3rnds2 xmm7, xmm6, xmm5, 14\n"
+     "vsm3rnds2 xmm6, xmm7, xmm5, 16\n"
+     "vsm3rnds2 xmm7, xmm6, xmm5, 0xff\n ret",
+     {"regs": {3: DATA},
+      "ymm": {1: struct.pack("<4I", 0, 0, 0, 0) + bytes(16),
+              2: struct.pack("<4I", 0, 0, 24, 0) + bytes(16),
+              4: struct.pack("<4I", 0x61626380, 0, 0, 0)
+              + bytes(16),
+              5: struct.pack("<4I", 1, 2, 3, 4) + bytes(16),
+              6: struct.pack("<4I", 0xb0fb0e4e, 0xe38dee4d,
+                             0xda8a0600, 0x172442d7) + bytes(16),
+              7: struct.pack("<4I", 0x163138aa, 0xa96f30bc,
+                             0x4914b2b9, 0x7380166f) + bytes(16)},
+      "mem": {DATA: struct.pack("<4I", 0x61626380, 0, 0, 0)
+              + struct.pack("<4I", 0x61626380, 0, 0, 0)}}),
+    ("sm4_vex_evex",
+     "mov rbx, 0x20000\n"
+     "vsm4key4 xmm1, xmm2, xmmword ptr [rbx]\n"
+     "vsm4rnds4 ymm3, ymm2, ymmword ptr [rbx+32]\n"
+     "vsm4key4 zmm4, zmm2, zmmword ptr [rbx+64]\n"
+     "vsm4rnds4 zmm5, zmm4, zmm6\n ret",
+     {"regs": {3: DATA},
+      "zmm": {2: bytes(range(64)),
+              6: bytes(range(64, 128))},
+      "mem": {DATA: bytes(range(128, 256))}}),
+    ("sm4_evex_mask_unsupported",
+     ".byte 0x62, 0xf2, 0x6f, 0x49, 0xda, 0xcb\n ret", {}),
+    ("cpuid_vp2_sha512_sm",
+     "mov rdi, 0x20000\n"
+     "mov eax, 7\n xor ecx, ecx\n cpuid\n mov [rdi], rdx\n"
+     "mov eax, 7\n mov ecx, 1\n cpuid\n"
+     "mov [rdi+8], rax\n mov [rdi+16], rdx\n"
+     "mov eax, 0x24\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi+24], rax\n mov [rdi+32], rbx\n ret",
+     {"dumps": [(DATA, 40)]}),
     # traps / unsupported (error class must match)
     ("trap_int3", "int3\n ret", {}),
     ("trap_ud2", "ud2\n ret", {}),

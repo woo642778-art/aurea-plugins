@@ -670,7 +670,7 @@ class ARM64InterpreterTest(unittest.TestCase):
     def test_unsupported_instructions_report(self):
         for word, why in ((0xD4000001, "svc"),
                           (0xD53B0000, "mrs x0, unknown sysreg"),
-                          (0x45C2B420, "sve2 bdep bit-permute")):
+                          (0xC08A8100, "quad .b luti4, one index")):
             cpu = ARM64CPU()
             cpu.mem.load(0x10000, struct.pack("<I", word))
             cpu.pc = 0x10000
@@ -1673,10 +1673,8 @@ class SVESMETest(unittest.TestCase):
         # ZA FMLA subsets stay outside it and must be reported,
         # not silently mis-executed (see test_arm64_sme2_crypto.py
         # for the implemented forms and their reference checks)
-        for word in (0x45C2B420,          # bdep z0.d, z1.d, z2.d
-                     0xC08A0100,          # luti6 {z0.b-z3.b}, zt0, {z2-z4}
-                     0xC09C4100,          # luti2 {z0.b,z8.b} strided (SME2p1)
-                     0xC1A21810):         # add za.s[w8,0,vgx2],{z0,z1},{z2,z3}
+        for word in (0xC08A8100,          # quad .b luti4, one index reg
+                     0xCE60CC20):         # 0xCE crypto opcode 51 (reserved)
             cpu = ARM64CPU()
             cpu.mem.load(0x10000, struct.pack("<I", word))
             cpu.pc = 0x10000

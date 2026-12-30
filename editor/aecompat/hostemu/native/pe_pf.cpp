@@ -1919,6 +1919,18 @@ void PeRuntime::rtl_unwind_ex(X86& c) {
 
 // ---- printf-family formatting over guest args (mirrors format_guest) ----
 std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
+    return format_guest_impl(fmt, [&c](int i) { return c.arg(i); }, first);
+}
+std::string PeRuntime::format_guest_va(const std::string& fmt,
+                                       uint64_t va_list) {
+    return format_guest_impl(
+        fmt, [this, va_list](int i) {
+            return cpu.read_raw_int(va_list + i * 8, 8);
+        }, 0);
+}
+std::string PeRuntime::format_guest_impl(
+    const std::string& fmt, const std::function<uint64_t(int)>& arg,
+    int first) {
     std::string out;
     int argi = first;
     for (size_t i = 0; i < fmt.size();) {
@@ -1938,7 +1950,7 @@ std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
         if (j >= fmt.size()) break;
         char conv = fmt[j++];
         if (conv == '%') { out += '%'; i = j; continue; }
-        uint64_t bits = c.arg(argi++);
+        uint64_t bits = arg(argi++);
         char buf[512];
         bool ll = length.find("ll") != std::string::npos || length == "z";
         if (conv == 'd' || conv == 'i') {
@@ -4503,7 +4515,29 @@ void PeRuntime::build_stubs() {
         h = true; return (int64_t)c.arg(0);
     };
     S["strcpy"] = strcpy_impl;
-    S["strcpy_s"] = strcpy_impl;
+    // Secure CRT: strcpy_s(dst, dst_size, src) and
+    // strncpy_s(dst, dst_size, src, count).  strncpy_s was
+    // missing entirely, so a guest copying parameter names with
+    // it (MSX1PaletteQuantizer PF_ADD_PARAM) got empty names;
+    // strcpy_s read the size argument as the source pointer.
+    auto strcpy_s_impl = [this](X86& c, bool& h) {
+        uint64_t dst = c.arg(0), dst_size = c.arg(1);
+        if (!dst || !dst_size) { h = true; return (int64_t)22; }
+        std::string s = cstr(c.arg(2), 1 << 20);
+        if (s.size() > dst_size - 1) s.resize(dst_size - 1);
+        cpu.write(dst, (const uint8_t*)s.c_str(), s.size() + 1);
+        h = true; return (int64_t)0;
+    };
+    S["strcpy_s"] = strcpy_s_impl;
+    S["strncpy_s"] = [this](X86& c, bool& h) {
+        uint64_t dst = c.arg(0), dst_size = c.arg(1), count = c.arg(3);
+        if (!dst || !dst_size) { h = true; return (int64_t)22; }
+        std::string s = cstr(c.arg(2), 1 << 20);
+        if (s.size() > count) s.resize(count);
+        if (s.size() > dst_size - 1) s.resize(dst_size - 1);
+        cpu.write(dst, (const uint8_t*)s.c_str(), s.size() + 1);
+        h = true; return (int64_t)0;
+    };
     S["strncpy"] = [this](X86& c, bool& h) {
         std::string s = cstr(c.arg(1), 1 << 20);
         uint64_t n = c.arg(2);
@@ -4646,6 +4680,12 @@ void PeRuntime::build_stubs() {
             h = false; return (int64_t)0;
         };
     };
+    auto math2f = [](double (*fn)(double, double)) {
+        return [fn](X86& c, bool& h) {
+            c.set_return_f32((float)fn(c.arg_f32(0), c.arg_f32(1)));
+            h = false; return (int64_t)0;
+        };
+    };
     using D1 = double (*)(double);
     using D2 = double (*)(double, double);
     const std::pair<const char*, D1> m1[] = {
@@ -4667,7 +4707,10 @@ void PeRuntime::build_stubs() {
         {"hypot", std::hypot}, {"fmin", std::fmin}, {"fmax", std::fmax},
         {"copysign", std::copysign},
     };
-    for (auto& kv : m2) S[kv.first] = math2(kv.second);
+    for (auto& kv : m2) {
+        S[kv.first] = math2(kv.second);
+        S[std::string(kv.first) + "f"] = math2f(kv.second);
+    }
     S["ldexp"] = [](X86& c, bool& h) {
         c.set_return_f64(std::ldexp(c.arg_f64(0), s32(c.arg(1))));
         h = false; return (int64_t)0;
@@ -4711,6 +4754,38 @@ void PeRuntime::build_stubs() {
         h = true; return (int64_t)c.arg(0);
     };
     S["_register_thread_local_exe_atexit_callback"] = S["atexit"];
+    // UCRT onexit table + misc (MSX1PaletteQuantizer imports).
+    S["_initialize_onexit_table"] = [this](X86& c, bool& h) {
+        if (c.arg(0)) cpu.write(c.arg(0), std::vector<uint8_t>(24, 0).data(), 24);
+        h = true; return 0;
+    };
+    S["_register_onexit_function"] = [this](X86& c, bool& h) {
+        atexit_.push_back(c.arg(1));
+        h = true; return 0;
+    };
+    S["_execute_onexit_table"] = [this](X86&, bool& h) {
+        run_atexit();
+        h = true; return 0;
+    };
+    S["_cexit"] = S["_execute_onexit_table"];
+    S["DisableThreadLibraryCalls"] = ret(1);
+    S["__std_type_info_destroy_list"] = ret(0);
+    S["_seh_filter_dll"] = ret(0);  // EXCEPTION_CONTINUE_SEARCH
+    S["?_Random_device@std@@YAIXZ"] = [this](X86&, bool& h) {
+        static uint32_t state = 0x9E3779B9u;
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        h = true; return (int64_t)state;
+    };
+    S["__stdio_common_vsprintf"] = [this](X86& c, bool& h) {
+        // (options, buffer, count, format, locale, va_list)
+        std::string s = format_guest_va(cstr(c.arg(3)), c.arg(5));
+        uint64_t cap = c.arg(2);
+        if (cap && s.size() > cap - 1) s.resize(cap - 1);
+        cpu.write(c.arg(1), (const uint8_t*)s.c_str(), s.size() + 1);
+        h = true; return (int64_t)s.size();
+    };
     S["_initterm"] = [this](X86& c, bool& h) {
         for (uint64_t at = c.arg(0); at < c.arg(1); at += 8) {
             uint64_t fn = cpu.read_int(at, 8);
@@ -5346,6 +5421,54 @@ X86::HostFn NativeAeHost::stub(const std::string& label, int64_t retv) {
         return retv;
     };
 }
+int64_t NativeAeHost::iterate_impl(X86& c, bool& h, int pixel_size,
+                                   int arg_shift) {
+    auto fields = [this](uint64_t a) {
+        return std::array<uint64_t, 4>{
+            rt.cpu.read_raw_int(a + kLayerData, 8),
+            rt.cpu.read_raw_int(a + kLayerRowbytes, 4),
+            rt.cpu.read_raw_int(a + kLayerWidth, 4),
+            rt.cpu.read_raw_int(a + kLayerHeight, 4)};
+    };
+    auto src = fields(c.arg(3));
+    auto dst = fields(c.arg(7 + arg_shift));
+    int x0 = 0, y0 = 0, x1 = (int)dst[2], y1 = (int)dst[3];
+    if (c.arg(4)) {
+        x0 = s32(rt.cpu.read_raw_int(c.arg(4), 4));
+        y0 = s32(rt.cpu.read_raw_int(c.arg(4) + 4, 4));
+        x1 = s32(rt.cpu.read_raw_int(c.arg(4) + 8, 4));
+        y1 = s32(rt.cpu.read_raw_int(c.arg(4) + 12, 4));
+    }
+    int ox = 0, oy = 0;
+    if (arg_shift && c.arg(5)) {
+        ox = s32(rt.cpu.read_raw_int(c.arg(5), 4));
+        oy = s32(rt.cpu.read_raw_int(c.arg(5) + 4, 4));
+    }
+    uint64_t in_px = rt.alloc(pixel_size), out_px = rt.alloc(pixel_size);
+    h = true;
+    for (int y = std::max(y0, 0); y < std::min(y1, (int)dst[3]); ++y) {
+        int sy = std::min(std::max(y - oy, 0),
+                          std::max((int)src[3] - 1, 0));
+        for (int x = std::max(x0, 0); x < std::min(x1, (int)dst[2]); ++x) {
+            int sx = std::min(std::max(x - ox, 0),
+                              std::max((int)src[2] - 1, 0));
+            uint64_t s_off = src[0] + sy * src[1] + sx * pixel_size;
+            auto px = rt.cpu.read(s_off, pixel_size);
+            rt.cpu.write(in_px, px.data(), pixel_size);
+            rt.cpu.write(out_px, px.data(), pixel_size);
+            uint64_t err = rt.call_guest(
+                c.arg(6 + arg_shift),
+                {c.arg(5 + arg_shift), (uint64_t)x, (uint64_t)y,
+                 in_px, out_px});
+            if (err & 0xFFFFFFFFull)
+                return (int64_t)(err & 0xFFFFFFFFull);
+            auto opx = rt.cpu.read(out_px, pixel_size);
+            rt.cpu.write(dst[0] + y * dst[1] + x * pixel_size,
+                         opx.data(), pixel_size);
+        }
+    }
+    return (int64_t)0;
+}
 void NativeAeHost::build_callbacks() {
     std::vector<X86::HostFn> inter(22);
     inter[0] = [this](X86& c, bool& h) {  // checkout_param
@@ -5387,6 +5510,70 @@ void NativeAeHost::build_callbacks() {
             h = true;
             return (int64_t)0;
         });
+    // PF_UtilCallbacks field order: ... iterate=11,
+    // iterate_origin=16, embedded PF_ANSICallbacks at 26
+    // (atan..tan, sprintf=41, strcpy=42, asin=43, acos=44).
+    // A real guest (MSX1PaletteQuantizer) writes its ABOUT text
+    // through ansi.sprintf; with a stub it stayed empty.
+    utils[11] = [this](X86& c, bool& h) {
+        utils_calls.push_back(11);
+        return iterate_impl(c, h, 4, 0);
+    };
+    utils[16] = [this](X86& c, bool& h) {
+        utils_calls.push_back(16);
+        return iterate_impl(c, h, 4, 1);
+    };
+    {
+        using D1 = double (*)(double);
+        using D2 = double (*)(double, double);
+        auto m1 = [this](int idx, D1 fn) {
+            return [this, idx, fn](X86& c, bool& h) {
+                utils_calls.push_back(idx);
+                c.set_return_f64(fn(c.arg_f64(0)));
+                h = false;
+                return (int64_t)0;
+            };
+        };
+        auto m2 = [this](int idx, D2 fn) {
+            return [this, idx, fn](X86& c, bool& h) {
+                utils_calls.push_back(idx);
+                c.set_return_f64(fn(c.arg_f64(0), c.arg_f64(1)));
+                h = false;
+                return (int64_t)0;
+            };
+        };
+        utils[26] = m1(26, std::atan);
+        utils[27] = m2(27, std::atan2);
+        utils[28] = m1(28, std::ceil);
+        utils[29] = m1(29, std::cos);
+        utils[30] = m1(30, std::exp);
+        utils[31] = m1(31, std::fabs);
+        utils[32] = m1(32, std::floor);
+        utils[33] = m2(33, std::fmod);
+        utils[34] = m2(34, std::hypot);
+        utils[35] = m1(35, std::log);
+        utils[36] = m1(36, std::log10);
+        utils[37] = m2(37, std::pow);
+        utils[38] = m1(38, std::sin);
+        utils[39] = m1(39, std::sqrt);
+        utils[40] = m1(40, std::tan);
+        utils[43] = m1(43, std::asin);
+        utils[44] = m1(44, std::acos);
+    }
+    utils[41] = [this](X86& c, bool& h) {  // ansi.sprintf
+        utils_calls.push_back(41);
+        std::string s = rt.format_guest(rt.cstr(c.arg(1)), c, 2);
+        rt.cpu.write(c.arg(0), (const uint8_t*)s.c_str(), s.size() + 1);
+        h = true;
+        return (int64_t)s.size();
+    };
+    utils[42] = [this](X86& c, bool& h) {  // ansi.strcpy
+        utils_calls.push_back(42);
+        std::string s = rt.cstr(c.arg(1), 4096);
+        rt.cpu.write(c.arg(0), (const uint8_t*)s.c_str(), s.size() + 1);
+        h = true;
+        return (int64_t)c.arg(0);
+    };
     utils_addr_ = table(utils, "utils");
     std::vector<X86::HostFn> basic(7);
     basic[0] = [this](X86& c, bool& h) {  // AcquireSuite
@@ -5498,50 +5685,30 @@ void NativeAeHost::register_suites() {
         stubs("ParamUtils", 8));
     auto iterate = [this](int pixel_size) {
         return [this, pixel_size](X86& c, bool& h) {
-            auto fields = [this](uint64_t a) {
-                return std::array<uint64_t, 4>{
-                    rt.cpu.read_raw_int(a + kLayerData, 8),
-                    rt.cpu.read_raw_int(a + kLayerRowbytes, 4),
-                    rt.cpu.read_raw_int(a + kLayerWidth, 4),
-                    rt.cpu.read_raw_int(a + kLayerHeight, 4)};
-            };
-            auto src = fields(c.arg(3));
-            auto dst = fields(c.arg(7));
-            int x0 = 0, y0 = 0, x1 = (int)dst[2], y1 = (int)dst[3];
-            if (c.arg(4)) {
-                x0 = s32(rt.cpu.read_raw_int(c.arg(4), 4));
-                y0 = s32(rt.cpu.read_raw_int(c.arg(4) + 4, 4));
-                x1 = s32(rt.cpu.read_raw_int(c.arg(4) + 8, 4));
-                y1 = s32(rt.cpu.read_raw_int(c.arg(4) + 12, 4));
-            }
-            uint64_t in_px = rt.alloc(pixel_size), out_px = rt.alloc(pixel_size);
-            h = true;
-            for (int y = std::max(y0, 0); y < std::min(y1, (int)dst[3]); ++y)
-                for (int x = std::max(x0, 0); x < std::min(x1, (int)dst[2]); ++x) {
-                    uint64_t s_off = src[0] + y * src[1] + x * pixel_size;
-                    auto px = rt.cpu.read(s_off, pixel_size);
-                    rt.cpu.write(in_px, px.data(), pixel_size);
-                    rt.cpu.write(out_px, px.data(), pixel_size);
-                    uint64_t err = rt.call_guest(
-                        c.arg(6), {c.arg(5), (uint64_t)x, (uint64_t)y, in_px, out_px});
-                    if (err & 0xFFFFFFFFull) return (int64_t)(err & 0xFFFFFFFFull);
-                    auto opx = rt.cpu.read(out_px, pixel_size);
-                    rt.cpu.write(dst[0] + y * dst[1] + x * pixel_size,
-                                 opx.data(), pixel_size);
-                }
-            return (int64_t)0;
+            return iterate_impl(c, h, pixel_size, 0);
         };
     };
     {
+        // Suite names are case-sensitive and inconsistent in
+        // the SDK: "PF Iterate8 Suite" but "PF iterate16
+        // Suite" / "PF iterateFloat Suite".  Invented names
+        // kept as aliases for our own samples.  (A real guest,
+        // MSX1PaletteQuantizer, acquires PF_Iterate8Suite2.)
         auto v = stubs("Iterate", 6);
         v[0] = iterate(4);
-        reg({{"PF Iterate Suite", 1}, {"PF Iterate Suite", 2}}, v);
+        reg({{"PF Iterate8 Suite", 1}, {"PF Iterate8 Suite", 2},
+             {"PF Iterate Suite", 1}, {"PF Iterate Suite", 2}}, v);
         auto vf = stubs("IterateFloat", 4);
         vf[0] = iterate(16);
-        reg({{"PF Iterate Float Suite", 1}}, vf);
+        reg({{"PF iterateFloat Suite", 1},
+             {"PF iterateFloat Suite", 2},
+             {"PF Iterate Float Suite", 1}}, vf);
+        auto v16 = stubs("Iterate16", 4);
+        v16[0] = iterate(8);
+        reg({{"PF iterate16 Suite", 1}, {"PF iterate16 Suite", 2},
+             {"PF Iterate 16 Suite", 1},
+             {"PF Iterate 16 Suite", 2}}, v16);
     }
-    reg({{"PF Iterate 16 Suite", 1}, {"PF Iterate 16 Suite", 2}},
-        stubs("Iterate16", 4));
     auto dispose_world = [this](X86& c, bool& h) {
         uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
         if (data) rt.free_mem(data);
@@ -6073,6 +6240,7 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
     if (cmd_name == "GLOBAL_SETUP" ||
         cmd_name == "QUERY_DYNAMIC_FLAGS") {
         global_out_flags2 = out.out_flags2;
+        global_setup_done_ = true;
         gpu_declared_f32 =
             out.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
         gpu_declared_directx =
@@ -6091,6 +6259,7 @@ std::string NativeAeHost::about() { return send("ABOUT").return_msg; }
 PfOut NativeAeHost::global_setup() {
     PfOut o = send("GLOBAL_SETUP");
     global_out_flags2 = o.out_flags2;
+    global_setup_done_ = true;
     gpu_declared_f32 = o.out_flags2 & pf::kOutFlag2SupportsGpuRenderF32;
     gpu_declared_directx =
         o.out_flags2 & pf::kOutFlag2SupportsDirectxRendering;
@@ -6491,6 +6660,22 @@ std::vector<uint8_t> NativeAeHost::legacy_render_raw(
 }
 std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
                                         int w, int h) {
+    // A guest without FLOAT_COLOR_AWARE is an 8bpc effect; the
+    // real host converts the frame instead of handing it float
+    // pixels it would misread as bytes (MSX1PaletteQuantizer).
+    if (!(global_out_flags2 & pf::kOutFlag2FloatColorAware) &&
+        global_setup_done_) {
+        std::vector<uint8_t> in8(pixels.size());
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            float v = pixels[i] * 255.0f + 0.5f;
+            in8[i] = (uint8_t)std::max(0.0f, std::min(255.0f, v));
+        }
+        auto out8 = render8(in8, w, h);
+        std::vector<float> result(out8.size());
+        for (size_t i = 0; i < out8.size(); ++i)
+            result[i] = out8[i] / 255.0f;
+        return result;
+    }
     if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
         return smart_render(pixels, w, h);
     auto raw = legacy_render_raw((const uint8_t*)pixels.data(),

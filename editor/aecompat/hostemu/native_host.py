@@ -10,6 +10,7 @@ are recorded in ``missing_suites`` instead of being faked.
 """
 from __future__ import annotations
 
+import math
 import struct
 
 import pf_abi
@@ -147,6 +148,19 @@ class NativeAEHost:
         # PF_UtilCallbacks: large fn-ptr table; entries are recording
         # stubs (return 0) until individually implemented.  Calls are
         # logged by index so usage by a binary is measurable.
+        # Field order (AE_EffectCB.h): begin_sampling, subpixel_sample,
+        # area_sample, get_batch_func_is_deprecated, end_sampling,
+        # composite_rect, blend, convolve, copy, fill, gaussian_kernel,
+        # iterate, premultiply, premultiply_color, new_world,
+        # dispose_world, iterate_origin, iterate_lut, transfer_rect,
+        # transform_world, host_new_handle, host_lock_handle,
+        # host_unlock_handle, host_dispose_handle, get_callback_addr,
+        # app, then the embedded PF_ANSICallbacks block at index 26
+        # (atan, atan2, ceil, cos, exp, fabs, floor, fmod, hypot, log,
+        # log10, pow, sin, sqrt, tan, sprintf, strcpy, asin, acos,
+        # ansi_procs[1]), then colorCB and the rest.  A real guest
+        # (MSX1PaletteQuantizer) writes its ABOUT text through
+        # ansi.sprintf (index 41); with a stub it stayed empty.
         utils_entries = []
         for i in range(96):
             def make(i=i):
@@ -155,6 +169,18 @@ class NativeAEHost:
                     cpu.set_return(0)
                 return fn
             utils_entries.append(make())
+        utils_entries[11] = self._utils_iterate8       # iterate
+        utils_entries[16] = self._utils_iterate_origin8
+        ansi_math = [math.atan, math.atan2, math.ceil, math.cos,
+                     math.exp, math.fabs, math.floor, math.fmod,
+                     math.hypot, math.log, math.log10, math.pow,
+                     math.sin, math.sqrt, math.tan]
+        for j, f in enumerate(ansi_math):
+            utils_entries[26 + j] = self._utils_ansi_math(f, 26 + j)
+        utils_entries[41] = self._utils_ansi_sprintf
+        utils_entries[42] = self._utils_ansi_strcpy
+        utils_entries[43] = self._utils_ansi_math(math.asin, 43)
+        utils_entries[44] = self._utils_ansi_math(math.acos, 44)
         self.utils_addr = self._table(utils_entries)
         self.basic_suite_addr = self._table([
             self._cb_acquire_suite,
@@ -265,14 +291,24 @@ class NativeAEHost:
         # PF Param Utils Suite: recording stubs (add_param is inter)
         reg([("PF Param Utils Suite", 1), ("PF Param Utils Suite", 3)],
             [self._stub(f"ParamUtils[{i}]") for i in range(8)])
-        # PF Iterate suites: entry 0 = iterate over worlds
-        reg([("PF Iterate Suite", 1), ("PF Iterate Suite", 2)],
+        # PF Iterate suites: entry 0 = iterate over worlds.
+        # Suite name strings are case-sensitive and inconsistent
+        # in the SDK: "PF Iterate8 Suite" (capital I) but
+        # "PF iterate16 Suite" / "PF iterateFloat Suite"
+        # (lowercase i).  The earlier invented names meant a
+        # real guest (MSX1PaletteQuantizer, PF_Iterate8Suite2)
+        # could not acquire the suite at all.  Legacy invented
+        # names stay as aliases for our own samples.
+        reg([("PF Iterate8 Suite", 1), ("PF Iterate8 Suite", 2),
+             ("PF Iterate Suite", 1), ("PF Iterate Suite", 2)],
             [self._suite_iterate8] + [self._stub(f"Iterate[{i}]")
                                       for i in range(1, 6)])
-        reg([("PF Iterate Float Suite", 1)],
+        reg([("PF iterateFloat Suite", 1), ("PF iterateFloat Suite", 2),
+             ("PF Iterate Float Suite", 1)],
             [self._suite_iterate_float] +
             [self._stub(f"IterateFloat[{i}]") for i in range(1, 4)])
-        reg([("PF Iterate 16 Suite", 1), ("PF Iterate 16 Suite", 2)],
+        reg([("PF iterate16 Suite", 1), ("PF iterate16 Suite", 2),
+             ("PF Iterate 16 Suite", 1), ("PF Iterate 16 Suite", 2)],
             [self._suite_iterate16] +
             [self._stub(f"Iterate16[{i}]") for i in range(1, 4)])
         # AEGP Memory Suite: new/free/lock/unlock/size/resize handle
@@ -567,12 +603,56 @@ class NativeAEHost:
         _w(self.mem, cpu.arg(1), "<Q", w["data"])
         cpu.set_return(0)
 
+    # PF_UtilCallbacks implemented entries --------------------------------
+    def _utils_ansi_math(self, f, index):
+        def fn(cpu):
+            self.utils_calls.append(index)
+            args = [self.rt._farg(cpu, 0)]
+            if f in (math.atan2, math.fmod, math.hypot, math.pow):
+                args.append(self.rt._farg(cpu, 1))
+            try:
+                val = f(*args)
+            except (ValueError, OverflowError):
+                val = float("nan")
+            self.rt._fret(cpu, val)
+        return fn
+
+    def _utils_ansi_sprintf(self, cpu):
+        self.utils_calls.append(41)
+        text = self.rt.format_guest(self.rt.cstr(cpu.arg(1)), cpu, first=2)
+        raw = text.encode("utf-8", "replace")
+        self.mem.write(cpu.arg(0), raw + b"\0")
+        cpu.set_return(len(raw))
+
+    def _utils_ansi_strcpy(self, cpu):
+        self.utils_calls.append(42)
+        raw = self.rt.cstr(cpu.arg(1)).encode("utf-8", "replace")
+        self.mem.write(cpu.arg(0), raw + b"\0")
+        cpu.set_return(cpu.arg(0))
+
+    def _utils_iterate8(self, cpu):
+        # utils->iterate has the suite iterate signature.
+        self.utils_calls.append(11)
+        self._iterate(cpu, 4)
+
+    def _utils_iterate_origin8(self, cpu):
+        # iterate_origin(in_data, base, final, srcP, areaP, originP,
+        # refconP, fn, dstP): origin shifts src coords vs dst coords.
+        self.utils_calls.append(16)
+        self._iterate(cpu, 4, origin_p=cpu.arg(5), arg_shift=1)
+
     # iterate suites -----------------------------------------------------
-    def _iterate(self, cpu, pixel_size):
+    def _iterate(self, cpu, pixel_size, origin_p=0, arg_shift=0):
         # iterate(in_data, base, final, srcP, areaP, refconP, fn, dstP)
+        # With arg_shift=1 the origin variant inserts originP after
+        # areaP.  Source reads clip to the src world bounds.
         src = self._world_fields(cpu.arg(3))
-        area_p, refcon, fn = cpu.arg(4), cpu.arg(5), cpu.arg(6)
-        dst = self._world_fields(cpu.arg(7))
+        area_p = cpu.arg(4)
+        refcon, fn = cpu.arg(5 + arg_shift), cpu.arg(6 + arg_shift)
+        dst = self._world_fields(cpu.arg(7 + arg_shift))
+        ox = oy = 0
+        if origin_p:
+            ox, oy = struct.unpack("<ii", self.mem.read(origin_p, 8))
         if area_p:
             x0, y0, x1, y1 = struct.unpack(
                 "<iiii", self.mem.read(area_p, 16))
@@ -581,8 +661,11 @@ class NativeAEHost:
         in_px = self.rt.alloc(pixel_size, 16)
         out_px = self.rt.alloc(pixel_size, 16)
         for y in range(max(y0, 0), min(y1, dst["height"])):
+            sy = min(max(y - oy, 0), max(src["height"] - 1, 0))
             for x in range(max(x0, 0), min(x1, dst["width"])):
-                s_off = src["data"] + y * src["rowbytes"] + x * pixel_size
+                sx = min(max(x - ox, 0), max(src["width"] - 1, 0))
+                s_off = src["data"] + sy * src["rowbytes"] \
+                    + sx * pixel_size
                 self.mem.write(in_px, self.mem.read(s_off, pixel_size))
                 self.mem.write(out_px, self.mem.read(s_off, pixel_size))
                 err = self.rt.call_guest(fn, [refcon, x, y, in_px, out_px])
@@ -925,7 +1008,21 @@ class NativeAEHost:
         """pixels: list of (a,r,g,b) floats, or bytes for 8bpc ARGB.
         Returns output in the same form.  SmartFX effects
         (PF_OutFlag2_SUPPORTS_SMART_RENDER, 1<<10) go through
-        smart_render instead of the legacy sequence."""
+        smart_render instead of the legacy sequence.
+
+        A guest that does not declare FLOAT_COLOR_AWARE (1<<12)
+        is an 8bpc effect: the real host converts the frame to
+        8bpc for it instead of handing it float pixels it would
+        misread as bytes (MSX1PaletteQuantizer declares SmartFX
+        + threaded rendering only)."""
+        if float_pixels and hasattr(self, "global_out_flags2") \
+                and not (self.global_out_flags2
+                         & pf_abi.PF_OUT_FLAG2["FLOAT_COLOR_AWARE"]):
+            raw = bytes(max(0, min(255, round(c * 255)))
+                        for p in pixels for c in p)
+            out = self.render(raw, width, height, float_pixels=False)
+            return [tuple(out[i + j] / 255.0 for j in range(4))
+                    for i in range(0, len(out), 4)]
         if getattr(self, "global_out_flags2", 0) & pf_abi.PF_OUT_FLAG2[
                 "SUPPORTS_SMART_RENDER"]:
             return self.smart_render(pixels, width, height, float_pixels)

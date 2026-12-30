@@ -219,5 +219,96 @@ class TestWideCharToMultiByte(unittest.TestCase):
         self.assertEqual(rt.mem.read(dst, 6), b"A\0B\0\0C")
 
 
+class TestMsx1Regressions(unittest.TestCase):
+    """Host defects measured with the real MSX1PaletteQuantizer
+    .aex (MIT, v0.8b; binary not in repo): iterate suite name,
+    PF_SPRINTF utils entry, float math stubs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._td = tempfile.TemporaryDirectory()
+        cls.pe_path = build_sample_pe.build(cls._td.name)
+        if cls.pe_path is None:
+            raise unittest.SkipTest("clang/ld.lld unavailable (not-run)")
+        with open(cls.pe_path, "rb") as f:
+            cls.pe_data = f.read()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._td.cleanup()
+
+    def _host(self):
+        rt = PERuntime()
+        rt.load_pe(self.pe_data)
+        return rt, NativeAEHost(rt, rt.resolve_export("EffectMain"))
+
+    def test_iterate_suite_names(self):
+        _rt, host = self._host()
+        for name, version in [("PF Iterate8 Suite", 1),
+                              ("PF Iterate8 Suite", 2),
+                              ("PF iterate16 Suite", 1),
+                              ("PF iterate16 Suite", 2),
+                              ("PF iterateFloat Suite", 1),
+                              ("PF iterateFloat Suite", 2)]:
+            self.assertIn((name, version), host._suites)
+
+    def test_utils_ansi_sprintf_and_math(self):
+        import math as _math
+        import struct as _struct
+        rt, host = self._host()
+
+        def utils_fn(index):
+            return _struct.unpack(
+                "<Q", rt.mem.read(host.utils_addr + index * 8, 8))[0]
+
+        buf = rt.alloc(128, 16)
+        fmt = rt.alloc_bytes(b"MSX1 v%d %.1f\0")
+        n = rt.call_guest(utils_fn(41), [buf, fmt, 8, 0.5])
+        self.assertEqual(rt.cstr(buf), "MSX1 v8 0.5")
+        self.assertEqual(n, len("MSX1 v8 0.5"))
+        # ansi.cos is index 29; double in xmm0, bits back in rax
+        bits = rt.call_guest(utils_fn(29), [0.0])
+        self.assertEqual(
+            _struct.unpack("<d", _struct.pack("<Q", bits))[0], 1.0)
+        bits = rt.call_guest(utils_fn(37), [2.0, 10.0])  # ansi.pow
+        self.assertEqual(
+            _struct.unpack("<d", _struct.pack("<Q", bits))[0], 1024.0)
+        self.assertEqual(_math.cos(0.0), 1.0)
+
+    def test_float_math_stubs_read_float32(self):
+        import struct as _struct
+        rt = PERuntime()
+        cpu = rt.cpu
+        # floorf(16.5f) must be 16, not floor of the double whose
+        # bits are the float32 pattern (~0).
+        cpu.xmm[0] = _struct.unpack("<I", _struct.pack("<f", 16.5))[0]
+        rt._stubs["floorf"](cpu)
+        self.assertEqual(
+            _struct.unpack("<f", _struct.pack(
+                "<I", cpu.xmm[0] & 0xFFFFFFFF))[0], 16.0)
+        cpu.xmm[0] = _struct.unpack("<I", _struct.pack("<f", 2.5))[0]
+        rt._stubs["roundf"](cpu)   # C round: half away from zero
+        self.assertEqual(
+            _struct.unpack("<f", _struct.pack(
+                "<I", cpu.xmm[0] & 0xFFFFFFFF))[0], 3.0)
+        cpu.xmm[0] = _struct.unpack("<I", _struct.pack("<f", 2.0))[0]
+        cpu.xmm[1] = _struct.unpack("<I", _struct.pack("<f", 10.0))[0]
+        rt._stubs["powf"](cpu)
+        self.assertEqual(
+            _struct.unpack("<f", _struct.pack(
+                "<I", cpu.xmm[0] & 0xFFFFFFFF))[0], 1024.0)
+
+    def test_missing_import_stubs_present(self):
+        rt = PERuntime()
+        for name in ("DisableThreadLibraryCalls",
+                     "_initialize_onexit_table",
+                     "_register_onexit_function",
+                     "_execute_onexit_table", "_cexit",
+                     "__stdio_common_vsprintf",
+                     "__std_type_info_destroy_list", "_seh_filter_dll",
+                     "?_Random_device@std@@YAIXZ", "strncpy_s"):
+            self.assertIn(name, rt._stubs, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
