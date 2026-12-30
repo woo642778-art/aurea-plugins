@@ -96,8 +96,25 @@ Coverage (see SUPPORTED for the enumerated list):
 
   * XSAVE/XSAVEOPT/XSAVEC/XSAVES + XRSTOR/XRSTORS (standard and
     compacted formats, components x87/SSE/AVX/opmask/ZMM_Hi256/
-    Hi16_ZMM; supervisor components are empty, IA32_XSS = 0),
+    Hi16_ZMM/XTILECFG/XTILEDATA; supervisor components are empty,
+    IA32_XSS = 0; XCR0 = 0x600E7, full standard area 10688 bytes
+    with XTILECFG 64B @2432 and XTILEDATA 8192B @2496 -- no
+    PKRU/CET/HDC components exist here, so the tile offsets are
+    lower than Sapphire Rapids', and CPUID leaf D reports these),
     MOVNTI/MOVDIRI/MOVDIR64B/ENQCMD(S) stores, RDPID.
+  * AMX-TILE/AMX-INT8/AMX-BF16 (palette 1: tmm0-7, 16 rows x 64B):
+    LDTILECFG/STTILECFG/TILERELEASE/TILEZERO, TILELOADD/
+    TILELOADDT1/TILESTORED (SIB base+disp = row 0, scaled index =
+    stride, restartable via TILECFG.start_row on a row fault),
+    TDPBSSD/TDPBSUD/TDPBUSD/TDPBUUD and TDPBF16PS (two FP32
+    partial sums, DAZ/FTZ, RNE per FMA step, MXCSR untouched).
+    Invalid palette/shape/reserved config -> Trap("gp"), bad
+    shape/distinctness/unconfigured tile -> Trap("ud"), and
+    IA32_XFD[18] (modelled in .xfd, CPUID leaf D.1 EAX.4) blocks
+    tile-data instructions with Trap("nm") + .xfd_err, except
+    LDTILECFG/TILERELEASE/STTILECFG which never raise #NM.
+    CPUID advertises AMX-BF16/TILE/INT8 (7.0 EDX.22/24/25) and
+    the tile/TMUL leaves 1DH/1EH.
   * AVX512DQ range/reduce/fixupimm/fpclass/getmant (packed and
     scalar ps/pd/ss/sd, imm8 controls honoured), vrcp14/vrsqrt14
     ps/pd/ss/sd (exact-rounded results, inside the architectural
@@ -105,17 +122,24 @@ Coverage (see SUPPORTED for the enumerated list):
     approximation, same policy as the FP16 rcp/rsqrt).
 
 NOT supported (raise UnsupportedOpcode with byte+RIP, or Trap):
-  AMX (tile register file + palette config + XSAVE components
-  17/18 + the tdp*/tile instruction family is a new architectural
-  state block, not a subset of the vector core; advertising any
-  AMX bit without it would send guests into UnsupportedOpcode),
-  AVX10 as an advertised feature (leaf 0x24 / 7.1 EDX.19: the
-  converged-ISA contract is wider than the implemented subset --
-  e.g. AVX10.2 conversions/minmax -- so it stays unadvertised
-  even though the SM4 EVEX forms that AVX10 gates execute),
-  CET as an advertised feature (endbr64/incsspq execute as nops
-  and rdsspq reads 0, but there is no shadow stack or IBT
-  enforcement to advertise CET-SS/CET-IBT against),
+  AMX-FP16 (7.1 EAX.21, TDPFP16PS), AMX-COMPLEX (7.1 EDX.8),
+  AMX-FP8/TRANSPOSE/TF32/AVX512/MOVRS (leaf 1EH.1 discrete
+  flags) and ACE palette 2: none implemented, none advertised;
+  only the Sapphire Rapids AMX-TILE/INT8/BF16 set above runs.
+  AVX10 as an advertised feature: CPUID 7.1 EDX.19 and leaf 24H
+  (version in 24.0 EBX, discrete flags in 24.1) stay clear/zero
+  because the converged-ISA contract is wider than the
+  implemented subset -- AVX10.1 requires the full AVX-512 set at
+  128/256/512 without VL gating plus its own additions, and
+  AVX10.2 adds conversions/minmax and more -- so advertising it
+  would send guests into UnsupportedOpcode even though some
+  AVX10-gated forms (the SM4 EVEX forms) execute.
+  CET as an advertised feature: CET-SS (7.0 ECX.7) needs a real
+  shadow stack (WRSS/WRUSSD, INCSSP/RDSSPQ state, CET_U/CET_S
+  XSAVE components 11/12 and their MSRs) and CET-IBT (7.0
+  EDX.20) needs indirect-branch tracking against ENDBR; here
+  endbr64/incsspq execute as nops and rdsspq reads 0 with no
+  enforcement behind them, so both bits stay clear.
   RTM/HLE (xbegin/xabort),
   EVEX converts outside the implemented subset, far
   call/jmp/ret, IN/OUT, privileged ops, MMX register file as such
@@ -162,7 +186,11 @@ SUPPORTED = (
     "prefetch/clflush/fences (nop)", "ldmxcsr/stmxcsr",
     "fxsave/fxrstor (xmm area)", "xgetbv (XCR0 / XCR0|XSS)",
     "xsave/xsaveopt/xsavec/xsaves + xrstor/xrstors "
-    "(standard+compacted, 2432B full area)",
+    "(standard+compacted, 10688B full area, XFD modelled)",
+    "AMX-TILE ldtilecfg/sttilecfg/tilerelease/tilezero "
+    "tileloadd/tileloadt1/tilestored (palette 1, tmm0-7)",
+    "AMX-INT8 tdpbssd/tdpbsud/tdpbusd/tdpbuud",
+    "AMX-BF16 tdpbf16ps (DAZ/FTZ RNE partial sums)",
     "movnti/movdiri/movdir64b/enqcmd/enqcmds stores", "rdpid",
     "int3/ud2/int/hlt/div0 -> Trap",
     # SSE
@@ -406,6 +434,19 @@ class X86Min:
         self._ymm = [0] * 16
         self._zmm = [0] * 32      # AVX-512; low 256 of 0-15 sync _ymm
         self.k = [0] * 8          # AVX-512 mask registers (64-bit)
+        # AMX tile state (palette 1): TILECFG + tmm0-7, each tile
+        # 16 rows of 64 bytes.  Palette 0 is the INIT state.
+        self.tile_palette = 0
+        self.tile_start_row = 0
+        self.tile_rows = [0] * 8
+        self.tile_colsb = [0] * 8
+        self.tmm = [bytearray(1024) for _ in range(8)]
+        # IA32_XFD / IA32_XFD_ERR model: only bits 17/18 exist
+        # here.  The host (acting as OS) may set .xfd to keep tile
+        # data from the guest; default 0 = AMX fully enabled, in
+        # step with XCR0 bits 17/18 being set in xgetbv.
+        self.xfd = 0
+        self.xfd_err = 0
         self.st = []              # x87 stack, st[0] is top
         self.fpu_cw = 0x037F
         self.fpu_sw = 0
@@ -1750,10 +1791,26 @@ class X86Min:
             raise Trap("ud0/ud1", start)
         if op2 == 0x05:
             raise Trap("syscall", start)
-        if op2 in (0x06, 0x08, 0x09, 0x30, 0x37):   # clts/invd/wbinvd/wrmsr
+        if op2 in (0x06, 0x08, 0x09, 0x37):   # clts/invd/wbinvd/getsec
+            return
+        if op2 == 0x30:                   # wrmsr stub (XFD MSRs live)
+            msr = reg["rcx"] & 0xFFFFFFFF
+            val = (reg["rax"] & 0xFFFFFFFF) | \
+                ((reg["rdx"] & 0xFFFFFFFF) << 32)
+            if msr == 0x1C4:              # IA32_XFD
+                self.xfd = val & (3 << 17)
+            elif msr == 0x1C5:            # IA32_XFD_ERR
+                self.xfd_err = val & (3 << 17)
             return
         if op2 in (0x32, 0x33):           # rdmsr/rdpmc stub
-            reg["rax"] = reg["rdx"] = 0
+            msr = reg["rcx"] & 0xFFFFFFFF
+            val = 0
+            if op2 == 0x32 and msr == 0x1C4:
+                val = self.xfd
+            elif op2 == 0x32 and msr == 0x1C5:
+                val = self.xfd_err
+            reg["rax"] = val & 0xFFFFFFFF
+            reg["rdx"] = (val >> 32) & 0xFFFFFFFF
             return
         if op2 in (0x20, 0x21):           # mov r64, cr/dr
             ridx, is_reg, rmv = decode()
@@ -1781,7 +1838,7 @@ class X86Min:
                     # ECX=0: XCR0; ECX=1: XCR0 | IA32_XSS (XSS=0)
                     if reg["rcx"] & 0xFFFFFFFF not in (0, 1):
                         raise Trap("gp", start)
-                    reg["rax"] = 0xE7              # x87+SSE+AVX+opmask+ZMM
+                    reg["rax"] = 0x600E7           # + XTILECFG/XTILEDATA (17/18)
                     reg["rdx"] = 0
                 elif digit == 7 and rmv == 1:     # rdtscp
                     self._tsc = max(self._tsc + 1000,
@@ -1862,11 +1919,15 @@ class X86Min:
     # features are advertised so guests do not needlessly fall
     # back.  System bits with no user-mode meaning here (MSR, PAE,
     # APIC, SEP, ...) are clear.  OSXSAVE is set (xgetbv reports
-    # XCR0=0xE7) and XSAVE is implemented for the standard-format
-    # components x87/SSE/AVX/opmask/ZMM_Hi256/Hi16_ZMM.
+    # XCR0=0x600E7) and XSAVE is implemented for the standard-
+    # format components x87/SSE/AVX/opmask/ZMM_Hi256/Hi16_ZMM/
+    # XTILECFG/XTILEDATA.  CET-SS (7.0 ECX.7), CET-IBT (7.0
+    # EDX.20), AVX10 (7.1 EDX.19 + leaf 24H) and AMX-FP16 (7.1
+    # EAX.21) / AMX-COMPLEX (7.1 EDX.8) stay clear: see the
+    # module docstring for exactly what is missing behind each.
     _CPUID = {
         # (leaf, subleaf): (eax, ebx, ecx, edx)
-        (0, 0): (7, 0x756E6547, 0x6C65746E, 0x49656E69),  # GenuineIntel
+        (0, 0): (0x1E, 0x756E6547, 0x6C65746E, 0x49656E69),  # GenuineIntel
         (1, 0): (
             0x000906E9, 0x00020800,
             # SSE3 PCLMULQDQ SSSE3 FMA CMPXCHG16B SSE4.1 SSE4.2
@@ -1894,28 +1955,45 @@ class X86Min:
             (1 << 1) | (1 << 6) | (1 << 8) | (1 << 9) | (1 << 10)
             | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 22)
             | (1 << 27) | (1 << 28) | (1 << 29),
-            (1 << 8) | (1 << 23)),          # VP2INTERSECT FP16
+            # VP2INTERSECT AMX-BF16 FP16 AMX-TILE AMX-INT8
+            (1 << 8) | (1 << 22) | (1 << 23) | (1 << 24)
+            | (1 << 25)),
         (7, 1): (
             # SHA512 SM3 SM4 AVX-VNNI AVX512-BF16
             (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5),
             0, 0,
             1 << 4),                        # AVX-VNNI-INT8
-        # XSAVE enumeration: XCR0 valid 0xE7, standard-format area
-        # 2432 bytes (legacy 512 + header 64 + AVX 256 @576 +
-        # opmask 64 @832 + ZMM_Hi256 512 @896 + Hi16_ZMM 1024
-        # @1408).  Component subleaves are the component numbers
-        # (bit positions): AVX=2, opmask=5, ZMM_Hi256=6,
-        # Hi16_ZMM=7 (3/4 are the absent MPX components).
-        # Subleaf 1: XSAVEOPT/XSAVEC/XGETBV-ECX1/XSAVES, compacted
-        # area size for XCR0|XSS in EBX, IA32_XSS valid bits (0)
-        # in ECX:EDX.
-        (0xD, 0): (0xE7, 2432, 2432, 0),
-        (0xD, 1): ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3),
-                   2432, 0, 0),
+        # XSAVE enumeration: XCR0 valid 0x600E7, standard-format
+        # area 10688 bytes (legacy 512 + header 64 + AVX 256 @576
+        # + opmask 64 @832 + ZMM_Hi256 512 @896 + Hi16_ZMM 1024
+        # @1408 + XTILECFG 64 @2432 + XTILEDATA 8192 @2496; the
+        # tile offsets sit right after Hi16_ZMM because the
+        # PKRU/CET/HDC components Sapphire Rapids interleaves
+        # there do not exist here).  Component subleaves are the
+        # component numbers (bit positions): AVX=2, opmask=5,
+        # ZMM_Hi256=6, Hi16_ZMM=7, XTILECFG=17, XTILEDATA=18
+        # (3/4 are the absent MPX components).  Subleaf 1:
+        # XSAVEOPT/XSAVEC/XGETBV-ECX1/XSAVES/XFD, compacted area
+        # size for XCR0|XSS in EBX (also 10688: every component
+        # size is a multiple of 64 and the standard offsets are
+        # already packed), IA32_XSS valid bits (0) in ECX:EDX.
+        (0xD, 0): (0x600E7, 10688, 10688, 0),
+        (0xD, 1): ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3)
+                   | (1 << 4), 10688, 0, 0),
         (0xD, 2): (256, 576, 0, 0),         # AVX component
         (0xD, 5): (64, 832, 0, 0),          # opmask
         (0xD, 6): (512, 896, 0, 0),         # ZMM_Hi256
         (0xD, 7): (1024, 1408, 0, 0),       # Hi16_ZMM
+        (0xD, 17): (64, 2432, 0, 0),        # XTILECFG
+        (0xD, 18): (8192, 2496, 0, 0),      # XTILEDATA
+        # AMX tile information (1DH) + TMUL information (1EH):
+        # palette 1 = 8 tiles of 16 rows x 64B (1024B per tile,
+        # 8192B total); TMUL max K 16, max N 64 column bytes.
+        # Leaf 1EH subleaf 1 (discrete AMX flags) is all zero:
+        # no AMX-FP8/TRANSPOSE/TF32/AVX512/MOVRS.
+        (0x1D, 0): (1, 0, 0, 0),
+        (0x1D, 1): (8192 | (1024 << 16), 64 | (8 << 16), 16, 0),
+        (0x1E, 0): (0, 16 | (64 << 8), 0, 0),
         (0x80000000, 0): (0x80000001, 0, 0, 0),
         (0x80000001, 0): (
             0, 0,
@@ -1930,7 +2008,7 @@ class X86Min:
         # and 0xD enumerate by ECX (unknown subleaf -> zeros,
         # except leaf 7 subleaf > max repeats subleaf 0 EAX=1
         # semantics are not modelled: zeros are the safe answer)
-        if leaf in (7, 0xD):
+        if leaf in (7, 0xD, 0x1D, 0x1E):
             vals = self._CPUID.get((leaf, sub), (0, 0, 0, 0))
         else:
             vals = self._CPUID.get((leaf, 0), (0, 0, 0, 0))
@@ -1939,8 +2017,11 @@ class X86Min:
 
     # XSAVE extended components: (bit, size, standard offset).
     # Component numbers are the XCR0 bit positions.
+    _XCR0_VALID = 0x600E7
+    _XSAVE_SIZE = 10688
     _XSAVE_COMPONENTS = ((0x04, 256, 576), (0x20, 64, 832),
-                         (0x40, 512, 896), (0x80, 1024, 1408))
+                         (0x40, 512, 896), (0x80, 1024, 1408),
+                         (1 << 17, 64, 2432), (1 << 18, 8192, 2496))
 
     def _xsave_component_bytes(self, bit):
         if bit == 0x04:                     # AVX ymm upper halves
@@ -1957,14 +2038,18 @@ class X86Min:
                 ((self._zmm[i] >> 256)
                  & ((1 << 256) - 1)).to_bytes(32, "little")
                 for i in range(16))
-        self._sync_zmm_in()                 # Hi16_ZMM zmm16-31
-        return b"".join(self._zmm[16 + i].to_bytes(64, "little")
-                        for i in range(16))
+        if bit == 0x80:                     # Hi16_ZMM zmm16-31
+            self._sync_zmm_in()
+            return b"".join(self._zmm[16 + i].to_bytes(64, "little")
+                            for i in range(16))
+        if bit == 1 << 17:                  # XTILECFG
+            return self._tile_cfg_bytes()
+        return b"".join(bytes(t) for t in self.tmm)  # XTILEDATA
 
     def _xsave_area(self, mask, compacted=False):
-        """XSAVE area for the components in mask & 0xE7.
+        """XSAVE area for the components in mask & 0x600E7.
 
-        Standard format: the full 2432-byte area, unrequested
+        Standard format: the full 10688-byte area, unrequested
         components zero-filled and clear in XSTATE_BV, XCOMP_BV 0.
         Compacted format (XSAVEC/XSAVES): only the requested
         extended components, packed in component order from offset
@@ -1977,8 +2062,12 @@ class X86Min:
         always written and set in XSTATE_BV (the hardware
         init-state omission is an optimisation XRSTOR does not
         require).  In compacted form MXCSR is written only with
-        the SSE component, as on hardware."""
-        mask &= 0xE7
+        the SSE component, as on hardware.  A tile component
+        whose IA32_XFD bit is set saves as its init state: zero
+        bytes and clear in XSTATE_BV (its compacted slot, named
+        by XCOMP_BV, is still present)."""
+        mask &= self._XCR0_VALID
+        bv = mask & ~self.xfd
         offsets = {}
         if compacted:
             pos = 576
@@ -1990,7 +2079,7 @@ class X86Min:
         else:
             offsets = {bit: std for bit, _size, std
                        in self._XSAVE_COMPONENTS}
-            area = bytearray(2432)
+            area = bytearray(self._XSAVE_SIZE)
         if mask & 1:                        # x87
             struct.pack_into("<HH", area, 0, self.fpu_cw,
                              self.fpu_sw)
@@ -2001,18 +2090,18 @@ class X86Min:
                 area[160 + i * 16:176 + i * 16] = \
                     (self._ymm[i] & ((1 << 128) - 1)).to_bytes(
                         16, "little")
-        struct.pack_into("<Q", area, 512, mask)   # XSTATE_BV
+        struct.pack_into("<Q", area, 512, bv)     # XSTATE_BV
         if compacted:
             struct.pack_into("<Q", area, 520,
                              mask | (1 << 63))    # XCOMP_BV
         for bit, size, _std in self._XSAVE_COMPONENTS:
-            if mask & bit:
+            if bv & bit:
                 off = offsets[bit]
                 area[off:off + size] = \
                     self._xsave_component_bytes(bit)
         return bytes(area)
 
-    def _xrstor_area(self, area, mask):
+    def _xrstor_area(self, area, mask, start=0):
         """Restore components in mask: those set in XSTATE_BV are
         loaded, those clear go to their init state (zero,
         MXCSR/FPU defaults).  XCOMP_BV[63] selects the compacted
@@ -2022,8 +2111,9 @@ class X86Min:
         SSE or AVX is requested, compacted form only with SSE
         (initialised to 0x1F80 when SSE is requested but clear
         in XSTATE_BV)."""
-        mask &= 0xE7
-        bv = struct.unpack_from("<Q", area, 512)[0] & 0xE7
+        mask &= self._XCR0_VALID
+        bv = struct.unpack_from("<Q", area, 512)[0] & \
+            self._XCR0_VALID
         xcomp = struct.unpack_from("<Q", area, 520)[0]
         compacted = bool(xcomp >> 63)
         offsets = {}
@@ -2042,6 +2132,16 @@ class X86Min:
                 off = offsets[bit]
                 return area[off:off + size]
             return bytes(size)
+
+        # An invalid XTILECFG in the area faults (#GP) before any
+        # component is restored, as LDTILECFG would reject it.
+        tile_cfg = None
+        if mask & (1 << 17):
+            if bv & (1 << 17) and (1 << 17) in offsets:
+                tile_cfg = self._tile_cfg_parse(
+                    comp(1 << 17, 64), start)
+            else:
+                tile_cfg = (0, 0, [0] * 8, [0] * 8)
 
         if mask & 1:
             if bv & 1:
@@ -2091,13 +2191,23 @@ class X86Min:
             for i in range(16):
                 self._zmm[16 + i] = int.from_bytes(
                     data[i * 64:64 + i * 64], "little")
+        if tile_cfg is not None:
+            (self.tile_palette, self.tile_start_row,
+             self.tile_rows, self.tile_colsb) = tile_cfg
+            if self.tile_palette == 0:
+                for t in self.tmm:
+                    t[:] = bytes(1024)
+        if mask & (1 << 18):
+            data = comp(1 << 18, 8192)
+            for i in range(8):
+                self.tmm[i][:] = data[i * 1024:(i + 1) * 1024]
 
     def _xrstor_from(self, addr, mask, start,
                      require_compacted=False):
         """XRSTOR/XRSTORS from guest memory: read the legacy
         region + header first, then only the extended bytes the
         header layout actually spans (a compacted partial area
-        may be far smaller than 2432 bytes)."""
+        may be far smaller than 10688 bytes)."""
         head = self.read(addr, 576)
         xcomp = struct.unpack_from("<Q", head, 520)[0]
         if require_compacted and not xcomp >> 63:
@@ -2107,12 +2217,12 @@ class X86Min:
                              in self._XSAVE_COMPONENTS
                              if xcomp & bit)
         else:
-            size = 2432
+            size = self._XSAVE_SIZE
         area = head if size <= 576 else \
             head + self.read(addr + 576, size - 576)
-        if len(area) < 2432:
-            area = area + bytes(2432 - len(area))
-        self._xrstor_area(area, mask)
+        if len(area) < self._XSAVE_SIZE:
+            area = area + bytes(self._XSAVE_SIZE - len(area))
+        self._xrstor_area(area, mask, start)
 
     # ---- SSE / AVX ---------------------------------------------------------
     @staticmethod
@@ -8030,6 +8140,13 @@ class X86Min:
         op = self._fetch1()
         vex = {"L": vex_l, "vvvv": vvvv, "W": w_bit}
         bits3 = (r_bit, x_bit, b_bit)
+        if map_ == 0x38 and op in (0x49, 0x4B, 0x5C, 0x5E):
+            if self._exec_amx(prefix, op, bits3, w_bit, vex_l,
+                              vvvv, seg_base, addr32, start):
+                return
+            raise UnsupportedOpcode(
+                op, start, f"VEX AMX-adjacent map 38 op {op:02x} "
+                f"pp {pp} (unadvertised AMX extension)")
         if map_ == 0x38 and op in (0x90, 0x91, 0x92, 0x93) \
                 and prefix == 0x66:
             if self._exec_gather_vex(op, bits3, w_bit, vex_l, vvvv,
@@ -8094,6 +8211,312 @@ class X86Min:
             result = self._vnni_dot(acc, src1, src2, width, kind,
                                     op in (0x51, 0x53))
         self._ymm[ridx] = result & ((1 << width) - 1)
+        return True
+
+    # ---- AMX tile instructions -------------------------------------------
+    def _tile_cfg_bytes(self):
+        """TILECFG in the 64-byte LDTILECFG/STTILECFG/XSAVE format:
+        palette, start_row, reserved, colsb[8] u16 @16, reserved,
+        rows[8] @48, reserved.  Palette 0 stores all zeros."""
+        if self.tile_palette == 0:
+            return bytes(64)
+        buf = bytearray(64)
+        buf[0] = self.tile_palette
+        buf[1] = self.tile_start_row & 0xFF
+        for i in range(8):
+            struct.pack_into("<H", buf, 16 + 2 * i, self.tile_colsb[i])
+            buf[48 + i] = self.tile_rows[i]
+        return bytes(buf)
+
+    @staticmethod
+    def _tile_cfg_parse(buf, start):
+        """Validate a 64-byte tile config; returns (palette,
+        start_row, rows, colsb).  Palette 0 ignores every other
+        byte (INIT state).  Palette 1: reserved bytes zero, each
+        tile rows<=16 and colsb<=64, rows/colsb both zero or both
+        nonzero.  Anything else is #GP, as on hardware."""
+        palette = buf[0]
+        if palette == 0:
+            return (0, 0, [0] * 8, [0] * 8)
+        if palette != 1 or any(buf[2:16]) or any(buf[32:48]) \
+                or any(buf[56:64]):
+            raise Trap("gp", start)
+        rows = [buf[48 + i] for i in range(8)]
+        colsb = [struct.unpack_from("<H", buf, 16 + 2 * i)[0]
+                 for i in range(8)]
+        for r, c in zip(rows, colsb):
+            if r > 16 or c > 64 or (r == 0) != (c == 0):
+                raise Trap("gp", start)
+        return (1, buf[1], rows, colsb)
+
+    def _tile_release(self):
+        self.tile_palette = 0
+        self.tile_start_row = 0
+        self.tile_rows = [0] * 8
+        self.tile_colsb = [0] * 8
+        for t in self.tmm:
+            t[:] = bytes(1024)
+
+    def _tile_check_data(self, start):
+        """IA32_XFD[18] blocks tile-data instructions with #NM
+        (and records the bit in IA32_XFD_ERR).  LDTILECFG,
+        STTILECFG and TILERELEASE never come through here."""
+        if self.xfd & (1 << 18):
+            self.xfd_err |= 1 << 18
+            raise Trap("nm", start)
+
+    def _tile_valid(self, t, start, colsb_dword=False):
+        if self.tile_palette != 1 or self.tile_rows[t] == 0:
+            raise Trap("ud", start)
+        if colsb_dword and self.tile_colsb[t] % 4:
+            raise Trap("ud", start)
+
+    @staticmethod
+    def _amx_f32_ftz(bits):
+        if (bits & 0x7F800000) == 0 and (bits & 0x7FFFFF):
+            return bits & 0x80000000
+        return bits
+
+    @staticmethod
+    def _amx_f32_val(bits):
+        """FP32 bits -> Python float with DAZ (denormal -> signed
+        zero), the TDPBF16PS input rule."""
+        if (bits & 0x7F800000) == 0 and (bits & 0x7FFFFF):
+            bits &= 0x80000000
+        return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+    @staticmethod
+    def _amx_f32_add(x_bits, y_bits):
+        """One TDPBF16PS FP32 add: RNE, DAZ in, FTZ out, NaN
+        quieted and propagated (x first), MXCSR untouched."""
+        from fractions import Fraction
+        for bits in (x_bits, y_bits):
+            if (bits & 0x7F800000) == 0x7F800000 and bits & 0x7FFFFF:
+                return bits | 0x400000
+        x = X86Min._amx_f32_val(x_bits)
+        y = X86Min._amx_f32_val(y_bits)
+        if math.isinf(x) or math.isinf(y):
+            if math.isinf(x) and math.isinf(y) and (x > 0) != (y > 0):
+                return 0xFFC00000
+            return x_bits if math.isinf(x) else y_bits
+        exact = Fraction(x) + Fraction(y)
+        neg_zero = x == 0 and y == 0 and \
+            math.copysign(1.0, x) < 0 and math.copysign(1.0, y) < 0
+        bits = X86Min._round_fraction_to_bits(
+            exact, 8, 23, neg_zero=neg_zero)
+        return X86Min._amx_f32_ftz(bits)
+
+    @staticmethod
+    def _amx_bf16_fma(acc_bits, a16, b16):
+        """One TDPBF16PS FMA step acc += bf16(a)*bf16(b): single
+        RNE rounding of the exact sum, DAZ in, FTZ out."""
+        from fractions import Fraction
+        a_bits, b_bits = a16 << 16, b16 << 16
+        for bits in (a_bits, b_bits, acc_bits):
+            if (bits & 0x7F800000) == 0x7F800000 and bits & 0x7FFFFF:
+                return bits | 0x400000
+        acc = X86Min._amx_f32_val(acc_bits)
+        fa = X86Min._amx_f32_val(a_bits)
+        fb = X86Min._amx_f32_val(b_bits)
+        if math.isinf(fa) or math.isinf(fb):
+            if fa == 0 or fb == 0:
+                return 0xFFC00000
+            prod_neg = (math.copysign(1.0, fa) < 0) != \
+                (math.copysign(1.0, fb) < 0)
+            if math.isinf(acc) and (acc > 0) == prod_neg:
+                return 0xFFC00000
+            return 0xFF800000 if prod_neg else 0x7F800000
+        if math.isinf(acc):
+            return acc_bits
+        exact = Fraction(acc) + Fraction(fa) * Fraction(fb)
+        prod_neg = (math.copysign(1.0, fa) < 0) != \
+            (math.copysign(1.0, fb) < 0)
+        neg_zero = acc == 0 and (fa == 0 or fb == 0) and \
+            math.copysign(1.0, acc) < 0 and prod_neg
+        bits = X86Min._round_fraction_to_bits(
+            exact, 8, 23, neg_zero=neg_zero)
+        return X86Min._amx_f32_ftz(bits)
+
+    def _exec_amx(self, prefix, op, bits3, w_bit, vex_l, vvvv,
+                  seg_base, addr32, start):
+        """AMX-TILE/INT8/BF16 (VEX.128 0F38 49/4B/5C/5E).
+        Returns False for encodings that are not these
+        instructions (e.g. TDPFP16PS, F2 5C), which stay
+        UnsupportedOpcode and unadvertised."""
+        r_bit, x_bit, b_bit = bits3
+        if op == 0x49:
+            kind = {0: "cfg", 0x66: "stcfg", 0xF2: "zero"}.get(prefix)
+        elif op == 0x4B:
+            kind = {0xF2: "load", 0x66: "loadt1",
+                    0xF3: "store"}.get(prefix)
+        elif op == 0x5C:
+            kind = "bf16" if prefix == 0xF3 else None
+        else:                             # 0x5E, all four pp forms
+            kind = {0: "buud", 0x66: "busd", 0xF3: "bsud",
+                    0xF2: "bssd"}[prefix]
+        if kind is None:
+            return False
+        if vex_l or w_bit or r_bit:
+            raise Trap("ud", start)
+        if kind in ("bf16", "buud", "busd", "bsud", "bssd"):
+            return self._exec_amx_tdp(kind, bits3, vvvv, start)
+        if vvvv != 0:                     # VEX.vvvv must be 1111b
+            raise Trap("ud", start)
+        if kind in ("load", "loadt1", "store"):
+            return self._exec_amx_ldst(kind, bits3, seg_base,
+                                       addr32, start)
+        # 0F38 49: LDTILECFG/STTILECFG (mem) and the mod=3 forms
+        # TILERELEASE (NP /0 rm0) / TILEZERO (F2, reg = tmm, rm0)
+        ridx, is_reg, rmv = self._decode_modrm(
+            r_bit, x_bit, b_bit, seg_base, addr32)
+        if kind == "zero":
+            if not is_reg or rmv != 0:
+                raise Trap("ud", start)
+            self._tile_valid(ridx, start)
+            self._tile_check_data(start)
+            self.tmm[ridx][:] = bytes(1024)
+            self.tile_start_row = 0
+            return True
+        if is_reg:
+            if kind == "cfg" and ridx == 0 and rmv == 0:
+                self._tile_release()      # TILERELEASE
+                return True
+            raise Trap("ud", start)
+        if ridx != 0:
+            raise Trap("ud", start)
+        if kind == "cfg":                 # LDTILECFG (never #NM)
+            cfg = self._tile_cfg_parse(self.read(rmv, 64), start)
+            (self.tile_palette, self.tile_start_row,
+             self.tile_rows, self.tile_colsb) = cfg
+            for t in self.tmm:
+                t[:] = bytes(1024)
+        else:                             # STTILECFG (never #NM)
+            self.write(rmv, self._tile_cfg_bytes())
+        return True
+
+    def _exec_amx_ldst(self, kind, bits3, seg_base, addr32, start):
+        """TILELOADD/TILELOADDT1/TILESTORED: SIB addressing where
+        base+disp is the row-0 address and the scaled index
+        register is the row stride (no index -> stride 0).  Rows
+        transfer from TILECFG.start_row; a fault mid-transfer
+        leaves start_row at the faulting row for restart."""
+        r_bit, x_bit, b_bit = bits3
+        modrm = self._fetch1()
+        mod, reg, rm = modrm >> 6, (modrm >> 3) & 7, modrm & 7
+        if mod == 3 or rm != 4:           # SIB form is mandatory
+            raise Trap("ud", start)
+        sib = self._fetch1()
+        scale, index, base = sib >> 6, (sib >> 3) & 7, sib & 7
+        stride = 0
+        if not (index == 4 and not x_bit):
+            stride = (self.reg[REGS[index | (x_bit << 3)]]
+                      << scale) & MASK64
+        if base == 5 and mod == 0:
+            membegin = self._fetch_int(4, signed=True) & MASK64
+        else:
+            membegin = self.reg[REGS[base | (b_bit << 3)]]
+            if mod == 1:
+                membegin += self._fetch_int(1, signed=True)
+            elif mod == 2:
+                membegin += self._fetch_int(4, signed=True)
+        membegin = (membegin + seg_base) & MASK64
+        if addr32:
+            membegin &= 0xFFFFFFFF
+        t = reg
+        self._tile_valid(t, start, colsb_dword=True)
+        rows, colsb = self.tile_rows[t], self.tile_colsb[t]
+        if self.tile_start_row >= rows:
+            raise Trap("ud", start)
+        self._tile_check_data(start)
+        first = self.tile_start_row
+        if kind != "store":
+            # zero_upper_rows(tdest, start): rows from the restart
+            # row up are cleared before loading (rows below it
+            # are preserved)
+            for r in range(first, 16):
+                self.tmm[t][r * 64:(r + 1) * 64] = bytes(64)
+        for r in range(first, rows):
+            addr = (membegin + r * stride) & MASK64
+            try:
+                if kind == "store":
+                    self.write(addr, bytes(
+                        self.tmm[t][r * 64:r * 64 + colsb]))
+                else:
+                    data = self.read(addr, colsb)
+                    self.tmm[t][r * 64:r * 64 + colsb] = data
+            except MemoryError:
+                self.tile_start_row = r
+                raise
+        self.tile_start_row = 0
+        return True
+
+    def _exec_amx_tdp(self, kind, bits3, vvvv, start):
+        """TDPBSSD/BSUD/BUSD/BUUD + TDPBF16PS: dest (ModRM.reg)
+        += src1 (ModRM.rm) x src2 (VEX.vvvv).  C is M x N dwords,
+        A is M rows of K dword groups, B is K rows of N dword
+        groups; each group is 4 bytes (INT8) or a BF16 pair."""
+        ridx, is_reg, rmv = self._decode_modrm(
+            bits3[0], bits3[1], bits3[2], 0, False)
+        if not is_reg:
+            raise Trap("ud", start)
+        dest, src1, src2 = ridx, rmv, vvvv
+        if dest == src1 or dest == src2 or src1 == src2:
+            raise Trap("ud", start)
+        for t in (dest, src1, src2):
+            self._tile_valid(t, start)
+        if self.tile_rows[src1] != self.tile_rows[dest] \
+                or self.tile_colsb[src1] % 4 \
+                or self.tile_colsb[src1] // 4 != self.tile_rows[src2] \
+                or self.tile_colsb[src2] != self.tile_colsb[dest] \
+                or self.tile_colsb[dest] % 4:
+            raise Trap("ud", start)
+        self._tile_check_data(start)
+        m_rows = self.tile_rows[dest]
+        k_groups = self.tile_colsb[src1] // 4
+        n_dwords = self.tile_colsb[dest] // 4
+        a_tile, b_tile, c_tile = (self.tmm[src1], self.tmm[src2],
+                                  self.tmm[dest])
+        out = [bytearray(64) for _ in range(16)]
+        for m in range(m_rows):
+            for n in range(n_dwords):
+                if kind == "bf16":
+                    # two partial sums (low/high BF16 of each
+                    # pair), k ascending, then temp0+temp1, then
+                    # + dest: each step its own RNE/DAZ/FTZ FMA
+                    temp = [0, 0]
+                    for k in range(k_groups):
+                        a_dword = struct.unpack_from(
+                            "<I", a_tile, m * 64 + 4 * k)[0]
+                        b_dword = struct.unpack_from(
+                            "<I", b_tile, k * 64 + 4 * n)[0]
+                        for half in (0, 1):
+                            temp[half] = self._amx_bf16_fma(
+                                temp[half],
+                                (a_dword >> (16 * half)) & 0xFFFF,
+                                (b_dword >> (16 * half)) & 0xFFFF)
+                    total = self._amx_f32_add(temp[0], temp[1])
+                    acc = struct.unpack_from(
+                        "<I", c_tile, m * 64 + 4 * n)[0]
+                    result = self._amx_f32_add(acc, total)
+                else:
+                    a_signed = kind in ("bssd", "bsud")
+                    b_signed = kind in ("bssd", "busd")
+                    total = struct.unpack_from(
+                        "<i", c_tile, m * 64 + 4 * n)[0]
+                    for k in range(k_groups):
+                        for j in range(4):
+                            av = a_tile[m * 64 + 4 * k + j]
+                            bv = b_tile[k * 64 + 4 * n + j]
+                            if a_signed and av >= 128:
+                                av -= 256
+                            if b_signed and bv >= 128:
+                                bv -= 256
+                            total += av * bv
+                    result = total & 0xFFFFFFFF
+                struct.pack_into("<I", out[m], 4 * n, result)
+        for r in range(16):
+            c_tile[r * 64:(r + 1) * 64] = out[r]
+        self.tile_start_row = 0
         return True
 
     def _decode_vsib(self, r_bit, x_bit, b_bit, seg_base, addr32,

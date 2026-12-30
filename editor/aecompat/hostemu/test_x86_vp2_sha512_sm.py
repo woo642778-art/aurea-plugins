@@ -379,9 +379,9 @@ class TestCpuidAdvertisement(unittest.TestCase):
         _, _, _, edx = self.cpuid(7, 0)
         self.assertTrue(edx >> 8 & 1)        # VP2INTERSECT
         self.assertFalse(edx >> 20 & 1)      # CET-IBT stays off
-        self.assertFalse(edx >> 22 & 1)      # AMX-BF16 stays off
-        self.assertFalse(edx >> 24 & 1)      # AMX-TILE stays off
-        self.assertFalse(edx >> 25 & 1)      # AMX-INT8 stays off
+        self.assertTrue(edx >> 22 & 1)       # AMX-BF16
+        self.assertTrue(edx >> 24 & 1)       # AMX-TILE
+        self.assertTrue(edx >> 25 & 1)       # AMX-INT8
         eax, _, _, edx1 = self.cpuid(7, 1)
         self.assertEqual(eax & 0x37, 0x37)   # SHA512 SM3 SM4
                                              # AVX-VNNI BF16

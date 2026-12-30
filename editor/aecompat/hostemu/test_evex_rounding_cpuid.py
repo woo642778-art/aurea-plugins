@@ -517,7 +517,8 @@ class TestCpuidConsistency(unittest.TestCase):
 
     def test_table_exact(self):
         self.assertEqual(self.cpuid(0),
-                         (7, 0x756E6547, 0x6C65746E, 0x49656E69))
+                         (0x1E, 0x756E6547, 0x6C65746E,
+                          0x49656E69))
         eax, ebx, ecx, edx = self.cpuid(1)
         # implemented: CMPXCHG16B(13) MOVBE(22) XSAVE(26) present;
         # MONITOR(3) VMX(5) SMX(6) absent
@@ -549,25 +550,31 @@ class TestCpuidConsistency(unittest.TestCase):
         for bit in (0, 2, 3, 4, 5, 7, 13, 15, 16, 17, 18, 19, 20,
                     21, 23, 24, 25, 26, 30, 31):
             self.assertFalse(ecx >> bit & 1, f"leaf7 ecx bit {bit}")
-        # VP2INTERSECT (8) + AVX512-FP16 (23); AMX/CET bits off
-        self.assertEqual(edx, (1 << 8) | (1 << 23))
+        # VP2INTERSECT (8) + AMX-BF16 (22) + FP16 (23) +
+        # AMX-TILE (24) + AMX-INT8 (25); CET-IBT (20) off
+        self.assertEqual(edx, (1 << 8) | (1 << 22) | (1 << 23)
+                         | (1 << 24) | (1 << 25))
         eax, ebx, ecx, edx = self.cpuid(7, 1)
         # SHA512/SM3/SM4 (0/1/2) + AVX-VNNI/BF16; AVX10 off
         self.assertEqual((eax, ebx, ecx, edx),
                          ((1 << 0) | (1 << 1) | (1 << 2)
                           | (1 << 4) | (1 << 5), 0, 0, 1 << 4))
         self.assertEqual(self.cpuid(7, 2), (0, 0, 0, 0))
-        self.assertEqual(self.cpuid(0xD, 0), (0xE7, 2432, 2432, 0))
-        # XSAVEOPT/XSAVEC/XGETBV1/XSAVES; component subleaves are
-        # the XCR0 bit positions (AVX=2, opmask=5, ZMM_Hi256=6,
-        # Hi16_ZMM=7; 3/4 are the absent MPX components)
-        self.assertEqual(self.cpuid(0xD, 1), (0xF, 2432, 0, 0))
+        self.assertEqual(self.cpuid(0xD, 0),
+                         (0x600E7, 10688, 10688, 0))
+        # XSAVEOPT/XSAVEC/XGETBV1/XSAVES/XFD; component subleaves
+        # are the XCR0 bit positions (AVX=2, opmask=5,
+        # ZMM_Hi256=6, Hi16_ZMM=7, XTILECFG=17, XTILEDATA=18;
+        # 3/4 are the absent MPX components)
+        self.assertEqual(self.cpuid(0xD, 1), (0x1F, 10688, 0, 0))
         self.assertEqual(self.cpuid(0xD, 2), (256, 576, 0, 0))
         self.assertEqual(self.cpuid(0xD, 3), (0, 0, 0, 0))
         self.assertEqual(self.cpuid(0xD, 4), (0, 0, 0, 0))
         self.assertEqual(self.cpuid(0xD, 5), (64, 832, 0, 0))
         self.assertEqual(self.cpuid(0xD, 6), (512, 896, 0, 0))
         self.assertEqual(self.cpuid(0xD, 7), (1024, 1408, 0, 0))
+        self.assertEqual(self.cpuid(0xD, 17), (64, 2432, 0, 0))
+        self.assertEqual(self.cpuid(0xD, 18), (8192, 2496, 0, 0))
         eax, ebx, ecx, edx = self.cpuid(0x80000001)
         self.assertEqual(ecx, (1 << 0) | (1 << 5))
         self.assertEqual(edx, (1 << 27) | (1 << 29))

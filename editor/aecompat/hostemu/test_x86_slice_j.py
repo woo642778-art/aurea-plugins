@@ -144,7 +144,8 @@ class TestXsaveCompacted(unittest.TestCase):
 
     def test_xgetbv(self):
         cpu = run("mov ecx, 1\n xgetbv")
-        self.assertEqual((cpu.reg["rax"], cpu.reg["rdx"]), (0xE7, 0))
+        self.assertEqual((cpu.reg["rax"], cpu.reg["rdx"]),
+                         (0x600E7, 0))
         with self.assertRaises(Trap):
             run("mov ecx, 2\n xgetbv")
 

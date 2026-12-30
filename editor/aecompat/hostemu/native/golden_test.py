@@ -90,6 +90,16 @@ def h16(*vals):
     return struct.pack("<%dH" % len(vals), *vals)
 
 
+
+def amx_cfg(shapes, start_row=0):
+    buf = bytearray(64)
+    buf[0] = 1
+    buf[1] = start_row
+    for i, (rows, colsb) in enumerate(shapes):
+        struct.pack_into("<H", buf, 16 + 2 * i, colsb)
+        buf[48 + i] = rows
+    return bytes(buf)
+
 # (name, asm, init) init keys: regs{idx:val}, ymm{idx:32bytes},
 # zmm{idx:64bytes}, k{idx:val}, mem{addr:bytes}, flags "cf pf af zf sf of df"
 CASES = [
@@ -1559,6 +1569,120 @@ CASES = [
      "mov eax, 0x24\n xor ecx, ecx\n cpuid\n"
      "mov [rdi+24], rax\n mov [rdi+32], rbx\n ret",
      {"dumps": [(DATA, 40)]}),
+    # AMX-TILE/INT8/BF16 + XSAVE tile components + XFD
+    ("amx_int8_bf16",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n"
+     "mov ecx, 64\n"
+     "lea rbx, [rax+64]\n tileloadd tmm1, [rbx+rcx]\n"
+     "lea rbx, [rax+192]\n tileloadd tmm2, [rbx+rcx]\n"
+     "lea rbx, [rax+320]\n tileloadd tmm0, [rbx+rcx]\n"
+     "tdpbssd tmm0, tmm1, tmm2\n"
+     "lea rbx, [rax+448]\n tilestored [rbx+rcx], tmm0\n"
+     "lea rbx, [rax+576]\n tileloadd tmm4, [rbx+rcx]\n"
+     "lea rbx, [rax+704]\n tileloaddt1 tmm5, [rbx+rcx]\n"
+     "lea rbx, [rax+832]\n tileloadd tmm3, [rbx+rcx]\n"
+     "tdpbf16ps tmm3, tmm4, tmm5\n"
+     "lea rbx, [rax+960]\n tilestored [rbx+rcx], tmm3\n"
+     "lea rbx, [rax+1088]\n sttilecfg [rbx]\n ret",
+     {"mem": {DATA: amx_cfg([(2, 8), (2, 8), (2, 8),
+                             (2, 8), (2, 8), (2, 8)]),
+              DATA + 64: bytes([1, 2, 3, 4, 5, 6, 7, 8]) + bytes(56)
+              + bytes([0xFF, 0xFE, 10, 20, 30, 40, 50, 60]),
+              DATA + 192: bytes([1, 0, 0, 0, 0, 1, 0, 0]) + bytes(56)
+              + bytes([0, 0, 1, 0, 0, 0, 0, 1]),
+              DATA + 320: struct.pack("<2i", 100, -100) + bytes(56)
+              + struct.pack("<2i", 7, 8),
+              DATA + 576: struct.pack("<4H", 0x3F80, 0x4000,
+                                      0xBF80, 0x3C00) + bytes(56)
+              + struct.pack("<4H", 0x7F80, 0x0001, 0x7FC1, 0x3F80),
+              DATA + 704: struct.pack("<4H", 0x4000, 0x3F80,
+                                      0x3F80, 0x4000) + bytes(56)
+              + struct.pack("<4H", 0, 0x3F80, 0x3F80, 0x3F80),
+              DATA + 832: struct.pack("<2f", 1.5, -0.25) + bytes(56)
+              + struct.pack("<2f", 0.0, 2.0)},
+      "dumps": [(DATA + 448, 128), (DATA + 960, 128),
+                (DATA + 1088, 64)]}),
+    ("amx_signedness",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n mov ecx, 64\n"
+     "lea rbx, [rax+64]\n tileloadd tmm1, [rbx+rcx]\n"
+     "lea rbx, [rax+192]\n tileloadd tmm2, [rbx+rcx]\n"
+     "tilezero tmm0\n tdpbsud tmm0, tmm1, tmm2\n"
+     "lea rbx, [rax+320]\n tilestored [rbx+rcx], tmm0\n"
+     "tilezero tmm0\n tdpbusd tmm0, tmm1, tmm2\n"
+     "lea rbx, [rax+448]\n tilestored [rbx+rcx], tmm0\n"
+     "tilezero tmm0\n tdpbuud tmm0, tmm1, tmm2\n"
+     "lea rbx, [rax+576]\n tilestored [rbx+rcx], tmm0\n ret",
+     {"mem": {DATA: amx_cfg([(2, 8), (2, 8), (2, 8)]),
+              DATA + 64: bytes([0x80, 0xFF, 2, 3, 4, 5, 6, 7])
+              + bytes(56) + bytes(range(8)),
+              DATA + 192: bytes([0xFF, 2, 0x80, 4, 5, 6, 7, 8])
+              + bytes(56) + bytes([8, 7, 6, 5, 4, 3, 2, 1])},
+      "dumps": [(DATA + 320, 384)]}),
+    ("amx_load_stride_startrow",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n"
+     "mov rbx, 0x20100\n mov ecx, 16\n"
+     "tileloadd tmm0, [rbx+rcx*2+8]\n"
+     "mov rbx, 0x20200\n tilestored [rbx+rcx], tmm0\n"
+     "sttilecfg [rbx+64]\n ret",
+     {"mem": {DATA: amx_cfg([(3, 12)], start_row=1),
+              DATA + 0x100 + 8: bytes(range(12)) + bytes(20)
+              + bytes(range(12, 24)) + bytes(20)
+              + bytes(range(24, 36))},
+      "dumps": [(DATA + 0x200, 128)]}),
+    ("amx_xsave_roundtrip",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n mov ecx, 64\n"
+     "lea rbx, [rax+64]\n tileloadd tmm1, [rbx+rcx]\n"
+     "mov rbx, 0x21000\n mov eax, 0x60000\n xor edx, edx\n"
+     "xsave [rbx]\n tilerelease\n"
+     "mov eax, 0x60000\n xor edx, edx\n xrstor [rbx]\n"
+     "mov rbx, 0x20200\n mov ecx, 64\n"
+     "tilestored [rbx+rcx], tmm1\n"
+     "sttilecfg [rbx+128]\n ret",
+     {"mem": {DATA: amx_cfg([(2, 8), (2, 8)]),
+              DATA + 64: bytes(range(8)) + bytes(56)
+              + bytes(range(8, 16))},
+      "dumps": [(DATA + 0x200, 192), (0x21000 + 512, 16),
+                (0x21000 + 2432, 128)]}),
+    ("cpuid_amx_xfd",
+     "mov rdi, 0x20000\n"
+     "mov eax, 0\n xor ecx, ecx\n cpuid\n mov [rdi], rax\n"
+     "mov eax, 7\n xor ecx, ecx\n cpuid\n mov [rdi+8], rdx\n"
+     "mov eax, 13\n mov ecx, 17\n cpuid\n"
+     "mov [rdi+16], rax\n mov [rdi+24], rbx\n"
+     "mov eax, 13\n mov ecx, 18\n cpuid\n"
+     "mov [rdi+32], rax\n mov [rdi+40], rbx\n"
+     "mov eax, 0x1d\n mov ecx, 1\n cpuid\n"
+     "mov [rdi+48], rax\n mov [rdi+56], rbx\n"
+     "mov [rdi+64], rcx\n"
+     "mov eax, 0x1e\n xor ecx, ecx\n cpuid\n"
+     "mov [rdi+72], rbx\n"
+     "xor ecx, ecx\n xgetbv\n mov [rdi+80], rax\n ret",
+     {"dumps": [(DATA, 88)]}),
+    ("amx_bf16_ftz_edge",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n mov ecx, 64\n"
+     "lea rbx, [rax+64]\n tileloadd tmm1, [rbx+rcx]\n"
+     "lea rbx, [rax+192]\n tileloadd tmm2, [rbx+rcx]\n"
+     "tilezero tmm0\n tdpbf16ps tmm0, tmm1, tmm2\n"
+     "lea rbx, [rax+320]\n tilestored [rbx+rcx], tmm0\n ret",
+     {"mem": {DATA: amx_cfg([(1, 4), (1, 8), (2, 4)]),
+              DATA + 64: struct.pack("<4H", 0x0080, 0, 0x0080, 0),
+              DATA + 192: struct.pack("<HH", 0x3F80, 0) + bytes(60)
+              + struct.pack("<HH", 0xB380, 0)},
+      "dumps": [(DATA + 320, 64)]}),
+    ("trap_amx_xfd_nm",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n"
+     "mov ecx, 0x1c4\n mov eax, 0x40000\n xor edx, edx\n"
+     "wrmsr\n tilezero tmm0\n ret",
+     {"mem": {DATA: amx_cfg([(2, 8)])}}),
+    ("trap_amx_config_gp",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n ret",
+     {"mem": {DATA: bytes([2] + [0] * 63)}}),
+    ("trap_amx_unconfigured_ud",
+     "tilezero tmm0\n ret", {}),
+    ("amx_tdpfp16_unsupported",
+     "mov rax, 0x20000\n ldtilecfg [rax]\n"
+     "tdpfp16ps tmm0, tmm1, tmm2\n ret",
+     {"mem": {DATA: amx_cfg([(1, 4), (1, 4), (1, 4)])}}),
     # traps / unsupported (error class must match)
     ("trap_int3", "int3\n ret", {}),
     ("trap_ud2", "ud2\n ret", {}),

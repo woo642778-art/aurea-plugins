@@ -151,11 +151,13 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     forms are .s only) in multiple+single, multiple+multiple
     (FADD is unary multiple) and multiple+indexed forms.
     ID_AA64ZFR0_EL1 advertises AES=2/BitPerm=1/SHA3=1/SM4=1;
-    ID_AA64SMFR0_EL1 advertises SMEver=1 (SME2) only --
-    F16F16/F64F64/B16B16/I16I64/LUTv2 stay 0 and SMEver is not
-    raised for the strided-LUTI (SME2p1) / LUTI6 (SME2p3) forms
-    above, because those full feature sets are not implemented,
-    even though the individual forms execute.
+    ID_AA64SMFR0_EL1 advertises SMEver=1 (SME2) and LUTv2=1
+    (quad-.b LUTI4 consecutive/strided and MOVT vector-to-ZT0
+    all execute); F16F16/F64F64/B16B16/I16I64 stay 0 and
+    SMEver is not raised for the strided-LUTI (SME2p1) /
+    LUTI6 (SME2p3) forms above, because those full feature
+    sets are not implemented, even though the individual
+    forms execute.
   NEON crypto: AESE/AESD/AESMC/AESIMC, PMULL/PMULL2 (64-bit
     polynomial), SHA1C/P/M/H/SU0/SU1, SHA256H/H2/SU0/SU1,
     SHA512H/H2/SU0/SU1, EOR3/BCAX/RAX1/XAR,
@@ -167,25 +169,40 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     (DP bits47-44, SM4 43-40, SM3 39-36, SHA3 35-32);
     RDM/FHM/TS stay 0 because those NEON instruction sets are
     not implemented here.
-  FP8 dot products (exact rational accumulation, single
-    round-to-nearest-even, FPMR F8S1/F8S2 format select --
-    0=E5M2, 1=E4M3, other values rejected -- and LSCALE
-    down-scaling, LSCALE[3:0] for .h and LSCALE[5:0] for .s;
-    mrs/msr FPMR): NEON FDOT vector and by-element (.2s/.4s
-    4-way, .4h/.8h 2-way), SVE FDOT vector and indexed
-    (.s 4-way, .h 2-way, VL=128) and SME ZA FDOT
-    multiple+single / multiple+multiple / multiple+indexed
-    (ZA.h 2-way, ZA.s 4-way, VGx2/VGx4).  No FP8 feature is
-    advertised in any ID register (ID_AA64ISAR2_EL1 is not
-    implemented) because the full FP8 instruction sets
-    (converts, FMLA/FVDOT/FMOPA and friends) are not here,
-    even though these dot forms execute.
+  FP8 (exact rational arithmetic, single round-to-nearest-
+    even; mrs/msr FPMR with F8S1/F8S2/F8D format select --
+    0=E5M2, 1=E4M3, reserved selects producing the default
+    NaN, or 0xFF for a narrowing convert -- LSCALE/LSCALE2
+    down-scaling (LSCALE[3:0] for .h destinations, the full
+    7-bit LSCALE for .s), NSCALE up-scaling on narrowing
+    converts (NSCALE[4:0] from FP16, full signed byte from
+    FP32) and OSM/OSC overflow saturation):
+    FDOT NEON vector/by-element (.2s/.4s 4-way, .4h/.8h
+    2-way), SVE vector/indexed (.s/.h) and SME ZA
+    multiple+single/multiple/indexed (ZA.h/ZA.s, VGx2/VGx4);
+    widening converts F1/F2/BF1/BF2 CVTL/CVTL2 (NEON),
+    CVT/CVTLT even/odd (SVE) and CVT/CVTL pair (SME2) to
+    FP16/BF16; narrowing converts FCVTN/FCVTN2 FP32->FP8
+    (NEON), FCVTN FP16-pair interleaved (SVE), FCVT FP16-pair
+    and FP32-quad in-order plus FCVTN FP32-quad interleaved
+    (SME2); FMLA FMLALB/T and FMLALLBB/BT/TB/TT vector and
+    by-element/indexed (NEON and SVE); FMMLA .h/.s (NEON and
+    SVE); FMOPA FP8 .h/.s into ZA tiles (predicated); and
+    FSCALE .h/.s/.d (NEON, predicated SVE, SME2 x2/x4).
+    MOVT vector-to-ZT0 (all four VL offsets) completes
+    FEAT_SME_LUTv2 alongside the quad-.b LUTI4 forms.  No
+    FP8 feature is advertised in any ID register
+    (ID_AA64ISAR2_EL1 is not implemented and the SME FP8
+    fields stay 0) because the full FP8 instruction sets are
+    not here -- the SME ZA FMLAL/FMLALL widening forms and
+    FVDOT remain unimplemented -- even though the forms
+    above execute.
 
 NOT implemented (raise UnsupportedInstruction with pc + encoding):
-  the rest of SVE/SME (SME2 multi-vector mova/clamp, MOVT and
-  the rest of LUTv2, LUTI6 vector-table forms needing
-  VL>=512, FP8 converts/FMLA/FVDOT/FMOPA, streaming-mode VL
-  changes -- VL/SVL are fixed at 128 bits here), exceptions
+  the rest of SVE/SME (SME2 multi-vector mova/clamp, LUTI6
+  vector-table forms needing VL>=512, SME ZA FP8
+  FMLAL/FMLALL, FVDOT, streaming-mode VL changes -- VL/SVL
+  are fixed at 128 bits here), exceptions
   (svc/brk/hlt), FPCR/FPSR rounding modes (round-to-nearest-even
   only), denormal flushing control, precise FP exception flags,
   and system registers other than the ones listed above.
@@ -239,9 +256,15 @@ SUPPORTED = (
     "sme2 luti2/luti4 single/pair/quad .b/.h/.s, zero zt0",
     "sme2p1 strided luti2/luti4 pair/quad .b/.h",
     "luti6 single/quad .b consecutive+strided, lutv2 quad .b luti4",
+    "movt zt0 vector-to-table all vl offsets (lutv2 complete)",
     "fp8 fdot neon vector+by-element .2s/.4s/.4h/.8h, fpmr",
     "fp8 fdot sve vector+indexed .s/.h",
     "fp8 fdot za.h/za.s multi+single/multi/indexed vgx2/vgx4",
+    "fp8 f1/f2/bf1/bf2 cvtl/cvtl2 neon, cvt/cvtlt sve, cvt/cvtl sme2 pair",
+    "fp8 fcvtn/fcvtn2 neon fp32, fcvtn sve fp16 pair, fcvt/fcvtn sme2",
+    "fp8 fmlalb/t + fmlallbb/bt/tb/tt neon+sve vector/by-element/indexed",
+    "fp8 fmmla .h/.s neon+sve, fmopa za.h/za.s predicated",
+    "fscale .h/.s/.d neon, predicated sve, sme2 x2/x4",
     "sme2 za fmla/fmls multi+single/multi/indexed .h/.s/.d vgx2/vgx4",
     "sme2 za add .s/.d, fadd .h/.s/.d, bfmla/bfmls .h vgx2/vgx4",
     "sme2 za sdot/udot/sudot/usdot multi+single/multi/indexed",
@@ -525,7 +548,11 @@ def _fp8_unpack(byte, fmt):
     0 = E5M2 (IEEE-like, bias 15, infinities and NaNs),
     1 = E4M3 (bias 7, no infinity; S.1111.111 is the only NaN,
     S.1111.110 = 448 is the largest finite value).  Any other
-    select value is reserved and returns None."""
+    select value is reserved: architecturally the operand is
+    then a signalling NaN (Arm FP8Unpack), so it decodes as
+    kind "nan" and the consuming instruction produces its
+    default NaN (or 0xFF for a narrowing convert whose F8D
+    select is reserved)."""
     sign = (byte >> 7) & 1
     if fmt == 0:                               # E5M2
         exp, mant = (byte >> 2) & 0x1F, byte & 3
@@ -544,21 +571,23 @@ def _fp8_unpack(byte, fmt):
         else:
             value = Fraction(8 + mant, 8) * Fraction(2) ** (exp - 7)
     else:
-        return None
+        return "nan", sign, Fraction(0)
     return "finite", sign, -value if sign else value
 
 
 def _fp8_dot_add(acc_bits, esize, a_bytes, b_bytes, fpmr):
     """FP8DotAddFP: acc + 2^-LSCALE * sum(a_i * b_i) with the
     products summed exactly and one round-to-nearest-even to
-    the .h (esize 16, LSCALE[3:0]) or .s (esize 32,
-    LSCALE[5:0]) accumulator.  a_bytes/b_bytes are the packed
-    FP8 groups (2 bytes for .h, 4 for .s) in element order;
-    their formats come from FPMR.F8S1/F8S2.  NaN inputs, 0*inf
-    and opposite-signed infinities give the default quiet NaN;
-    a zero result keeps its sign only when the addend and
-    every product are zeros of that sign.  Returns None when
-    an FPMR format select holds a reserved value."""
+    the .h (esize 16, LSCALE[3:0]) or .s (esize 32, the full
+    7-bit LSCALE) accumulator.  a_bytes/b_bytes are the packed
+    FP8 groups in element order; their formats come from
+    FPMR.F8S1/F8S2.  NaN inputs (including a reserved format
+    select), 0*inf and opposite-signed infinities give the
+    default quiet NaN; a zero result keeps its sign only when
+    the addend and every product are zeros of that sign.  With
+    FPMR.OSM set, a finite result that would overflow rounds
+    to the largest normal of the accumulator format instead
+    of infinity."""
     exp_bits, mant_bits = _FP_FORMATS[esize]
     exp_max = (1 << exp_bits) - 1
     default_nan = (exp_max << mant_bits) | (1 << (mant_bits - 1))
@@ -570,8 +599,6 @@ def _fp8_dot_add(acc_bits, esize, a_bytes, b_bytes, fpmr):
     for a_byte, b_byte in zip(a_bytes, b_bytes):
         a = _fp8_unpack(a_byte, fmt1)
         b = _fp8_unpack(b_byte, fmt2)
-        if a is None or b is None:
-            return None
         if a[0] == "nan" or b[0] == "nan":
             return default_nan
         sign = a[1] ^ b[1]
@@ -592,7 +619,7 @@ def _fp8_dot_add(acc_bits, esize, a_bytes, b_bytes, fpmr):
     if inf_signs:
         return (inf_signs.pop() << (esize - 1)) \
             | (exp_max << mant_bits)
-    lscale = (fpmr >> 16) & (0xF if esize == 16 else 0x3F)
+    lscale = (fpmr >> 16) & (0xF if esize == 16 else 0x7F)
     total = _fp_bits_to_fraction(acc_bits, esize) \
         + sum(value for _, _, value in products) \
         * Fraction(2) ** -lscale
@@ -602,7 +629,151 @@ def _fp8_dot_add(acc_bits, esize, a_bytes, b_bytes, fpmr):
                             for _, sign, value in products):
             return acc_sign << (esize - 1)
         return 0
-    return _fraction_to_bits_fmt(total, exp_bits, mant_bits)
+    result = _fraction_to_bits_fmt(total, exp_bits, mant_bits)
+    if (fpmr >> 14) & 1:                      # FPMR.OSM saturation
+        r_sign, r_exp, r_mant = _fp_bits_parts(result, esize)
+        if r_exp == exp_max and r_mant == 0:
+            result = (r_sign << (esize - 1)) \
+                | ((exp_max - 1) << mant_bits) \
+                | ((1 << mant_bits) - 1)
+    return result
+
+
+def _fp8_mul_add(acc_bits, esize, a_byte, b_byte, fpmr):
+    """FP8 FMLA/FMLAL/FMLALL lane: the single-product case of
+    _fp8_dot_add (exact product, downscaled, fused add)."""
+    return _fp8_dot_add(acc_bits, esize, [a_byte], [b_byte], fpmr)
+
+
+def _fp8_convert(byte, is_src2, bf16, fpmr):
+    """FP8ConvertFP widening convert to a 16-bit lane: FP16, or
+    BF16 when bf16.  The source format is FPMR.F8S1 (F1 forms)
+    or F8S2 (F2 forms); the finite value is downscaled by
+    2^-LSCALE[3:0] (F1) or 2^-LSCALE2[3:0] (F2) and rounded
+    once, round-to-nearest-even, subnormals included.  NaN
+    (including a reserved format select) gives the destination
+    default NaN; infinity and signed zero keep their sign."""
+    if is_src2:
+        fmt, dscale = (fpmr >> 3) & 7, (fpmr >> 32) & 0xF
+    else:
+        fmt, dscale = fpmr & 7, (fpmr >> 16) & 0xF
+    kind, sign, value = _fp8_unpack(byte, fmt)
+    exp_bits, mant_bits = (8, 7) if bf16 else (5, 10)
+    exp_max = (1 << exp_bits) - 1
+    if kind == "nan":
+        return (exp_max << mant_bits) | (1 << (mant_bits - 1))
+    if kind == "inf":
+        return (sign << 15) | (exp_max << mant_bits)
+    if value == 0:
+        return sign << 15
+    return _fraction_to_bits_fmt(value * Fraction(2) ** -dscale,
+                                 exp_bits, mant_bits)
+
+
+def _fp8_round_fraction(value, fmt, osc):
+    """Round an exact nonzero Fraction to FP8 fmt (0 = E5M2,
+    1 = E4M3), round-to-nearest-even with subnormals.  On
+    overflow the result is infinity (E5M2) or the NaN encoding
+    (E4M3 has no infinity), or the largest normal of that sign
+    when osc (FPMR.OSC) is set.  The E4M3 midpoint 464 ties to
+    the even largest normal 448; the E5M2 midpoint 61440 ties
+    to infinity."""
+    sign = 1 if value < 0 else 0
+    mag = -value if sign else value
+    if fmt == 0:                               # E5M2
+        exp_bits, mant_bits, bias = 5, 2, 15
+        max_exp_field = 30                     # 31 is inf/NaN
+    else:                                      # E4M3
+        exp_bits, mant_bits, bias = 4, 3, 7
+        max_exp_field = 15                     # 15.110 = 448 max
+    # Normalised exponent: 2^e <= mag < 2^(e+1).
+    e = mag.numerator.bit_length() - mag.denominator.bit_length()
+    if Fraction(2) ** e > mag:
+        e -= 1
+    if e < 1 - bias:                           # subnormal or zero
+        # Quantum is 2^(1-bias-mant_bits); round mag/quantum.
+        quantum_exp = 1 - bias - mant_bits
+        scaled = mag * Fraction(2) ** -quantum_exp
+        mant = _round_fraction_to_int(scaled)
+        if mant == 0:
+            return sign << 7
+        if mant < (1 << mant_bits):
+            return (sign << 7) | mant
+        return (sign << 7) | (1 << mant_bits)  # smallest normal
+    exp_field = e + bias
+    if exp_field > max_exp_field:
+        mant = None                            # definite overflow
+    else:
+        # Mantissa in units of 2^(e-mant_bits), implicit bit in.
+        scaled = mag * Fraction(2) ** (mant_bits - e)
+        mant = _round_fraction_to_int(scaled)
+        if mant == (1 << (mant_bits + 1)):     # rounded up a binade
+            mant >>= 1
+            exp_field += 1
+    overflow = mant is None or exp_field > max_exp_field or (
+        fmt == 1 and exp_field == 15 and mant == 0b1111)
+    if overflow:
+        if osc:
+            return (sign << 7) | (0x7B if fmt == 0 else 0x7E)
+        return (sign << 7) | (0x7C if fmt == 0 else 0x7F)
+    return (sign << 7) | (exp_field << mant_bits) \
+        | (mant - (1 << mant_bits))
+
+
+def _fp_to_fp8(src_bits, esize, fpmr):
+    """FPConvertFP8 narrowing convert from FP16 (esize 16) or
+    FP32 (esize 32) to one FP8 byte.  The destination format
+    is FPMR.F8D; a reserved select gives 0xFF.  The finite
+    source is upscaled by 2^NSCALE before rounding, taking
+    NSCALE[4:0] signed for an FP16 source and the full signed
+    NSCALE byte for FP32.  NaN gives the FP8 default NaN;
+    infinity gives the FP8 infinity encoding (the NaN
+    encoding for E4M3), or the largest normal when FPMR.OSC
+    is set; signed zero keeps its sign."""
+    fmt = (fpmr >> 6) & 7
+    if fmt not in (0, 1):
+        return 0xFF
+    sign, exp, mant = _fp_bits_parts(src_bits, esize)
+    exp_max = (1 << _FP_FORMATS[esize][0]) - 1
+    osc = (fpmr >> 15) & 1
+    if exp == exp_max:
+        if mant:
+            return 0x7E if fmt == 0 else 0x7F
+        if osc:
+            return (sign << 7) | (0x7B if fmt == 0 else 0x7E)
+        return (sign << 7) | (0x7C if fmt == 0 else 0x7F)
+    if exp == 0 and mant == 0:
+        return sign << 7
+    nscale = (fpmr >> 24) & 0xFF
+    if esize == 16:
+        nscale &= 0x1F
+        if nscale & 0x10:
+            nscale -= 0x20
+    elif nscale & 0x80:
+        nscale -= 0x100
+    value = _fp_bits_to_fraction(src_bits, esize) \
+        * Fraction(2) ** nscale
+    return _fp8_round_fraction(value, fmt, osc)
+
+
+def _fscale_bits(src_bits, esize, exp_lane):
+    """FSCALE lane: src * 2^(signed integer exponent lane),
+    exact, one round-to-nearest-even.  NaN gives the default
+    NaN; zero and infinity keep their sign for any exponent."""
+    exp_bits, mant_bits = _FP_FORMATS[esize]
+    exp_max = (1 << exp_bits) - 1
+    sign, exp, mant = _fp_bits_parts(src_bits, esize)
+    if exp == exp_max:
+        if mant:
+            return (exp_max << mant_bits) | (1 << (mant_bits - 1))
+        return src_bits
+    if exp == 0 and mant == 0:
+        return src_bits
+    scale = exp_lane - (1 << esize) if exp_lane >> (esize - 1) \
+        else exp_lane
+    value = _fp_bits_to_fraction(src_bits, esize) \
+        * Fraction(2) ** scale
+    return _fraction_to_bits_fmt(value, exp_bits, mant_bits)
 
 
 def decode_bitmask_imm(sf, n_bit, immr, imms):
@@ -1389,11 +1560,15 @@ class ARM64CPU:
                     value = 1 | (2 << 4) | (1 << 8) | (1 << 32) \
                         | (1 << 40)
                 elif name == "ID_AA64SMFR0_EL1":
-                    # SMEver=1 (SME2 subset); F16F16/F64F64/
-                    # B16B16/I16I64/LUTv2=0 (full ZA FP16/FP64/
-                    # BF16/INT64 sets not implemented -- see
-                    # module docstring)
-                    value = 1 << 56
+                    # SMEver=1 (SME2 subset) and LUTv2=1 (bit60:
+                    # quad-.b LUTI4 consecutive/strided plus MOVT
+                    # vector-to-ZT0 all execute); F16F16/F64F64/
+                    # B16B16/I16I64 and the SME FP8 fields stay 0
+                    # (full ZA FP16/FP64/BF16/INT64 and SME FP8
+                    # sets not implemented -- see module
+                    # docstring), and SMEver is not raised for the
+                    # SME2p1/SME2p3 forms that execute.
+                    value = (1 << 56) | (1 << 60)
                 elif name == "ZCR_EL1":
                     value = 0               # LEN=0 -> VL 128
                 elif name == "SVCR":
@@ -1669,6 +1844,19 @@ class ARM64CPU:
         if w == 0xC0480001:                    # zero {zt0}
             self.zt = bytearray(64)
             return True
+        # MOVT (vector to table), FEAT_SME_LUTv2: copy Z[Zt] to
+        # ZT0 at VL offset off2 (bits13-12); offset 0 also zeroes
+        # the rest of ZT0, other offsets preserve it.  At
+        # SVL=128 the chunk is 16 bytes.
+        if (w & 0xFFFFCFE0) == 0xC04F03E0:
+            offset = (w >> 12) & 3
+            if offset == 0:
+                self.zt = bytearray(64)
+            chunk = (self.z[w & 31] & MASK128).to_bytes(16, "little")
+            self.zt[offset * 16:(offset + 1) * 16] = chunk
+            return True
+        if top == 0xC1 and self._sme_fp8(pc, w):
+            return True
         if top == 0xC1 and self._sme2_za_ops(pc, w):
             return True
         # ---------------- SME2 multi-vector / ZT ----------------
@@ -1723,10 +1911,12 @@ class ARM64CPU:
                     result |= 1 << (i * (esize // 8))
             self.p[rd & 15] = result
             return True
-        # ---------------- FP8 FDOT (0x64) ----------------
+        # ---------------- FP8 FMLA/FMMLA (0x64) / converts and
+        # FSCALE (0x65), then FP8 FDOT and generic SVE FP -------
+        if top in (0x64, 0x65) and self._sve_fp8(pc, w):
+            return True
         if top == 0x64:
             return self._sve_fdot(pc, w)
-        # ---------------- FP (0x65) ----------------
         if top == 0x65:
             return self._sve_fp(pc, w)
         # ---------------- integer (0x04/0x05) ----------------
@@ -2753,8 +2943,9 @@ class ARM64CPU:
           seg_field 12, kind 2/6, size .b: LUTv2 quad-.b LUTI4
             -- two index vectors Z[Zn], Z[Zn+1] (Zn even), 64
             byte outputs, low byte of the indexed ZT0 entry;
-            kind 6 strided.  (MOVT and the rest of LUTv2 are
-            not implemented and LUTv2 is not advertised.)
+            kind 6 strided.  (With MOVT vector-to-ZT0 also
+            implemented, LUTv2 is advertised in
+            ID_AA64SMFR0_EL1.)
         Single LUTI6 is group 6, kind 2, seg_field 1, size .b:
         16 byte outputs from the low 96 index bits of Z[Zn].
         Index sources are snapshotted before any destination
@@ -3183,8 +3374,6 @@ class ARM64CPU:
                         acc[e], esize,
                         a_bytes[e * group:(e + 1) * group],
                         b_groups[e], self.fpmr)
-                    if result is None:     # reserved FPMR select
-                        return False
                     out.append(result)
             elif op == "fadd":
                 out = [_fma_bits(acc[e], a[e], one_bits, esize,
@@ -3293,15 +3482,15 @@ class ARM64CPU:
     # ---------------- SME ----------------
     def _za_tile(self, tile, esize):
         """(rows, cols) element view helpers for ZA at SVL=128.
-        Tile t of esize: there are 128/esize tiles, each with
-        128/esize rows; row r of tile t is ZA byte row
-        r*(128/esize)+t... in the architectural layout tile row
-        slices interleave: ZA row (r * num_tiles + t) holds row r
-        of tile t.  Returns list of lists of raw element ints."""
+        There are esize/8 tiles of each element size (.h 2,
+        .s 4, .d 8), each with 128/esize rows; in the
+        architectural layout tile row slices interleave: ZA
+        byte row (r * num_tiles + t) holds row r of tile t.
+        Returns list of lists of raw element ints."""
         n = 128 // esize
         rows = []
         for r in range(n):
-            byte_row = r * n + tile
+            byte_row = r * (esize // 8) + tile
             raw = self.za[byte_row * 16:(byte_row + 1) * 16]
             rows.append([int.from_bytes(
                 raw[c * (esize // 8):(c + 1) * (esize // 8)], "little")
@@ -3311,7 +3500,7 @@ class ARM64CPU:
     def _za_write_tile(self, tile, esize, rows):
         n = 128 // esize
         for r in range(n):
-            byte_row = r * n + tile
+            byte_row = r * (esize // 8) + tile
             for c in range(n):
                 start = byte_row * 16 + c * (esize // 8)
                 self.za[start:start + esize // 8] = (
@@ -3338,30 +3527,129 @@ class ARM64CPU:
         # (to za, vertical .d); slice index = w12 + imm fields.
         if top == 0xC0 and ((w >> 21) & 7) in (2, 4, 6):
             return self._sme_mova(pc, w)
-        # outer-product accumulate:
-        #   fmopa/fmops 80812000/80812010 (.s), 80c12000 (.d)
-        #   bfmopa      81812000
-        #   smopa/smops a0812000/a0812010, umopa a1a12000
-        # fields: size bits23-22 (2=.s dest, 3=.d dest), Pm bits12-10,
-        # Pn bits9-5? verified p0/p1 sample: bits12-10=0 (Pm?),
-        # bits9-5=1... actually Pn is bits9-5? sample fmopa
-        # za0.s, p0/m, p1/m: w=80812000, bits12-10=0, bits9-5=0,
-        # bit4=0 (add) / 1 (sub).  Zn=rn, Zm=rm, tile=rd&3.
-        # Only the FMOPA/BFMOPA (0x80/0x81) and integer MOPA
-        # (0xA0/0xA1) top bytes are outer products here; other
-        # 0xC0/0xC1 SME2 encodings must not be misdecoded as one.
+        # outer-product accumulate (assembler-verified):
+        #   fmopa/fmops .s 80812000/80812010, .d 80c12000
+        #   fmopa FP8 .s 80a12000 / .h 80a12008 (no fmops form)
+        #   bfmopa .s 81812000, fmopa .h (FP16) 81812008,
+        #   fmopa .s from FP16 pairs 81a12000
+        #   smopa/smops a0812000/a0812010, umopa a1a12000,
+        #   sumopa a0a12000, usmopa a1812000, smopa .d a0c12000
+        # Fields: bits23-21 select the form (100 plain .s,
+        # 110 .d, 101 widening pairs/FP8), Zm bits20-16,
+        # Pm bits15-13, Pn bits12-10, Zn bits9-5, subtract bit4,
+        # tile in the low bits (bit3 = .h destination for the
+        # FP8/FP16 forms).  Reserved neighbours return False
+        # rather than executing a neighbouring form's semantics.
         if top in (0x80, 0x81, 0xA0, 0xA1):
-            # dest .s/.d in bit22 (verified 8081 vs 80c1)
-            dest_esize = 64 if (w >> 22) & 1 else 32
-            tile = rd & (128 // dest_esize - 1)
+            form = (w >> 21) & 7
             subtract = (w >> 4) & 1
             pn = (w >> 10) & 7
             pm = (w >> 13) & 7
+            if top in (0xA0, 0xA1):           # integer MOPA
+                if form not in (4, 5, 6, 7):
+                    return False
+                dest_esize = 64 if form & 2 else 32
+            elif form == 5:                   # widening pairs
+                dest_esize = 16 if (top == 0x80 and rd & 8) else 32
+                if rd & 8 and top == 0x81:
+                    return False
+                if subtract and top == 0x80:
+                    return False              # no FP8 fmops
+            elif form in (4, 6):
+                if top == 0x81 and form == 6:
+                    return False
+                dest_esize = 64 if form == 6 else \
+                    (16 if (top == 0x81 and rd & 8) else 32)
+            else:
+                return False
+            # Tile number in the low bits (esize/8 tiles); bit3
+            # is the .h-destination flag, other high bits must
+            # be zero.
+            num_tiles = dest_esize // 8
+            tile = rd & (num_tiles - 1)
+            flag_bit = 8 if dest_esize == 16 else 0
+            if rd & ~((num_tiles - 1) | flag_bit):
+                return False
             rows = self._za_tile(tile, dest_esize)
             n = 128 // dest_esize
             if top in (0x80, 0x81):           # FP / BF16 outer product
                 src_esize = dest_esize
-                if top == 0x81:               # bfmopa: bf16 pairs
+                if form == 5 and top == 0x80:  # FP8 fmopa .h/.s
+                    per = dest_esize // 8
+                    a = self._lanes(self.z[rn], 8, 128)
+                    b = self._lanes(self.z[rm], 8, 128)
+                    for i in range(n):
+                        if not self._pred_active(pn, dest_esize, i):
+                            continue
+                        for j in range(n):
+                            if not self._pred_active(pm, dest_esize,
+                                                     j):
+                                continue
+                            rows[i][j] = _fp8_dot_add(
+                                rows[i][j], dest_esize,
+                                a[i * per:(i + 1) * per],
+                                b[j * per:(j + 1) * per], self.fpmr)
+                    self._za_write_tile(tile, dest_esize, rows)
+                    return True
+                if form == 5:                 # fmopa .s, FP16 pairs
+                    a = self._lanes(self.z[rn], 16, 128)
+                    b = self._lanes(self.z[rm], 16, 128)
+                    for i in range(n):
+                        if not self._pred_active(pn, 32, i):
+                            continue
+                        for j in range(n):
+                            if not self._pred_active(pm, 32, j):
+                                continue
+                            acc = rows[i][j]
+                            acc_sign, acc_exp, acc_mant = \
+                                _fp_bits_parts(acc, 32)
+                            pairs = [(a[2 * i + k], b[2 * j + k])
+                                     for k in range(2)]
+                            parts = [(_fp_bits_parts(x, 16),
+                                      _fp_bits_parts(y, 16))
+                                     for x, y in pairs]
+                            nan = acc_exp == 0xFF and acc_mant
+                            inf_signs = set()
+                            delta = Fraction(0)
+                            for (x, y), (px, py) in zip(pairs, parts):
+                                if (px[1] == 0x1F and px[2]) or \
+                                        (py[1] == 0x1F and py[2]):
+                                    nan = True
+                                elif px[1] == 0x1F or py[1] == 0x1F:
+                                    other = py if px[1] == 0x1F \
+                                        else px
+                                    if other[1] == 0 and \
+                                            other[2] == 0:
+                                        nan = True
+                                    else:
+                                        inf_signs.add(px[0] ^ py[0]
+                                                      ^ subtract)
+                                else:
+                                    delta += _fp_bits_to_fraction(
+                                        x, 16) \
+                                        * _fp_bits_to_fraction(y, 16)
+                            if len(inf_signs) > 1:
+                                nan = True
+                            if acc_exp == 0xFF and not acc_mant and \
+                                    inf_signs and \
+                                    inf_signs != {acc_sign}:
+                                nan = True
+                            if nan:
+                                rows[i][j] = 0x7FC00000
+                            elif acc_exp == 0xFF:
+                                rows[i][j] = acc
+                            elif inf_signs:
+                                rows[i][j] = (inf_signs.pop() << 31) \
+                                    | 0x7F800000
+                            else:
+                                total = _fp_bits_to_fraction(acc, 32) \
+                                    + (-delta if subtract else delta)
+                                rows[i][j] = _fraction_to_fp_bits(
+                                    total, 32)
+                    self._za_write_tile(tile, dest_esize, rows)
+                    return True
+                if top == 0x81 and dest_esize == 32:
+                    # bfmopa: bf16 pairs
                     a = [_bf_to_f(v) for v in
                          self._lanes(self.z[rn], 16, 128)]
                     b = [_bf_to_f(v) for v in
@@ -3471,7 +3759,7 @@ class ARM64CPU:
         tile = descriptor >> imm_bits if imm_bits else descriptor
         imm = descriptor & ((1 << imm_bits) - 1) if imm_bits else 0
         slice_index = self.get_w(rs) + imm
-        if tile >= n:
+        if esize < 128 and tile >= esize // 8:
             return False
         rows = self._za_tile(tile, esize)
         if to_z:
@@ -3736,8 +4024,11 @@ class ARM64CPU:
                 return True
             raise UnsupportedInstruction(pc, w, "scalar FP encoding")
 
-        # ---- FP8 FDOT (before the generic NEON classes, whose
-        # fields these encodings overlap) -----------------------
+        # ---- FP8 converts/FMLA/FMMLA/FSCALE and FDOT (before
+        # the generic NEON classes, whose fields these
+        # encodings overlap) ----------------------------------
+        if self._neon_fp8(pc, w):
+            return True
         if self._neon_fdot(pc, w):
             return True
 
@@ -3780,8 +4071,7 @@ class ARM64CPU:
         group), .h takes Rm = Rm[3:0], index = H:L:M (2-byte
         group).  Q bit30 selects 128- vs 64-bit datasize (the
         upper half is zeroed for Q=0).  Vd is the accumulator.
-        Returns False for other encodings and for a reserved
-        FPMR format select."""
+        Returns False for other encodings."""
         rd, rn = w & 31, (w >> 5) & 31
         size = (w >> 22) & 3
         if size not in (0, 1):
@@ -3820,8 +4110,6 @@ class ARM64CPU:
             acc = (acc_value >> (e * esize)) & ((1 << esize) - 1)
             result = _fp8_dot_add(acc, esize, a_group,
                                   b_groups[e], self.fpmr)
-            if result is None:                 # reserved FPMR select
-                return False
             out.append(result)
         self.q[rd] = self._pack_lanes(out, esize, 128)
         return True
@@ -3833,8 +4121,7 @@ class ARM64CPU:
         indexed form has bits15-12=0100, bit10=1, Zm bits18-16
         (z0-z7), index bits20-19 (.s, 4-byte group) or
         bits20-19:bit11 (.h, 2-byte group).  Zd is the
-        accumulator.  Returns False for other encodings and for
-        a reserved FPMR format select."""
+        accumulator.  Returns False for other encodings."""
         rd, rn = w & 31, (w >> 5) & 31
         if ((w >> 23) & 1) or not ((w >> 21) & 1):
             return False
@@ -3869,11 +4156,357 @@ class ARM64CPU:
             acc = (acc_value >> (e * esize)) & ((1 << esize) - 1)
             result = _fp8_dot_add(acc, esize, a_group,
                                   b_groups[e], self.fpmr)
-            if result is None:
-                return False
             out.append(result)
         self.z[rd] = self._pack_lanes(out, esize, 128)
         return True
+
+    # ---- FP8 converts / FMLA / FMMLA / FSCALE ----------------------
+    # All encodings below were verified against clang's integrated
+    # assembler (+fp8/+fp8fma/+f8f16mm/+f8f32mm/+ssve-fp8fma/
+    # +sme-f8f16/+sme-f8f32); literal words are asserted in the
+    # tests.  Semantics follow the Arm pseudocode helpers
+    # FP8ConvertFP / FPConvertFP8 / FP8DotAddFP via the exact
+    # rational helpers _fp8_convert / _fp_to_fp8 / _fp8_dot_add,
+    # so FPMR format selects, LSCALE/LSCALE2 downscaling, NSCALE
+    # upscaling and OSM/OSC saturation are honoured throughout.
+
+    def _neon_fp8(self, pc, w):
+        """NEON FP8 widening/narrowing converts, FMLALB/T and
+        FMLALLBB/BT/TB/TT (vector and by-element), FMMLA and
+        FSCALE.  Returns False for other encodings."""
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        q_bit = (w >> 30) & 1
+        # Widening converts: F1/F2/BF1/BF2 CVTL (low 8 source
+        # bytes) and CVTL2 (high 8, Q=1) to .8h FP16/BF16 lanes.
+        # Variant bits23-21: 001 F1, 011 F2, 101 BF1, 111 BF2.
+        if (w & 0xBF1FFC00) == 0x2E017800:
+            variant = (w >> 21) & 7
+            src = self._lanes(self.q[rn], 8, 128)
+            base = 8 if q_bit else 0
+            out = [_fp8_convert(src[base + e], variant & 2,
+                                variant & 4, self.fpmr)
+                   for e in range(8)]
+            self.q[rd] = self._pack_lanes(out, 16, 128)
+            return True
+        # Narrowing convert: FCVTN/FCVTN2 FP32 -> FP8, two .4s
+        # sources packed in order into 8 bytes; FCVTN zeroes the
+        # upper half, FCVTN2 (Q=1) writes the upper half and
+        # preserves the lower.
+        if (w & 0xBFE0FC00) == 0x0E00F400:
+            a = self._lanes(self.q[rn], 32, 128)
+            b = self._lanes(self.q[rm], 32, 128)
+            out = [_fp_to_fp8(v, 32, self.fpmr) for v in a + b]
+            packed = self._pack_lanes(out, 8, 64)
+            if q_bit:
+                self.q[rd] = (self.q[rd] & ((1 << 64) - 1)) \
+                    | (packed << 64)
+            else:
+                self.q[rd] = packed
+            return True
+        # FMLALB/T vector: even (B, Q=0) / odd (T, Q=1) FP8 byte
+        # pairs widened and accumulated into .8h lanes.
+        if (w & 0xBFE0FC00) == 0x0EC0FC00:
+            a = self._lanes(self.q[rn], 8, 128)
+            b = self._lanes(self.q[rm], 8, 128)
+            acc = self._lanes(self.q[rd], 16, 128)
+            out = [_fp8_mul_add(acc[e], 16, a[2 * e + q_bit],
+                                b[2 * e + q_bit], self.fpmr)
+                   for e in range(8)]
+            self.q[rd] = self._pack_lanes(out, 16, 128)
+            return True
+        # FMLALB/T by element: second operand is one FP8 byte of
+        # V[rm] (rm = v0-v7, bits18-16), index bits21-19:bit11.
+        if (w & 0xBFC0F400) == 0x0FC00000:
+            rm = (w >> 16) & 7
+            index = (((w >> 11) & 1) << 3) | ((w >> 19) & 7)
+            a = self._lanes(self.q[rn], 8, 128)
+            b_byte = self._lanes(self.q[rm], 8, 128)[index]
+            acc = self._lanes(self.q[rd], 16, 128)
+            out = [_fp8_mul_add(acc[e], 16, a[2 * e + q_bit],
+                                b_byte, self.fpmr)
+                   for e in range(8)]
+            self.q[rd] = self._pack_lanes(out, 16, 128)
+            return True
+        # FMLALLBB/BT/TB/TT vector: byte offset (Q,bit22) within
+        # each 32-bit container, accumulated into .4s lanes.
+        if (w & 0xBFA0FC00) == 0x0E00C400:
+            offset = (q_bit << 1) | ((w >> 22) & 1)
+            a = self._lanes(self.q[rn], 8, 128)
+            b = self._lanes(self.q[rm], 8, 128)
+            acc = self._lanes(self.q[rd], 32, 128)
+            out = [_fp8_mul_add(acc[e], 32, a[4 * e + offset],
+                                b[4 * e + offset], self.fpmr)
+                   for e in range(4)]
+            self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
+        # FMLALLBB/BT/TB/TT by element: rm = v0-v7 (bits18-16),
+        # index bits21-19:bit11, offset (Q,bit22) as above.
+        if (w & 0xBF80F400) == 0x2F008000:
+            offset = (q_bit << 1) | ((w >> 22) & 1)
+            rm = (w >> 16) & 7
+            index = (((w >> 11) & 1) << 3) | ((w >> 19) & 7)
+            a = self._lanes(self.q[rn], 8, 128)
+            b_byte = self._lanes(self.q[rm], 8, 128)[index]
+            acc = self._lanes(self.q[rd], 32, 128)
+            out = [_fp8_mul_add(acc[e], 32, a[4 * e + offset],
+                                b_byte, self.fpmr)
+                   for e in range(4)]
+            self.q[rd] = self._pack_lanes(out, 32, 128)
+            return True
+        # FMMLA: .4s (bit23=1) 2x8 by 8x2 FP8 matrix product
+        # accumulated into a 2x2 FP32 matrix; .8h (bit23=0) the
+        # same per 64-bit segment with 2x4 by 4x2 into 2x2 FP16.
+        # Second source is column-major, destination row-major.
+        if (w & 0xFF60FC00) == 0x6E00EC00:
+            a = self._lanes(self.q[rn], 8, 128)
+            b = self._lanes(self.q[rm], 8, 128)
+            if (w >> 23) & 1:                  # .4s, 8-way dots
+                acc = self._lanes(self.q[rd], 32, 128)
+                out = []
+                for row in range(2):
+                    for col in range(2):
+                        out.append(_fp8_dot_add(
+                            acc[row * 2 + col], 32,
+                            a[row * 8:row * 8 + 8],
+                            b[col * 8:col * 8 + 8], self.fpmr))
+                self.q[rd] = self._pack_lanes(out, 32, 128)
+            else:                              # .8h, 4-way dots
+                acc = self._lanes(self.q[rd], 16, 128)
+                out = []
+                for seg in range(2):
+                    for row in range(2):
+                        for col in range(2):
+                            out.append(_fp8_dot_add(
+                                acc[seg * 4 + row * 2 + col], 16,
+                                a[seg * 8 + row * 4:
+                                  seg * 8 + row * 4 + 4],
+                                b[seg * 8 + col * 4:
+                                  seg * 8 + col * 4 + 4], self.fpmr))
+                self.q[rd] = self._pack_lanes(out, 16, 128)
+            return True
+        # FSCALE .4h/.8h (bits23-21=110) and .2s/.4s/.2d
+        # (bits23-21=101/111): lane *= 2^(signed exponent lane).
+        if (w & 0xBFE0FC00) == 0x2EC03C00:
+            esize = 16
+        elif (w & 0xBFA0FC00) == 0x2EA0FC00:
+            esize = 64 if (w >> 22) & 1 else 32
+            if esize == 64 and not q_bit:
+                return False                   # no .1d form
+        else:
+            return False
+        elements = (128 if q_bit else 64) // esize
+        a = self._lanes(self.q[rn], esize, 128)
+        b = self._lanes(self.q[rm], esize, 128)
+        out = [_fscale_bits(a[e], esize, b[e])
+               for e in range(elements)]
+        self.q[rd] = self._pack_lanes(out, esize, 128)
+        return True
+
+    def _sve_fp8(self, pc, w):
+        """SVE FP8 FMLALB/T and FMLALLBB/BT/TB/TT (vector and
+        indexed), FMMLA .h/.s, F1/F2/BF1/BF2 CVT/CVTLT widening
+        converts, FCVTN .h interleaved narrowing convert and
+        predicated FSCALE .h/.s/.d, at VL=128.  Returns False
+        for other encodings."""
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        top = (w >> 24) & 0xFF
+        if top == 0x64:
+            # FMLALB/T vector: bit12 selects odd bytes (T).
+            if (w & 0xFFE0EB00) == 0x64A08800:
+                odd = (w >> 12) & 1
+                a = self._lanes(self.z[rn], 8, 128)
+                b = self._lanes(self.z[rm], 8, 128)
+                acc = self._lanes(self.z[rd], 16, 128)
+                out = [_fp8_mul_add(acc[e], 16, a[2 * e + odd],
+                                    b[2 * e + odd], self.fpmr)
+                       for e in range(8)]
+                self.z[rd] = self._pack_lanes(out, 16, 128)
+                return True
+            # FMLALLBB/BT/TB/TT vector: offset bits13-12.
+            if (w & 0xFFE0CC00) == 0x64208800:
+                offset = (w >> 12) & 3
+                a = self._lanes(self.z[rn], 8, 128)
+                b = self._lanes(self.z[rm], 8, 128)
+                acc = self._lanes(self.z[rd], 32, 128)
+                out = [_fp8_mul_add(acc[e], 32,
+                                    a[4 * e + offset],
+                                    b[4 * e + offset], self.fpmr)
+                       for e in range(4)]
+                self.z[rd] = self._pack_lanes(out, 32, 128)
+                return True
+            # FMMLA .s (bit22=0) / .h (bit22=1): same matrix
+            # layout as the NEON form.
+            if (w & 0xFFA0FC00) == 0x6420E000:
+                a = self._lanes(self.z[rn], 8, 128)
+                b = self._lanes(self.z[rm], 8, 128)
+                if not (w >> 22) & 1:          # .s, 8-way dots
+                    acc = self._lanes(self.z[rd], 32, 128)
+                    out = [_fp8_dot_add(
+                        acc[row * 2 + col], 32,
+                        a[row * 8:row * 8 + 8],
+                        b[col * 8:col * 8 + 8], self.fpmr)
+                        for row in range(2) for col in range(2)]
+                    self.z[rd] = self._pack_lanes(out, 32, 128)
+                else:                          # .h, 4-way dots
+                    acc = self._lanes(self.z[rd], 16, 128)
+                    out = []
+                    for seg in range(2):
+                        for row in range(2):
+                            for col in range(2):
+                                out.append(_fp8_dot_add(
+                                    acc[seg * 4 + row * 2 + col],
+                                    16,
+                                    a[seg * 8 + row * 4:
+                                      seg * 8 + row * 4 + 4],
+                                    b[seg * 8 + col * 4:
+                                      seg * 8 + col * 4 + 4],
+                                    self.fpmr))
+                    self.z[rd] = self._pack_lanes(out, 16, 128)
+                return True
+            # FMLALB/T indexed: bit23 = T, Zm bits18-16 (z0-z7),
+            # index bits20-19:bits11-10.
+            if (w & 0xFF60F000) == 0x64205000:
+                odd = (w >> 23) & 1
+                rm = (w >> 16) & 7
+                index = (((w >> 19) & 3) << 2) | ((w >> 10) & 3)
+                a = self._lanes(self.z[rn], 8, 128)
+                b_byte = self._lanes(self.z[rm], 8, 128)[index]
+                acc = self._lanes(self.z[rd], 16, 128)
+                out = [_fp8_mul_add(acc[e], 16, a[2 * e + odd],
+                                    b_byte, self.fpmr)
+                       for e in range(8)]
+                self.z[rd] = self._pack_lanes(out, 16, 128)
+                return True
+            # FMLALLBB/BT/TB/TT indexed: offset bits23-22,
+            # Zm bits18-16, index bits20-19:bits11-10.
+            if (w & 0xFF20F000) == 0x6420C000:
+                offset = (w >> 22) & 3
+                rm = (w >> 16) & 7
+                index = (((w >> 19) & 3) << 2) | ((w >> 10) & 3)
+                a = self._lanes(self.z[rn], 8, 128)
+                b_byte = self._lanes(self.z[rm], 8, 128)[index]
+                acc = self._lanes(self.z[rd], 32, 128)
+                out = [_fp8_mul_add(acc[e], 32,
+                                    a[4 * e + offset], b_byte,
+                                    self.fpmr)
+                       for e in range(4)]
+                self.z[rd] = self._pack_lanes(out, 32, 128)
+                return True
+            return False
+        if top != 0x65:
+            return False
+        # Widening converts: F1/F2/BF1/BF2 CVT (even source
+        # bytes) and CVTLT (odd bytes, bit16) to .h FP16/BF16
+        # lanes; variant bits11-10 (0 F1, 1 F2, 2 BF1, 3 BF2).
+        if (w & 0xFFFEF000) == 0x65083000:
+            variant = (w >> 10) & 3
+            odd = (w >> 16) & 1
+            src = self._lanes(self.z[rn], 8, 128)
+            out = [_fp8_convert(src[2 * e + odd], variant & 1,
+                                variant & 2, self.fpmr)
+                   for e in range(8)]
+            self.z[rd] = self._pack_lanes(out, 16, 128)
+            return True
+        # FCVTN .b from an FP16 pair, interleaved: result byte
+        # 2e from the first source lane e, 2e+1 from the second.
+        if (w & 0xFFFFFC00) == 0x650A3000:
+            if rn & 1 or rn + 1 > 31:
+                return False
+            a = self._lanes(self.z[rn], 16, 128)
+            b = self._lanes(self.z[rn + 1], 16, 128)
+            out = [0] * 16
+            for e in range(8):
+                out[2 * e] = _fp_to_fp8(a[e], 16, self.fpmr)
+                out[2 * e + 1] = _fp_to_fp8(b[e], 16, self.fpmr)
+            self.z[rd] = self._pack_lanes(out, 8, 128)
+            return True
+        # Predicated FSCALE .h/.s/.d: size bits23-22, Pg
+        # bits12-10, exponent vector in the Zn field, destructive
+        # Zdn; inactive lanes are preserved.
+        if (w & 0xFF3FE000) == 0x65098000:
+            size = (w >> 22) & 3
+            if size == 0:
+                return False
+            esize = 8 << size
+            pg = (w >> 10) & 7
+            a = self._lanes(self.z[rd], esize, 128)
+            b = self._lanes(self.z[rn], esize, 128)
+            out = [_fscale_bits(a[e], esize, b[e])
+                   if self._pred_active(pg, esize, e) else a[e]
+                   for e in range(128 // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, 128)
+            return True
+        return False
+
+    def _sme_fp8(self, pc, w):
+        """SME2 multi-vector FP8 converts and FSCALE at SVL=128:
+        F1/F2/BF1/BF2 CVT (in-order) / CVTL (deinterleaved)
+        widening to a destination pair, FCVT in-order narrowing
+        from an FP16 pair or FP32 quad, FCVTN interleaved
+        narrowing from an FP32 quad, and FSCALE x2/x4 .h/.s/.d
+        with a single exponent vector.  Sources are snapshotted
+        before destination writes (groups may overlap).
+        Returns False for other encodings."""
+        rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+        # Widening: destination pair base in bits4-1, bit0 =
+        # CVTL (deinterleaved); bit23 = F2, bit22 = BF.
+        if (w & 0xFF3FFC00) == 0xC126E000:
+            zd = (rd >> 1) * 2
+            src = self._lanes(self.z[rn], 8, 128)
+            if rd & 1:                         # CVTL
+                groups = [src[0::2], src[1::2]]
+            else:                              # CVT in-order
+                groups = [src[:8], src[8:]]
+            for vec in range(2):
+                out = [_fp8_convert(byte, (w >> 23) & 1,
+                                    (w >> 22) & 1, self.fpmr)
+                       for byte in groups[vec]]
+                self.z[zd + vec] = self._pack_lanes(out, 16, 128)
+            return True
+        # FCVT .b from an FP16 pair, in order.
+        if (w & 0xFFFFFC00) == 0xC124E000:
+            if rn & 1 or rn + 1 > 31:
+                return False
+            a = self._lanes(self.z[rn], 16, 128)
+            b = self._lanes(self.z[rn + 1], 16, 128)
+            out = [_fp_to_fp8(v, 16, self.fpmr) for v in a + b]
+            self.z[rd] = self._pack_lanes(out, 8, 128)
+            return True
+        # FCVT (bit5=0, in order) / FCVTN (bit5=1, interleaved)
+        # .b from an FP32 quad.
+        if (w & 0xFFFFFC40) == 0xC134E000:
+            if rn & 2 or rn + 3 > 31:
+                return False
+            base = rn & ~3
+            sources = [self._lanes(self.z[base + r], 32, 128)
+                       for r in range(4)]
+            out = [0] * 16
+            for r in range(4):
+                for e in range(4):
+                    byte = _fp_to_fp8(sources[r][e], 32, self.fpmr)
+                    out[4 * e + r if (w >> 5) & 1
+                        else 4 * r + e] = byte
+            self.z[rd] = self._pack_lanes(out, 8, 128)
+            return True
+        # FSCALE x2/x4: size bits23-22, exponent vector Zm
+        # bits20-16, x4 bit11, destructive destination group
+        # base in bits4-0 (aligned to the group size).
+        if (w & 0xFF20F7E0) == 0xC120A180:
+            size = (w >> 22) & 3
+            if size == 0:
+                return False
+            esize = 8 << size
+            count = 4 if (w >> 11) & 1 else 2
+            if rd % count or rd + count > 32:
+                return False
+            b = self._lanes(self.z[rm], esize, 128)
+            for vec in range(count):
+                a = self._lanes(self.z[rd + vec], esize, 128)
+                out = [_fscale_bits(a[e], esize, b[e])
+                       for e in range(128 // esize)]
+                self.z[rd + vec] = self._pack_lanes(out, esize, 128)
+            return True
+        return False
 
     def _neon_crypto(self, pc, w):
         """NEON cryptographic instructions (encodings

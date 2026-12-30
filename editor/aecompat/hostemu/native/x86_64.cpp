@@ -815,16 +815,26 @@ void X86::step() {
 // XSAVE state components beyond the legacy area, in XCR0 bit
 // order: (bit, size, standard offset).  AVX = ymm upper halves,
 // opmask = k0-7, ZMM_Hi256 = zmm0-15 bits 256-511, Hi16_ZMM =
-// zmm16-31.  Mirror of Python _XSAVE_COMPONENTS.
+// zmm16-31, XTILECFG/XTILEDATA = AMX config / tmm0-7.  The tile
+// offsets sit right after Hi16_ZMM (no PKRU/CET/HDC components
+// here), so the full standard area is 10688 bytes; CPUID leaf D
+// reports exactly this layout.  Mirror of _XSAVE_COMPONENTS.
 namespace {
 const struct { uint64_t bit; int size; int off; } kXsaveComponents[] = {
     {0x04, 256, 576}, {0x20, 64, 832}, {0x40, 512, 896},
-    {0x80, 1024, 1408}};
+    {0x80, 1024, 1408}, {1ull << 17, 64, 2432},
+    {1ull << 18, 8192, 2496}};
+constexpr uint64_t kXcr0Valid = 0x600E7;
+constexpr int kXsaveSize = 10688;
 }  // namespace
 std::vector<uint8_t> X86::xsave_area(uint64_t mask, bool compacted) {
     sync_zmm_in();
-    mask &= 0xE7;
-    std::vector<uint8_t> area(2432, 0);
+    mask &= kXcr0Valid;
+    // A tile component whose IA32_XFD bit is set saves as its
+    // init state: zero bytes, clear in XSTATE_BV (compacted slot
+    // still present via XCOMP_BV).
+    uint64_t bv = mask & ~xfd;
+    std::vector<uint8_t> area(kXsaveSize, 0);
     if (mask & 1) {
         std::memcpy(area.data(), &fpu_cw, 2);
         std::memcpy(area.data() + 2, &fpu_sw, 2);
@@ -836,12 +846,16 @@ std::vector<uint8_t> X86::xsave_area(uint64_t mask, bool compacted) {
     if (mask & 2)
         for (int i = 0; i < 16; ++i)
             std::memcpy(area.data() + 160 + i * 16, ymm[i].w, 16);
-    std::memcpy(area.data() + 512, &mask, 8);  // XSTATE_BV
+    std::memcpy(area.data() + 512, &bv, 8);  // XSTATE_BV
     uint64_t xcomp = compacted ? (mask | (1ull << 63)) : 0;
     std::memcpy(area.data() + 520, &xcomp, 8);  // XCOMP_BV
     int packed = 576;
     for (const auto& comp : kXsaveComponents) {
         if (!(mask & comp.bit)) continue;
+        if (!(bv & comp.bit)) {  // XFD-disabled: slot stays zero
+            packed = (compacted ? packed : comp.off) + comp.size;
+            continue;
+        }
         int off = compacted ? packed : comp.off;
         uint8_t* dst = area.data() + off;
         if (comp.bit == 0x04)
@@ -857,9 +871,14 @@ std::vector<uint8_t> X86::xsave_area(uint64_t mask, bool compacted) {
                 std::memcpy(dst + i * 32,
                             reinterpret_cast<const uint8_t*>(zmm[i].w) + 32,
                             32);
-        else
+        else if (comp.bit == 0x80)
             for (int i = 0; i < 16; ++i)
                 std::memcpy(dst + i * 64, zmm[16 + i].w, 64);
+        else if (comp.bit == (1ull << 17)) {
+            auto cfg = tile_cfg_bytes();
+            std::memcpy(dst, cfg.data(), 64);
+        } else
+            std::memcpy(dst, tmm, 8192);
         packed = off + comp.size;
     }
     sync_zmm_out();
@@ -868,20 +887,20 @@ std::vector<uint8_t> X86::xsave_area(uint64_t mask, bool compacted) {
 }
 void X86::xrstor_from(uint64_t addr, uint64_t mask,
                       bool require_compacted, uint64_t start) {
-    mask &= 0xE7;
+    mask &= kXcr0Valid;
     auto head = read(addr, 576);
     uint64_t bv, xcomp;
     std::memcpy(&bv, head.data() + 512, 8);
     std::memcpy(&xcomp, head.data() + 520, 8);
-    bv &= 0xE7;
+    bv &= kXcr0Valid;
     bool compacted = (xcomp >> 63) != 0;
     if (require_compacted && !compacted) throw Trap("gp", start);
     // Component offsets: standard slots, or packed from 576 in
     // bit order for the components XCOMP_BV says are present.  A
     // requested component with no slot (or BV clear) initializes.
-    int offsets[4];
+    int offsets[6];
     int packed = 576, span_end = 576;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 6; ++i) {
         const auto& comp = kXsaveComponents[i];
         if (compacted) {
             if (xcomp & comp.bit) {
@@ -894,19 +913,30 @@ void X86::xrstor_from(uint64_t addr, uint64_t mask,
             span_end = std::max(span_end, comp.off + comp.size);
         }
     }
-    std::vector<uint8_t> area(2432, 0);
+    std::vector<uint8_t> area(kXsaveSize, 0);
     std::memcpy(area.data(), head.data(), 576);
     if (span_end > 576) {
         auto ext = read(addr + 576, span_end - 576);
         std::memcpy(area.data() + 576, ext.data(), ext.size());
     }
     auto comp_ptr = [&](uint64_t bit) -> const uint8_t* {
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 6; ++i)
             if (kXsaveComponents[i].bit == bit && (bv & bit) &&
                 offsets[i] >= 0)
                 return area.data() + offsets[i];
         return nullptr;
     };
+    // An invalid XTILECFG faults (#GP) before any component is
+    // restored, as LDTILECFG would reject it.
+    bool have_tile_cfg = (mask & (1ull << 17)) != 0;
+    int cfg_palette = 0, cfg_start = 0, cfg_rows[8] = {},
+        cfg_colsb[8] = {};
+    if (have_tile_cfg) {
+        const uint8_t* src = comp_ptr(1ull << 17);
+        if (src)
+            tile_cfg_parse(src, start, cfg_palette, cfg_start,
+                           cfg_rows, cfg_colsb);
+    }
     if (mask & 1) {
         if (bv & 1) {
             std::memcpy(&fpu_cw, area.data(), 2);
@@ -962,6 +992,18 @@ void X86::xrstor_from(uint64_t addr, uint64_t mask,
         for (int i = 0; i < 16; ++i)
             if (src) std::memcpy(zmm[16 + i].w, src + i * 64, 64);
             else zmm[16 + i] = Vec512{};
+    }
+    if (have_tile_cfg) {
+        tile_palette = cfg_palette;
+        tile_start_row = cfg_start;
+        std::memcpy(tile_rows, cfg_rows, sizeof(tile_rows));
+        std::memcpy(tile_colsb, cfg_colsb, sizeof(tile_colsb));
+        if (tile_palette == 0) std::memset(tmm, 0, sizeof(tmm));
+    }
+    if (mask & (1ull << 18)) {
+        const uint8_t* src = comp_ptr(1ull << 18);
+        if (src) std::memcpy(tmm, src, 8192);
+        else std::memset(tmm, 0, sizeof(tmm));
     }
 }
 
@@ -1219,7 +1261,7 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
         uint64_t sub = reg[1] & 0xFFFFFFFFull;
         uint64_t a = 0, b = 0, c_ = 0, d = 0;
         if (leaf == 0) {
-            a = 7; b = 0x756E6547; d = 0x49656E69; c_ = 0x6C65746E;
+            a = 0x1E; b = 0x756E6547; d = 0x49656E69; c_ = 0x6C65746E;
         } else if (leaf == 1) {
             a = 0x000906E9; b = 0x00020800;
             // SSE3 PCLMULQDQ SSSE3 FMA CMPXCHG16B SSE4.1 SSE4.2
@@ -1244,15 +1286,20 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
             c_ = (1ull<<1)|(1ull<<6)|(1ull<<8)|(1ull<<9)|(1ull<<10)|
                  (1ull<<11)|(1ull<<12)|(1ull<<14)|(1ull<<22)|
                  (1ull<<27)|(1ull<<28)|(1ull<<29);
-            d = (1ull<<8)|(1ull<<23);       // VP2INTERSECT FP16
+            // VP2INTERSECT AMX-BF16 FP16 AMX-TILE AMX-INT8
+            // (CET-IBT bit 20 stays clear: no IBT enforcement)
+            d = (1ull<<8)|(1ull<<22)|(1ull<<23)|(1ull<<24)|
+                (1ull<<25);
         } else if (leaf == 7 && sub == 1) {
-            // SHA512 SM3 SM4 AVX-VNNI AVX512-BF16
+            // SHA512 SM3 SM4 AVX-VNNI AVX512-BF16 (AMX-FP16
+            // EAX.21 / AVX10 EDX.19 / AMX-COMPLEX EDX.8 clear)
             a = (1ull<<0)|(1ull<<1)|(1ull<<2)|(1ull<<4)|(1ull<<5);
             d = 1ull << 4;                  // AVX-VNNI-INT8
         } else if (leaf == 0xD && sub == 0) {
-            a = 0xE7; b = 2432; c_ = 2432;
+            a = 0x600E7; b = 10688; c_ = 10688;
         } else if (leaf == 0xD && sub == 1) {
-            a = 0xF; b = 2432;  // XSAVEOPT/XSAVEC/XGETBV1/XSAVES
+            // XSAVEOPT/XSAVEC/XGETBV1/XSAVES/XFD; compacted size
+            a = 0x1F; b = 10688;
         } else if (leaf == 0xD && sub == 2) {
             a = 256; b = 576;               // AVX
         } else if (leaf == 0xD && sub == 5) {
@@ -1261,6 +1308,18 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
             a = 512; b = 896;               // ZMM_Hi256
         } else if (leaf == 0xD && sub == 7) {
             a = 1024; b = 1408;             // Hi16_ZMM
+        } else if (leaf == 0xD && sub == 17) {
+            a = 64; b = 2432;               // XTILECFG
+        } else if (leaf == 0xD && sub == 18) {
+            a = 8192; b = 2496;             // XTILEDATA
+        } else if (leaf == 0x1D && sub == 0) {
+            a = 1;                          // max palette
+        } else if (leaf == 0x1D && sub == 1) {
+            // total 8192, per-tile 1024, row 64, 8 names, 16 rows
+            a = 8192 | (1024ull << 16);
+            b = 64 | (8ull << 16); c_ = 16;
+        } else if (leaf == 0x1E && sub == 0) {
+            b = 16 | (64ull << 8);          // TMUL max K / max N
         } else if (leaf == 0x80000000ull) {
             a = 0x80000001ull;
         } else if (leaf == 0x80000001ull) {
@@ -1278,8 +1337,23 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
     if (op2 == 0x0B) throw Trap("ud2", start);
     if (op2 == 0xFF || op2 == 0xB9) throw Trap("ud0/ud1", start);
     if (op2 == 0x05) throw Trap("syscall", start);
-    if (op2 == 0x06 || op2 == 0x08 || op2 == 0x09 || op2 == 0x30 || op2 == 0x37) return;
-    if (op2 == 0x32 || op2 == 0x33) { reg[0] = reg[2] = 0; return; }
+    if (op2 == 0x06 || op2 == 0x08 || op2 == 0x09 || op2 == 0x37) return;
+    if (op2 == 0x30) {  // wrmsr stub (IA32_XFD/XFD_ERR live)
+        uint64_t msr = reg[1] & 0xFFFFFFFFull;
+        uint64_t val = (reg[0] & 0xFFFFFFFFull) |
+                       ((reg[2] & 0xFFFFFFFFull) << 32);
+        if (msr == 0x1C4) xfd = val & (3ull << 17);
+        else if (msr == 0x1C5) xfd_err = val & (3ull << 17);
+        return;
+    }
+    if (op2 == 0x32 || op2 == 0x33) {  // rdmsr/rdpmc stub
+        uint64_t msr = reg[1] & 0xFFFFFFFFull, val = 0;
+        if (op2 == 0x32 && msr == 0x1C4) val = xfd;
+        else if (op2 == 0x32 && msr == 0x1C5) val = xfd_err;
+        reg[0] = val & 0xFFFFFFFFull;
+        reg[2] = (val >> 32) & 0xFFFFFFFFull;
+        return;
+    }
     if (op2 == 0x20 || op2 == 0x21) { Rm rm = decode(); if (rm.is_reg) reg[rm.where] = 0; return; }
     if (op2 == 0x22 || op2 == 0x23) { decode(); return; }
     if (op2 == 0x00 || op2 == 0x02 || op2 == 0x03) {
@@ -1295,7 +1369,7 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
             if (digit == 2 && rm.where == 0) {  // xgetbv
                 uint64_t ecx = reg[1] & 0xFFFFFFFFull;
                 if (ecx > 1) throw Trap("gp", start);
-                reg[0] = 0xE7; reg[2] = 0;  // XCR0 / IA32_XSS mask
+                reg[0] = 0x600E7; reg[2] = 0;  // XCR0 / XSS mask
             }
             else if (digit == 7 && rm.where == 1) {
                 tsc_ += 1000;
@@ -1324,10 +1398,11 @@ void X86::exec_0f(int op2, int prefix, bool op66, int rex, bool rex_present,
             }
             return;
         }
-        // XSAVE area: standard format here (2432 bytes: legacy
+        // XSAVE area: standard format here (10688 bytes: legacy
         // 512 + header 64 + AVX 256 @576 + opmask 64 @832 +
-        // ZMM_Hi256 512 @896 + Hi16_ZMM 1024 @1408); mask =
-        // EDX:EAX & 0xE7.  Compacted forms are 0F C7 /3-/5.
+        // ZMM_Hi256 512 @896 + Hi16_ZMM 1024 @1408 + XTILECFG
+        // 64 @2432 + XTILEDATA 8192 @2496); mask = EDX:EAX &
+        // 0x600E7.  Compacted forms are 0F C7 /3-/5.
         uint64_t xmask = (reg[0] & 0xFFFFFFFFull) |
                          ((reg[2] & 0xFFFFFFFFull) << 32);
         if (digit == 0) {             // fxsave (legacy 512)
@@ -3873,6 +3948,11 @@ void X86::exec_vex(int first, uint64_t start, uint64_t seg_base, bool addr32) {
     c.rex_present = true;
     c.prefix = pp == 0 ? 0 : pp == 1 ? 0x66 : pp == 2 ? 0xF3 : 0xF2;
     int op = fetch1();
+    if (c.map == 2 && (op == 0x49 || op == 0x4B || op == 0x5C ||
+                       op == 0x5E)) {
+        if (exec_amx(op, c)) return;
+        throw UnsupportedOpcode(op, start, "VEX AMX-adjacent");
+    }
     if (c.map == 2 && op >= 0x90 && op <= 0x93 && c.prefix == 0x66) {
         exec_gather_vex(op, c);  // AVX2 VSIB gather
         return;
@@ -5491,6 +5571,370 @@ Vec512 bf16_dot(const Vec512& acc, const Vec512& src1, const Vec512& src2,
                          (uint16_t)gl(src1, 2 * i + 1, 16),
                          (uint16_t)gl(src2, 2 * i + 1, 16)));
     return r;
+}
+
+// ---- AMX-TILE/INT8/BF16 (mirror of Python _exec_amx) -----------------
+namespace {
+// Exact FP32 rounding of a sum of signed terms (sign*mant*2^exp),
+// RNE with FTZ on a denormal result: the TDPBF16PS accumulate
+// step.  Same sign-magnitude big-integer approach as
+// bf16_dot_lane above, generalised to the two-term sums here.
+struct AmxTerm { int sign; uint64_t mant; int exp; };
+uint32_t amx_exact_f32(const AmxTerm* terms, int nterms,
+                       bool neg_zero) {
+    const int NW = 24;
+    int emin = terms[0].exp;
+    for (int i = 1; i < nterms; ++i)
+        emin = std::min(emin, terms[i].exp);
+    uint32_t mag[NW] = {};
+    int sign = 1;
+    for (int i = 0; i < nterms; ++i) {
+        if (terms[i].mant == 0) continue;
+        uint32_t t[NW] = {};
+        int shift = terms[i].exp - emin;
+        int word = shift / 32, bit = shift % 32;
+        uint64_t lo = terms[i].mant << bit;
+        uint64_t hi = bit ? terms[i].mant >> (64 - bit) : 0;
+        uint64_t parts[4] = {lo & 0xFFFFFFFFull, lo >> 32,
+                             hi & 0xFFFFFFFFull, hi >> 32};
+        for (int q = 0; q < 4; ++q)
+            if (word + q < NW) t[word + q] = (uint32_t)parts[q];
+        auto cmp_mag = [&]() {
+            for (int q = NW - 1; q >= 0; --q)
+                if (mag[q] != t[q]) return mag[q] > t[q] ? 1 : -1;
+            return 0;
+        };
+        bool mag_zero = true;
+        for (int q = 0; q < NW; ++q) mag_zero &= mag[q] == 0;
+        if (mag_zero) {
+            std::memcpy(mag, t, sizeof(mag));
+            sign = terms[i].sign;
+        } else if (sign == terms[i].sign) {
+            uint64_t carry = 0;
+            for (int q = 0; q < NW; ++q) {
+                uint64_t v = (uint64_t)mag[q] + t[q] + carry;
+                mag[q] = (uint32_t)v; carry = v >> 32;
+            }
+        } else if (cmp_mag() >= 0) {
+            int64_t borrow = 0;
+            for (int q = 0; q < NW; ++q) {
+                int64_t v = (int64_t)mag[q] - t[q] - borrow;
+                mag[q] = (uint32_t)v; borrow = v < 0 ? 1 : 0;
+            }
+        } else {
+            int64_t borrow = 0;
+            for (int q = 0; q < NW; ++q) {
+                int64_t v = (int64_t)t[q] - mag[q] - borrow;
+                mag[q] = (uint32_t)v; borrow = v < 0 ? 1 : 0;
+            }
+            sign = terms[i].sign;
+        }
+    }
+    int top = -1;
+    for (int q = NW - 1; q >= 0; --q)
+        if (mag[q]) { top = q * 32 + 31 - __builtin_clz(mag[q]); break; }
+    uint32_t sign_bit = sign < 0 ? 0x80000000u : 0u;
+    if (top < 0) return neg_zero ? 0x80000000u : 0u;
+    int e = top + emin;
+    if (e > 127) return sign_bit | 0x7F800000u;
+    if (e < -127) return sign_bit;  // FTZ: below half of the
+                                    // smallest normal -> 0
+    // e == -127 can still round up to the smallest normal,
+    // which FTZ keeps; a denormal kept value flushes below.
+    int quantum = e >= -126 ? e - 23 : -149;
+    int shift = quantum - emin;
+    uint64_t kept = 0;
+    if (shift <= 0) {
+        for (int q = 0; q < NW; ++q)
+            kept |= (uint64_t)mag[q] << (q * 32 - shift);
+    } else {
+        for (int q = 0; q < NW; ++q) {
+            int pos = q * 32 - shift;
+            if (pos >= 0 && pos < 64) kept |= (uint64_t)mag[q] << pos;
+            else if (pos < 0 && pos > -32)
+                kept |= (uint64_t)mag[q] >> (-pos);
+        }
+        auto bit_at = [&](int i) {
+            return i >= 0 && i < NW * 32 &&
+                   ((mag[i / 32] >> (i % 32)) & 1);
+        };
+        bool guard = bit_at(shift - 1), sticky = false;
+        for (int i = 0; i < shift - 1; ++i) sticky |= bit_at(i);
+        if (guard && (sticky || (kept & 1))) ++kept;
+    }
+    if (e < -126)  // subnormal quantum: only the round-up to
+        return kept >> 23 ? sign_bit | (1u << 23) : sign_bit;
+    if (kept >> 24) { kept >>= 1; ++e; }
+    if (e > 127) return sign_bit | 0x7F800000u;
+    return sign_bit | ((uint32_t)(e + 127) << 23) |
+           (uint32_t)(kept & 0x7FFFFFu);
+}
+// FP32 bits -> term with DAZ (denormal counts as signed zero).
+// Caller handles NaN/inf first.
+AmxTerm amx_f32_term(uint32_t bits) {
+    int sign = (bits >> 31) ? -1 : 1;
+    int e = (bits >> 23) & 0xFF;
+    uint64_t mant = bits & 0x7FFFFFu;
+    if (e == 0) return {sign, 0, 0};          // zero / DAZ
+    return {sign, mant | 0x800000u, e - 150};
+}
+bool amx_is_nan(uint32_t bits) {
+    return (bits & 0x7F800000u) == 0x7F800000u &&
+           (bits & 0x7FFFFFu) != 0;
+}
+bool amx_is_inf(uint32_t bits) {
+    return (bits & 0x7FFFFFFFu) == 0x7F800000u;
+}
+bool amx_is_zero_daz(uint32_t bits) {  // zero or denormal (DAZ)
+    return (bits & 0x7F800000u) == 0;
+}
+uint32_t amx_f32_add(uint32_t x, uint32_t y) {
+    if (amx_is_nan(x)) return x | 0x400000u;
+    if (amx_is_nan(y)) return y | 0x400000u;
+    if (amx_is_inf(x) || amx_is_inf(y)) {
+        if (amx_is_inf(x) && amx_is_inf(y) &&
+            ((x ^ y) & 0x80000000u)) return 0xFFC00000u;
+        return amx_is_inf(x) ? x : y;
+    }
+    AmxTerm terms[2] = {amx_f32_term(x), amx_f32_term(y)};
+    bool neg_zero = amx_is_zero_daz(x) && amx_is_zero_daz(y) &&
+                    (x & 0x80000000u) && (y & 0x80000000u);
+    return amx_exact_f32(terms, 2, neg_zero);
+}
+uint32_t amx_bf16_fma(uint32_t acc, uint16_t a16, uint16_t b16) {
+    uint32_t a = (uint32_t)a16 << 16, b = (uint32_t)b16 << 16;
+    if (amx_is_nan(a)) return a | 0x400000u;
+    if (amx_is_nan(b)) return b | 0x400000u;
+    if (amx_is_nan(acc)) return acc | 0x400000u;
+    bool prod_neg = ((a ^ b) & 0x80000000u) != 0;
+    if (amx_is_inf(a) || amx_is_inf(b)) {
+        if (amx_is_zero_daz(a) || amx_is_zero_daz(b))
+            return 0xFFC00000u;
+        if (amx_is_inf(acc) &&
+            ((acc & 0x80000000u) != 0) != prod_neg)
+            return 0xFFC00000u;
+        return prod_neg ? 0xFF800000u : 0x7F800000u;
+    }
+    if (amx_is_inf(acc)) return acc;
+    AmxTerm ta = amx_f32_term(a), tb = amx_f32_term(b);
+    AmxTerm terms[2] = {amx_f32_term(acc),
+                        {prod_neg ? -1 : 1, ta.mant * tb.mant,
+                         ta.exp + tb.exp}};
+    bool neg_zero = amx_is_zero_daz(acc) &&
+                    (amx_is_zero_daz(a) || amx_is_zero_daz(b)) &&
+                    (acc & 0x80000000u) && prod_neg;
+    return amx_exact_f32(terms, 2, neg_zero);
+}
+}  // namespace
+
+std::array<uint8_t, 64> X86::tile_cfg_bytes() const {
+    std::array<uint8_t, 64> buf{};
+    if (tile_palette == 0) return buf;
+    buf[0] = (uint8_t)tile_palette;
+    buf[1] = (uint8_t)tile_start_row;
+    for (int i = 0; i < 8; ++i) {
+        uint16_t c = (uint16_t)tile_colsb[i];
+        std::memcpy(buf.data() + 16 + 2 * i, &c, 2);
+        buf[48 + i] = (uint8_t)tile_rows[i];
+    }
+    return buf;
+}
+void X86::tile_cfg_parse(const uint8_t* buf, uint64_t start,
+                         int& palette, int& start_row,
+                         int rows[8], int colsb[8]) const {
+    palette = buf[0];
+    if (palette == 0) {
+        start_row = 0;
+        for (int i = 0; i < 8; ++i) rows[i] = colsb[i] = 0;
+        return;
+    }
+    bool bad = palette != 1;
+    for (int i = 2; i < 16; ++i) bad |= buf[i] != 0;
+    for (int i = 32; i < 48; ++i) bad |= buf[i] != 0;
+    for (int i = 56; i < 64; ++i) bad |= buf[i] != 0;
+    if (bad) throw Trap("gp", start);
+    start_row = buf[1];
+    for (int i = 0; i < 8; ++i) {
+        uint16_t c;
+        std::memcpy(&c, buf + 16 + 2 * i, 2);
+        colsb[i] = c;
+        rows[i] = buf[48 + i];
+        if (rows[i] > 16 || colsb[i] > 64 ||
+            (rows[i] == 0) != (colsb[i] == 0))
+            throw Trap("gp", start);
+    }
+}
+bool X86::exec_amx(int op, const VecCtx& c) {
+    int r_bit = (c.rex >> 2) & 1, x_bit = (c.rex >> 1) & 1;
+    int b_bit = c.rex & 1, w_bit = (c.rex >> 3) & 1;
+    // kind: 0 cfg, 1 stcfg, 2 zero, 3 load, 4 store, 5 bf16,
+    // 6..9 int8 buud/busd/bsud/bssd; -1 = not an AMX form here
+    int kind = -1;
+    if (op == 0x49)
+        kind = c.prefix == 0 ? 0 : c.prefix == 0x66 ? 1
+               : c.prefix == 0xF2 ? 2 : -1;
+    else if (op == 0x4B)
+        kind = c.prefix == 0xF2 || c.prefix == 0x66 ? 3
+               : c.prefix == 0xF3 ? 4 : -1;
+    else if (op == 0x5C)
+        kind = c.prefix == 0xF3 ? 5 : -1;
+    else
+        kind = c.prefix == 0 ? 6 : c.prefix == 0x66 ? 7
+               : c.prefix == 0xF3 ? 8 : 9;
+    if (kind < 0) return false;
+    if (c.L || w_bit || r_bit) throw Trap("ud", c.start);
+    auto check_data = [&]() {
+        if (xfd & (1ull << 18)) {
+            xfd_err |= 1ull << 18;
+            throw Trap("nm", c.start);
+        }
+    };
+    auto valid = [&](int t, bool colsb_dword) {
+        if (tile_palette != 1 || tile_rows[t] == 0)
+            throw Trap("ud", c.start);
+        if (colsb_dword && tile_colsb[t] % 4)
+            throw Trap("ud", c.start);
+    };
+    if (kind >= 5) {  // TDP*: dest=reg, src1=rm, src2=vvvv
+        Rm rm = decode_modrm(r_bit, x_bit, b_bit, 0, false);
+        if (!rm.is_reg) throw Trap("ud", c.start);
+        int dest = rm.reg, src1 = (int)rm.where, src2 = c.vvvv;
+        if (dest == src1 || dest == src2 || src1 == src2)
+            throw Trap("ud", c.start);
+        valid(dest, false); valid(src1, false); valid(src2, false);
+        if (tile_rows[src1] != tile_rows[dest] ||
+            tile_colsb[src1] % 4 ||
+            tile_colsb[src1] / 4 != tile_rows[src2] ||
+            tile_colsb[src2] != tile_colsb[dest] ||
+            tile_colsb[dest] % 4)
+            throw Trap("ud", c.start);
+        check_data();
+        int m_rows = tile_rows[dest];
+        int k_groups = tile_colsb[src1] / 4;
+        int n_dwords = tile_colsb[dest] / 4;
+        uint8_t out[16][64] = {};
+        for (int m = 0; m < m_rows; ++m) {
+            for (int n = 0; n < n_dwords; ++n) {
+                uint32_t result;
+                if (kind == 5) {  // TDPBF16PS partial sums
+                    uint32_t temp[2] = {0, 0};
+                    for (int k = 0; k < k_groups; ++k) {
+                        uint32_t ad, bd;
+                        std::memcpy(&ad, tmm[src1] + m * 64 + 4 * k, 4);
+                        std::memcpy(&bd, tmm[src2] + k * 64 + 4 * n, 4);
+                        for (int half = 0; half < 2; ++half)
+                            temp[half] = amx_bf16_fma(
+                                temp[half],
+                                (uint16_t)(ad >> (16 * half)),
+                                (uint16_t)(bd >> (16 * half)));
+                    }
+                    uint32_t acc;
+                    std::memcpy(&acc, tmm[dest] + m * 64 + 4 * n, 4);
+                    result = amx_f32_add(
+                        acc, amx_f32_add(temp[0], temp[1]));
+                } else {
+                    bool a_signed = kind == 9 || kind == 8;
+                    bool b_signed = kind == 9 || kind == 7;
+                    int32_t total;
+                    std::memcpy(&total, tmm[dest] + m * 64 + 4 * n, 4);
+                    int64_t sum = total;
+                    for (int k = 0; k < k_groups; ++k)
+                        for (int j = 0; j < 4; ++j) {
+                            int av = tmm[src1][m * 64 + 4 * k + j];
+                            int bv = tmm[src2][k * 64 + 4 * n + j];
+                            if (a_signed && av >= 128) av -= 256;
+                            if (b_signed && bv >= 128) bv -= 256;
+                            sum += av * bv;
+                        }
+                    result = (uint32_t)sum;
+                }
+                std::memcpy(out[m] + 4 * n, &result, 4);
+            }
+        }
+        std::memcpy(tmm[dest], out, 1024);
+        tile_start_row = 0;
+        return true;
+    }
+    if (c.vvvv != 0) throw Trap("ud", c.start);  // vvvv must be 1111b
+    if (kind == 3 || kind == 4) {  // TILELOADD/T1, TILESTORED
+        int modrm = fetch1();
+        int mod = modrm >> 6, regf = (modrm >> 3) & 7, rmf = modrm & 7;
+        if (mod == 3 || rmf != 4) throw Trap("ud", c.start);
+        int sib = fetch1();
+        int scale = sib >> 6, index = (sib >> 3) & 7, base = sib & 7;
+        uint64_t stride = 0;
+        if (!(index == 4 && !x_bit))
+            stride = reg[index | (x_bit << 3)] << scale;
+        uint64_t membegin;
+        if (base == 5 && mod == 0)
+            membegin = (uint64_t)(int64_t)(int32_t)fetch_int(4, true);
+        else {
+            membegin = reg[base | (b_bit << 3)];
+            if (mod == 1)
+                membegin += (int64_t)(int8_t)fetch_int(1, true);
+            else if (mod == 2)
+                membegin += (int64_t)(int32_t)fetch_int(4, true);
+        }
+        membegin += c.seg_base;
+        if (c.addr32) membegin &= 0xFFFFFFFFull;
+        int t = regf;
+        valid(t, true);
+        int rows = tile_rows[t], colsb = tile_colsb[t];
+        if (tile_start_row >= rows) throw Trap("ud", c.start);
+        check_data();
+        int first = tile_start_row;
+        if (kind == 3)
+            for (int r = first; r < 16; ++r)
+                std::memset(tmm[t] + r * 64, 0, 64);
+        for (int r = first; r < rows; ++r) {
+            uint64_t addr = membegin + (uint64_t)r * stride;
+            try {
+                if (kind == 4)
+                    write(addr, tmm[t] + r * 64, colsb);
+                else {
+                    auto data = read(addr, colsb);
+                    std::memcpy(tmm[t] + r * 64, data.data(), colsb);
+                }
+            } catch (GuestMemoryError&) {
+                tile_start_row = r;  // restart row on fault
+                throw;
+            }
+        }
+        tile_start_row = 0;
+        return true;
+    }
+    // 0F38 49: LDTILECFG/STTILECFG/TILERELEASE/TILEZERO
+    Rm rm = decode_modrm(r_bit, x_bit, b_bit, c.seg_base, c.addr32);
+    if (kind == 2) {  // TILEZERO
+        if (!rm.is_reg || rm.where != 0) throw Trap("ud", c.start);
+        valid(rm.reg, false);
+        check_data();
+        std::memset(tmm[rm.reg], 0, 1024);
+        tile_start_row = 0;
+        return true;
+    }
+    if (rm.is_reg) {
+        if (kind == 0 && rm.reg == 0 && rm.where == 0) {
+            tile_palette = 0;  // TILERELEASE (never #NM)
+            tile_start_row = 0;
+            std::memset(tile_rows, 0, sizeof(tile_rows));
+            std::memset(tile_colsb, 0, sizeof(tile_colsb));
+            std::memset(tmm, 0, sizeof(tmm));
+            return true;
+        }
+        throw Trap("ud", c.start);
+    }
+    if (rm.reg != 0) throw Trap("ud", c.start);
+    if (kind == 0) {  // LDTILECFG (never #NM)
+        auto buf = read(rm.where, 64);
+        tile_cfg_parse(buf.data(), c.start, tile_palette,
+                       tile_start_row, tile_rows, tile_colsb);
+        std::memset(tmm, 0, sizeof(tmm));
+    } else {          // STTILECFG (never #NM)
+        auto buf = tile_cfg_bytes();
+        write(rm.where, buf.data(), 64);
+    }
+    return true;
 }
 
 void X86::exec_evex(uint64_t start, uint64_t seg_base, bool addr32) {

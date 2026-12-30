@@ -947,3 +947,28 @@ harayoki/MMSXX_MSX1PaletteQuantizer v0.8b, MIT(Copyright (c)
   Kotlin 컴파일·JUnit, Skia 의존 C++ 전체, iOS 빌드/IPA,
   디바이스 렌더·실추론·실청취, 실 NAT/TURN, 실하드웨어
   대조. CI 블로커(워크플로 교체는 사용자 몫) 유지.
+
+## 푸시 + 잔여 슬라이스 (2026-12-30 저녁)
+
+- 로컬 33개 파일 푸시 완료: 승인 1회, main 헤드
+  d712e0d8 검증, 동기화 기록 갱신. 워크플로 무변경,
+  서드파티 바이너리 미포함.
+- ARM64: FP8 변환(CVTL/FCVTN 계열)·FMLAL/FMLALL/FMMLA/
+  FMOPA, LUTv2 MOVT 등 구현(arm64_min.py). 테스트
+  test_arm64_sme2_crypto+test_macho_arm64 108개 통과.
+  FP8 ID 레지스터 미광고 유지(전체 기능셋 아님).
+- x86 AMX: TILE/INT8/BF16 12종 Python+C++ 실구현,
+  CPUID 1DH/1EH·XFD/XSAVE 정합, 골든 352케이스 비트
+  일치, test_x86_amx 22개. AVX10/CET 미광고 사유 기록.
+- 검증 강화: tools/patch_series_check.py 신설(verify_all
+  자동 편입), 패치 44개 엄격 파싱·부분 적용 시뮬레이션
+  (old 5,532줄 중 3,296줄 대조 검증), 내장 사본 11/11
+  바이트 동일. 깨끗한 v5.7.1 전체 적용은 여전히 not-run.
+- 패치 0036 내장 x86_64.cpp/h 사본 재생성, mirrors PASS.
+- verify_all 빠른 등급 32스위트/529테스트 전부 통과
+  (residual_check 1회 일시 실패 후 재실행 통과).
+- **not-run 유지**: Kotlin 컴파일·JUnit, Skia 의존 C++
+  전체, iOS 빌드/IPA, 디바이스 렌더·실추론·실청취,
+  실 NAT/TURN, 실하드웨어 대조, 패치 전체 44/44 재적용.
+  CI 블로커(워크플로 교체는 사용자 몫) 유지. 이번
+  슬라이스는 로컬 미푸시.

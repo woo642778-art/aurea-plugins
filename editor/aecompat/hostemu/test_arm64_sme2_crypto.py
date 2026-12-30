@@ -1,15 +1,17 @@
 """Tests for SME2 LUTI2/LUTI4 (consecutive and strided),
-LUTI6, LUTv2 quad-.b LUTI4, ZA FMLA/FMLS/ADD/FADD/BFMLA/dot
-products and FP8 FDOT, SVE2 crypto + bit-permute +
-multi-vector AES/PMULL, NEON crypto (AES/PMULL/SHA1/SHA256/
-SHA512/SHA3/SM3/SM4) and NEON/SVE FP8 FDOT in arm64_min.py
+LUTI6, LUTv2 quad-.b LUTI4 and MOVT, ZA FMLA/FMLS/ADD/FADD/
+BFMLA/dot products, FP8 FDOT/FMLA/FMMLA/FMOPA, FP8 widening
+and narrowing converts, FSCALE, SVE2 crypto + bit-permute +
+multi-vector AES/PMULL, and NEON crypto (AES/PMULL/SHA1/
+SHA256/SHA512/SHA3/SM3/SM4) in arm64_min.py
 (fixed VL/SVL = 128 bits).
 
 Encodings were verified against clang's integrated assembler
 (--target=aarch64, +sve2+sme2+sve2-aes+sve2-bitperm+sve2-sha3
 +sve2-sm4+sve-aes2+sme-f16f16+sme-f64f64+sme-b16b16
 +sme-i16i64+crypto, +sha3+sm4, +sme2p1+sme2p3+sme-lutv2 and
-+fp8dot4+fp8dot2+sme-f8f16+sme-f8f32); representative literal
++fp8dot4+fp8dot2+sme-f8f16+sme-f8f32, +fp8+fp8fma+f8f16mm
++f8f32mm+ssve-fp8fma); representative literal
 words are asserted below so the test encoders cannot drift
 from the assembler forms.  Semantics are checked against
 independent references written in this file: FIPS-197 AES,
@@ -378,6 +380,115 @@ def za_fdot_indexed(esize, nreg, wv, off, zn, zm, index):
     return word
 
 
+
+# --------------------------------------- FP8 convert/FMLA encoders
+def neon_fp8_cvt(variant, q_bit, rd, rn):
+    # variant bits23-21: 1 F1, 3 F2, 5 BF1, 7 BF2 (CVTL/CVTL2)
+    return q_bit << 30 | 0x2E017800 | variant << 21 | rn << 5 | rd
+
+
+def neon_fcvtn(q_bit, rd, rn, rm):
+    return q_bit << 30 | 0x0E00F400 | rm << 16 | rn << 5 | rd
+
+
+def neon_fmlal(top, rd, rn, rm):
+    return top << 30 | 0x0EC0FC00 | rm << 16 | rn << 5 | rd
+
+
+def neon_fmlal_by(top, rd, rn, rm, index):
+    return (top << 30 | 0x0FC00000 | (index & 7) << 19 | rm << 16
+            | (index >> 3) << 11 | rn << 5 | rd)
+
+
+def neon_fmlall(offset, rd, rn, rm):
+    return ((offset >> 1) << 30 | 0x0E00C400 | (offset & 1) << 22
+            | rm << 16 | rn << 5 | rd)
+
+
+def neon_fmlall_by(offset, rd, rn, rm, index):
+    return ((offset >> 1) << 30 | 0x2F008000 | (offset & 1) << 22
+            | (index & 7) << 19 | rm << 16 | (index >> 3) << 11
+            | rn << 5 | rd)
+
+
+def neon_fmmla(esize, rd, rn, rm):
+    return (0x6E00EC00 | (1 << 23 if esize == 32 else 0)
+            | rm << 16 | rn << 5 | rd)
+
+
+def neon_fscale(esize, q_bit, rd, rn, rm):
+    if esize == 16:
+        return q_bit << 30 | 0x2EC03C00 | rm << 16 | rn << 5 | rd
+    if esize == 32:
+        return q_bit << 30 | 0x2EA0FC00 | rm << 16 | rn << 5 | rd
+    return 1 << 30 | 0x2EE0FC00 | rm << 16 | rn << 5 | rd
+
+
+def sve_fmlal(top, rd, rn, rm):
+    return 0x64A08800 | top << 12 | rm << 16 | rn << 5 | rd
+
+
+def sve_fmlall(offset, rd, rn, rm):
+    return 0x64208800 | offset << 12 | rm << 16 | rn << 5 | rd
+
+
+def sve_fmmla(esize, rd, rn, rm):
+    return (0x6420E000 | (0 if esize == 32 else 1 << 22)
+            | rm << 16 | rn << 5 | rd)
+
+
+def sve_fmlal_indexed(top, rd, rn, rm, index):
+    return (0x64205000 | top << 23 | (index >> 2) << 19 | rm << 16
+            | (index & 3) << 10 | rn << 5 | rd)
+
+
+def sve_fmlall_indexed(offset, rd, rn, rm, index):
+    return (0x6420C000 | offset << 22 | (index >> 2) << 19
+            | rm << 16 | (index & 3) << 10 | rn << 5 | rd)
+
+
+def sve_fp8_cvt(variant, odd, rd, rn):
+    # variant bits11-10: 0 F1, 1 F2, 2 BF1, 3 BF2; odd = CVTLT
+    return 0x65083000 | odd << 16 | variant << 10 | rn << 5 | rd
+
+
+def sve_fcvtn_h(rd, rn):
+    return 0x650A3000 | rn << 5 | rd
+
+
+def sve_fscale(esize, pg, rd, rn):
+    size = {16: 1, 32: 2, 64: 3}[esize]
+    return 0x65098000 | size << 22 | pg << 10 | rn << 5 | rd
+
+
+def sme_fp8_cvt(is_src2, bf16, cvtl, zd, rn):
+    return (0xC126E000 | is_src2 << 23 | bf16 << 22 | rn << 5
+            | (zd // 2) << 1 | cvtl)
+
+
+def sme_fcvt_h(rd, rn):
+    return 0xC124E000 | rn << 5 | rd
+
+
+def sme_fcvt_s(interleaved, rd, rn):
+    return 0xC134E000 | rn << 5 | interleaved << 5 | rd
+
+
+def sme_fscale(esize, count, zd, zm):
+    size = {16: 1, 32: 2, 64: 3}[esize]
+    return (0xC120A180 | size << 22 | zm << 16
+            | (1 << 11 if count == 4 else 0) | zd)
+
+
+def movt_zt(offset, zt):
+    return 0xC04F03E0 | offset << 12 | zt
+
+
+def fmopa_fp8(esize, tile, pn, pm, zn, zm):
+    return (0x80A12000 | zm << 16 | pm << 13 | pn << 10 | zn << 5
+            | (8 if esize == 16 else 0) | tile)
+
+
 class EncodingLiteralTest(unittest.TestCase):
     def test_encoders_match_assembler_literals(self):
         # (encoder result, clang-assembled word) pairs
@@ -522,6 +633,77 @@ class EncodingLiteralTest(unittest.TestCase):
             (za_fdot_indexed(16, 4, 8, 0, 0, 2, 0), 0xC1129040),
             (za_fdot_indexed(16, 2, 9, 3, 4, 6, 7), 0xC1D62CAB),
             (za_fdot_indexed(16, 4, 9, 3, 4, 6, 5), 0xC116B8CB),
+            # FP8 converts/FMLA/FMMLA/FSCALE/MOVT/FMOPA
+            # (+fp8+fp8fma+f8f16mm+f8f32mm+ssve-fp8fma+sme-lutv2)
+            (neon_fp8_cvt(1, 0, 0, 1), 0x2E217820),
+            (neon_fp8_cvt(3, 0, 0, 1), 0x2E617820),
+            (neon_fp8_cvt(5, 0, 0, 1), 0x2EA17820),
+            (neon_fp8_cvt(7, 1, 0, 1), 0x6EE17820),
+            (neon_fp8_cvt(1, 0, 3, 5), 0x2E2178A3),
+            (neon_fcvtn(0, 0, 1, 2), 0x0E02F420),
+            (neon_fcvtn(1, 3, 5, 7), 0x4E07F4A3),
+            (neon_fmlal(0, 0, 1, 2), 0x0EC2FC20),
+            (neon_fmlal(1, 0, 1, 2), 0x4EC2FC20),
+            (neon_fmlal_by(0, 0, 1, 2, 3), 0x0FDA0020),
+            (neon_fmlal_by(1, 3, 5, 7, 9), 0x4FCF08A3),
+            (neon_fmlal_by(0, 0, 1, 2, 15), 0x0FFA0820),
+            (neon_fmlall(0, 0, 1, 2), 0x0E02C420),
+            (neon_fmlall(1, 0, 1, 2), 0x0E42C420),
+            (neon_fmlall(2, 0, 1, 2), 0x4E02C420),
+            (neon_fmlall(3, 0, 1, 2), 0x4E42C420),
+            (neon_fmlall_by(0, 0, 1, 2, 3), 0x2F1A8020),
+            (neon_fmlall_by(1, 0, 1, 2, 3), 0x2F5A8020),
+            (neon_fmlall_by(2, 0, 1, 2, 3), 0x6F1A8020),
+            (neon_fmlall_by(3, 0, 1, 2, 15), 0x6F7A8820),
+            (neon_fmmla(32, 0, 1, 2), 0x6E82EC20),
+            (neon_fmmla(16, 0, 1, 2), 0x6E02EC20),
+            (neon_fmmla(32, 3, 5, 7), 0x6E87ECA3),
+            (neon_fscale(16, 0, 0, 1, 2), 0x2EC23C20),
+            (neon_fscale(16, 1, 0, 1, 2), 0x6EC23C20),
+            (neon_fscale(32, 0, 0, 1, 2), 0x2EA2FC20),
+            (neon_fscale(32, 1, 0, 1, 2), 0x6EA2FC20),
+            (neon_fscale(64, 1, 0, 1, 2), 0x6EE2FC20),
+            (sve_fmlal(0, 0, 1, 2), 0x64A28820),
+            (sve_fmlal(1, 0, 1, 2), 0x64A29820),
+            (sve_fmlall(0, 3, 5, 7), 0x642788A3),
+            (sve_fmlall(1, 0, 1, 2), 0x64229820),
+            (sve_fmlall(2, 0, 1, 2), 0x6422A820),
+            (sve_fmlall(3, 0, 1, 2), 0x6422B820),
+            (sve_fmmla(32, 0, 1, 2), 0x6422E020),
+            (sve_fmmla(16, 3, 5, 7), 0x6467E0A3),
+            (sve_fmlal_indexed(0, 0, 1, 2, 3), 0x64225C20),
+            (sve_fmlal_indexed(1, 0, 1, 2, 15), 0x64BA5C20),
+            (sve_fmlall_indexed(0, 0, 1, 2, 3), 0x6422CC20),
+            (sve_fmlall_indexed(1, 0, 1, 2, 3), 0x6462CC20),
+            (sve_fmlall_indexed(2, 0, 1, 2, 3), 0x64A2CC20),
+            (sve_fmlall_indexed(3, 0, 1, 7, 15), 0x64FFCC20),
+            (sve_fp8_cvt(0, 0, 0, 1), 0x65083020),
+            (sve_fp8_cvt(1, 0, 0, 1), 0x65083420),
+            (sve_fp8_cvt(2, 0, 0, 1), 0x65083820),
+            (sve_fp8_cvt(3, 1, 0, 1), 0x65093C20),
+            (sve_fcvtn_h(0, 2), 0x650A3040),
+            (sve_fcvtn_h(5, 4), 0x650A3085),
+            (sve_fscale(16, 0, 0, 2), 0x65498040),
+            (sve_fscale(32, 2, 3, 7), 0x658988E3),
+            (sve_fscale(64, 0, 0, 2), 0x65C98040),
+            (sme_fp8_cvt(0, 0, 0, 0, 2), 0xC126E040),
+            (sme_fp8_cvt(1, 0, 0, 0, 2), 0xC1A6E040),
+            (sme_fp8_cvt(0, 1, 0, 0, 2), 0xC166E040),
+            (sme_fp8_cvt(1, 1, 1, 30, 5), 0xC1E6E0BF),
+            (sme_fcvt_h(0, 2), 0xC124E040),
+            (sme_fcvt_h(3, 4), 0xC124E083),
+            (sme_fcvt_s(0, 0, 4), 0xC134E080),
+            (sme_fcvt_s(1, 3, 4), 0xC134E0A3),
+            (sme_fscale(16, 2, 0, 2), 0xC162A180),
+            (sme_fscale(32, 2, 2, 5), 0xC1A5A182),
+            (sme_fscale(32, 4, 4, 5), 0xC1A5A984),
+            (sme_fscale(64, 2, 4, 6), 0xC1E6A184),
+            (movt_zt(0, 0), 0xC04F03E0),
+            (movt_zt(0, 31), 0xC04F03FF),
+            (movt_zt(3, 5), 0xC04F33E5),
+            (fmopa_fp8(32, 0, 0, 1, 0, 1), 0x80A12000),
+            (fmopa_fp8(32, 1, 2, 3, 4, 5), 0x80A56881),
+            (fmopa_fp8(16, 1, 2, 3, 4, 5), 0x80A56889),
         ]
         for got, want in cases:
             self.assertEqual(got, want, hex(want))
@@ -2092,6 +2274,8 @@ def fp8_decode_reference(byte, fmt):
     (it is FP16 with the low mantissa bits dropped); E4M3 by
     its definition (bias 7, S.1111.111 the only NaN)."""
     sign = byte >> 7
+    if fmt not in (0, 1):
+        return "nan", sign, Fraction(0)        # reserved select
     if fmt == 0:
         value = struct.unpack("<e", struct.pack(
             "<H", byte << 8))[0]
@@ -2143,7 +2327,7 @@ def fp8_dot_reference(acc, esize, a_bytes, b_bytes, fpmr):
     if inf_signs:
         return (inf_signs.pop() << (esize - 1)) \
             | (exp_max << mant_bits)
-    lscale = (fpmr >> 16) & (0xF if esize == 16 else 0x3F)
+    lscale = (fpmr >> 16) & (0xF if esize == 16 else 0x7F)
     total = fp_bits_to_fraction(acc, esize) \
         + sum(v for _, _, v in products) * Fraction(2) ** -lscale
     if total == 0:
@@ -2151,7 +2335,15 @@ def fp8_dot_reference(acc, esize, a_bytes, b_bytes, fpmr):
                 v == 0 and s == acc_sign for _, s, v in products):
             return acc_sign << (esize - 1)
         return 0
-    return round_fraction_reference(total, esize)
+    result = round_fraction_reference(total, esize)
+    if (fpmr >> 14) & 1:                      # FPMR.OSM saturation
+        r_exp = (result >> mant_bits) & exp_max
+        r_mant = result & ((1 << mant_bits) - 1)
+        if r_exp == exp_max and r_mant == 0:
+            result = (result & (1 << (esize - 1))) \
+                | ((exp_max - 1) << mant_bits) \
+                | ((1 << mant_bits) - 1)
+    return result
 
 
 class FP8DotTest(unittest.TestCase):
@@ -2384,16 +2576,705 @@ class FP8DotTest(unittest.TestCase):
                 fp8_dot_reference(acc, esize, a_g, b_g, fpmr),
                 want)
 
-    def test_reserved_fpmr_format_unsupported(self):
-        cpu = ARM64CPU()
-        word = neon_fdot(1, 32, 0, 1, 2)
-        cpu.mem.load(0x10000, struct.pack("<I", word))
-        cpu.pc = 0x10000
-        cpu.fpmr = 2                           # reserved F8S1
-        cpu.q[0] = 0x1234
-        with self.assertRaises(UnsupportedInstruction):
-            cpu.step()
-        self.assertEqual(cpu.q[0], 0x1234)     # no partial write
+    def test_reserved_fpmr_format_gives_default_nan(self):
+        # A reserved F8S1/F8S2 select makes the operand a
+        # signalling NaN architecturally, so the destination
+        # lanes become the default quiet NaN (not an
+        # unsupported-instruction trap).
+        for fpmr in (2, 2 << 3, 7 | 7 << 3):
+            cpu = run_words(
+                [neon_fdot(1, 32, 0, 1, 2), RET],
+                lambda c, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.q.__setitem__(0, 0),
+                    c.q.__setitem__(1, (1 << 128) - 1),
+                    c.q.__setitem__(2, (1 << 128) - 1)))
+            self.assertEqual(lanes(cpu.q[0], 32), [0x7FC00000] * 4)
+
+
+# --------------------------------- FP8 convert/FMLA/FSCALE references
+def make_fpmr(f8s1=0, f8s2=0, f8d=0, osm=0, osc=0, lscale=0,
+              nscale=0, lscale2=0):
+    return (f8s1 | f8s2 << 3 | f8d << 6 | osm << 14 | osc << 15
+            | lscale << 16 | (nscale & 0xFF) << 24 | lscale2 << 32)
+
+
+def round_bf16_reference(value):
+    """Nearest-even BF16 rounding by binary search over the
+    ordered positive BF16 patterns (values via FP32)."""
+    if value == 0:
+        return 0
+    sign = 1 if value < 0 else 0
+    magnitude = abs(value)
+    inf_bits = 0x7F80
+
+    def pattern_value(pattern):
+        return Fraction(struct.unpack(
+            "<f", struct.pack("<I", pattern << 16))[0])
+
+    lo, hi = 0, inf_bits
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if pattern_value(mid) <= magnitude:
+            lo = mid
+        else:
+            hi = mid
+    if hi == inf_bits:
+        max_finite = pattern_value(inf_bits - 1)
+        ulp = max_finite - pattern_value(inf_bits - 2)
+        chosen = inf_bits if magnitude >= max_finite + ulp / 2 \
+            else inf_bits - 1
+    else:
+        low_val, high_val = pattern_value(lo), pattern_value(hi)
+        if magnitude - low_val < high_val - magnitude:
+            chosen = lo
+        elif magnitude - low_val > high_val - magnitude:
+            chosen = hi
+        else:
+            chosen = lo if lo % 2 == 0 else hi
+    return (sign << 15) | chosen
+
+
+def fp8_convert_reference(byte, is_src2, bf16, fpmr):
+    if is_src2:
+        fmt, dscale = (fpmr >> 3) & 7, (fpmr >> 32) & 0xF
+    else:
+        fmt, dscale = fpmr & 7, (fpmr >> 16) & 0xF
+    kind, sign, value = fp8_decode_reference(byte, fmt)
+    if kind == "nan":
+        return 0x7FC0 if bf16 else 0x7E00
+    if kind == "inf":
+        return (sign << 15) | (0x7F80 if bf16 else 0x7C00)
+    if value == 0:
+        return sign << 15
+    scaled = value * Fraction(2) ** -dscale
+    if bf16:
+        return round_bf16_reference(scaled)
+    return round_fraction_reference(scaled, 16)
+
+
+def round_fp8_reference(value, fmt, osc):
+    """Nearest-even FP8 rounding by binary search over the
+    finite FP8 patterns; overflow past the midpoint above the
+    largest finite gives infinity (E5M2) / the NaN encoding
+    (E4M3), or the largest finite when osc is set.  The E4M3
+    midpoint 464 ties to the even largest finite 448."""
+    sign = 1 if value < 0 else 0
+    magnitude = abs(value)
+    max_pattern = 0x7B if fmt == 0 else 0x7E
+    next_value = Fraction(65536) if fmt == 0 else Fraction(480)
+    overflow = 0x7C if fmt == 0 else 0x7F
+
+    def pattern_value(pattern):
+        return fp8_decode_reference(pattern, fmt)[2]
+
+    max_value = pattern_value(max_pattern)
+    if magnitude > max_value:
+        midpoint = (max_value + next_value) / 2
+        if magnitude < midpoint or (magnitude == midpoint
+                                    and max_pattern % 2 == 0):
+            return (sign << 7) | max_pattern
+        return (sign << 7) | (max_pattern if osc else overflow)
+    lo, hi = 0, max_pattern
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if pattern_value(mid) <= magnitude:
+            lo = mid
+        else:
+            hi = mid
+    low_val, high_val = pattern_value(lo), pattern_value(hi)
+    if magnitude - low_val < high_val - magnitude:
+        chosen = lo
+    elif magnitude - low_val > high_val - magnitude:
+        chosen = hi
+    else:
+        chosen = lo if lo % 2 == 0 else hi
+    return (sign << 7) | chosen
+
+
+def fp_to_fp8_reference(bits, esize, fpmr):
+    fmt = (fpmr >> 6) & 7
+    if fmt not in (0, 1):
+        return 0xFF
+    osc = (fpmr >> 15) & 1
+    sign = bits >> (esize - 1)
+    if esize == 16:
+        value = struct.unpack("<e", struct.pack("<H", bits))[0]
+    else:
+        value = struct.unpack("<f", struct.pack("<I", bits))[0]
+    if value != value:
+        return 0x7E if fmt == 0 else 0x7F
+    if value in (float("inf"), float("-inf")):
+        if osc:
+            return (sign << 7) | (0x7B if fmt == 0 else 0x7E)
+        return (sign << 7) | (0x7C if fmt == 0 else 0x7F)
+    if value == 0:
+        return sign << 7
+    nscale = (fpmr >> 24) & 0xFF
+    if esize == 16:
+        nscale &= 0x1F
+        if nscale & 0x10:
+            nscale -= 0x20
+    elif nscale & 0x80:
+        nscale -= 0x100
+    scaled = Fraction(value) * Fraction(2) ** nscale
+    return round_fp8_reference(scaled, fmt, osc)
+
+
+def fscale_reference(bits, esize, exp_lane):
+    sign = bits >> (esize - 1)
+    fmt = {16: "<e", 32: "<f", 64: "<d"}[esize]
+    pack_fmt = {16: "<H", 32: "<I", 64: "<Q"}[esize]
+    value = struct.unpack(fmt, struct.pack(pack_fmt, bits))[0]
+    if value != value:
+        exp_bits, mant_bits = {16: (5, 10), 32: (8, 23),
+                               64: (11, 52)}[esize]
+        return (((1 << exp_bits) - 1) << mant_bits) \
+            | (1 << (mant_bits - 1))
+    if value in (float("inf"), float("-inf")) or value == 0:
+        return bits
+    scale = exp_lane - (1 << esize) if exp_lane >> (esize - 1) \
+        else exp_lane
+    return round_fraction_reference(
+        Fraction(value) * Fraction(2) ** scale, esize)
+
+
+class FP8ConvertTest(unittest.TestCase):
+    def test_widening_known_answers(self):
+        # (byte, is_src2, bf16, fpmr, want)
+        cases = [
+            (0x7E, 0, 0, make_fpmr(f8s1=1), 0x5F00),   # E4M3 448
+            (0x7E, 0, 1, make_fpmr(f8s1=1), 0x43E0),   # BF16 448
+            (0x7C, 0, 0, make_fpmr(f8s1=0), 0x7C00),   # E5M2 inf
+            (0xFC, 0, 1, make_fpmr(f8s1=0), 0xFF80),   # -inf BF16
+            (0x7E, 0, 0, make_fpmr(f8s1=0), 0x7E00),   # E5M2 NaN
+            (0x7F, 0, 1, make_fpmr(f8s1=1), 0x7FC0),   # E4M3 NaN
+            (0x80, 0, 0, make_fpmr(f8s1=1), 0x8000),   # -0
+            (0x01, 0, 0, make_fpmr(f8s1=1), 0x1800),   # 2^-9
+            (0x38, 0, 0, make_fpmr(f8s1=1, lscale=1),
+             0x3800),                                  # 1.0 -> 0.5
+            (0x38, 1, 0, make_fpmr(f8s2=1, lscale=0, lscale2=1),
+             0x3800),                                  # LSCALE2
+            (0x38, 1, 0, make_fpmr(f8s2=1, lscale=1, lscale2=0),
+             0x3C00),                                  # not LSCALE
+            (0x38, 0, 0, make_fpmr(f8s1=5), 0x7E00),   # reserved
+        ]
+        for byte, is_src2, bf16, fpmr, want in cases:
+            variant = 1 | is_src2 << 1 | bf16 << 2
+            src = pack([byte] + [0] * 15, 8)
+            cpu = run_words(
+                [neon_fp8_cvt(variant, 0, 0, 1), RET],
+                lambda c, src=src, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.q.__setitem__(1, src)))
+            self.assertEqual(lanes(cpu.q[0], 16)[0], want,
+                             (hex(byte), is_src2, bf16, hex(fpmr)))
+            self.assertEqual(
+                fp8_convert_reference(byte, is_src2, bf16, fpmr),
+                want)
+
+    def test_widening_random_all_forms(self):
+        rng = random.Random(211)
+        fpmrs = [make_fpmr(f8s1=1, f8s2=1),
+                 make_fpmr(f8s1=0, f8s2=1, lscale=3, lscale2=5),
+                 make_fpmr(f8s1=1, f8s2=0, lscale=15, lscale2=9)]
+        for fpmr in fpmrs:
+            src = rng.getrandbits(128)
+            src_bytes = lanes(src, 8)
+            for variant in (1, 3, 5, 7):
+                is_src2, bf16 = (variant >> 1) & 1, (variant >> 2) & 1
+                for q_bit in (0, 1):
+                    cpu = run_words(
+                        [neon_fp8_cvt(variant, q_bit, 0, 1), RET],
+                        lambda c, src=src, fpmr=fpmr: (
+                            setattr(c, "fpmr", fpmr),
+                            c.q.__setitem__(1, src)))
+                    base = 8 if q_bit else 0
+                    want = [fp8_convert_reference(
+                        src_bytes[base + e], is_src2, bf16, fpmr)
+                        for e in range(8)]
+                    self.assertEqual(lanes(cpu.q[0], 16), want)
+            # SVE even/odd and SME2 pair in-order/deinterleaved
+            for variant in range(4):
+                is_src2, bf16 = variant & 1, variant >> 1
+                for odd in (0, 1):
+                    cpu = run_words(
+                        [sve_fp8_cvt(variant, odd, 0, 1), RET],
+                        lambda c, src=src, fpmr=fpmr: (
+                            setattr(c, "fpmr", fpmr),
+                            c.z.__setitem__(1, src)))
+                    want = [fp8_convert_reference(
+                        src_bytes[2 * e + odd], is_src2, bf16, fpmr)
+                        for e in range(8)]
+                    self.assertEqual(lanes(cpu.z[0], 16), want)
+                for cvtl in (0, 1):
+                    cpu = run_words(
+                        [sme_fp8_cvt(is_src2, bf16, cvtl, 2, 1),
+                         RET],
+                        lambda c, src=src, fpmr=fpmr: (
+                            setattr(c, "fpmr", fpmr),
+                            c.z.__setitem__(1, src)))
+                    groups = [src_bytes[0::2], src_bytes[1::2]] \
+                        if cvtl else [src_bytes[:8], src_bytes[8:]]
+                    for vec in range(2):
+                        want = [fp8_convert_reference(
+                            byte, is_src2, bf16, fpmr)
+                            for byte in groups[vec]]
+                        self.assertEqual(
+                            lanes(cpu.z[2 + vec], 16), want)
+
+    def test_narrowing_known_answers(self):
+        def f32(value):
+            return struct.unpack("<I", struct.pack("<f", value))[0]
+
+        def f16(value):
+            return struct.unpack("<H", struct.pack("<e", value))[0]
+
+        # (bits, esize, fpmr, want)
+        cases = [
+            (f32(448.0), 32, make_fpmr(f8d=1), 0x7E),
+            (f32(464.0), 32, make_fpmr(f8d=1), 0x7E),  # tie, even
+            (f32(465.0), 32, make_fpmr(f8d=1), 0x7F),  # overflow
+            (f32(465.0), 32, make_fpmr(f8d=1, osc=1), 0x7E),
+            (f32(-464.0), 32, make_fpmr(f8d=1), 0xFE),
+            (f32(57344.0), 32, make_fpmr(f8d=0), 0x7B),
+            (f32(61440.0), 32, make_fpmr(f8d=0), 0x7C),  # tie->inf
+            (f32(61440.0), 32, make_fpmr(f8d=0, osc=1), 0x7B),
+            (f32(float("inf")), 32, make_fpmr(f8d=1), 0x7F),
+            (f32(float("inf")), 32, make_fpmr(f8d=1, osc=1), 0x7E),
+            (f32(float("nan")), 32, make_fpmr(f8d=0), 0x7E),
+            (f32(-0.0), 32, make_fpmr(f8d=1), 0x80),
+            (f32(2.0 ** -10), 32, make_fpmr(f8d=1), 0x00),
+            (f32(3 * 2.0 ** -10), 32, make_fpmr(f8d=1), 0x02),
+            (f32(2.0 ** -9), 32, make_fpmr(f8d=1), 0x01),
+            (f32(1.0), 32, make_fpmr(f8d=1, nscale=1), 0x40),
+            (f32(1.0), 32, make_fpmr(f8d=1, nscale=-1), 0x30),
+            (f16(1.0), 16, make_fpmr(f8d=1, nscale=0x20),
+             0x38),                # FP16: NSCALE[4:0] = 0
+            (f32(1.0), 32, make_fpmr(f8d=1, nscale=0x20),
+             0x7F),                # FP32: full NSCALE = 32
+            (f16(1.0), 16, make_fpmr(f8d=1, nscale=-1), 0x30),
+            (f32(1.0), 32, make_fpmr(f8d=3), 0xFF),    # reserved
+        ]
+        for bits, esize, fpmr, want in cases:
+            if esize == 32:
+                word = neon_fcvtn(0, 0, 1, 2)
+                setup = lambda c, bits=bits, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.q.__setitem__(1, bits),
+                    c.q.__setitem__(2, 0))
+                got = lambda cpu: lanes(cpu.q[0], 8)[0]
+            else:
+                word = sme_fcvt_h(0, 2)
+                setup = lambda c, bits=bits, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.z.__setitem__(2, bits),
+                    c.z.__setitem__(3, 0))
+                got = lambda cpu: lanes(cpu.z[0], 8)[0]
+            cpu = run_words([word, RET], setup)
+            self.assertEqual(got(cpu), want,
+                             (hex(bits), esize, hex(fpmr)))
+            self.assertEqual(fp_to_fp8_reference(bits, esize, fpmr),
+                             want)
+
+    def test_narrowing_random_all_forms(self):
+        rng = random.Random(223)
+        fpmrs = [make_fpmr(f8d=1), make_fpmr(f8d=0, osc=1),
+                 make_fpmr(f8d=1, nscale=3),
+                 make_fpmr(f8d=0, nscale=-5, osc=1)]
+        for fpmr in fpmrs:
+            # NEON FCVTN/FCVTN2 (upper-half zero/preserve)
+            a = [rng.getrandbits(32) for _ in range(4)]
+            b = [rng.getrandbits(32) for _ in range(4)]
+            want8 = [fp_to_fp8_reference(v, 32, fpmr) for v in a + b]
+            for q_bit in (0, 1):
+                preset = rng.getrandbits(128)
+                cpu = run_words(
+                    [neon_fcvtn(q_bit, 0, 1, 2), RET],
+                    lambda c, a=a, b=b, fpmr=fpmr, preset=preset: (
+                        setattr(c, "fpmr", fpmr),
+                        c.q.__setitem__(0, preset),
+                        c.q.__setitem__(1, pack(a, 32)),
+                        c.q.__setitem__(2, pack(b, 32))))
+                got = lanes(cpu.q[0], 8)
+                if q_bit:
+                    self.assertEqual(got[:8], lanes(preset, 8)[:8])
+                    self.assertEqual(got[8:], want8)
+                else:
+                    self.assertEqual(got[:8], want8)
+                    self.assertEqual(got[8:], [0] * 8)
+            # SVE FCVTN .h interleaved / SME FCVT .h in-order
+            ha = [rng.getrandbits(16) for _ in range(8)]
+            hb = [rng.getrandbits(16) for _ in range(8)]
+            cpu = run_words(
+                [sve_fcvtn_h(0, 2), RET],
+                lambda c, ha=ha, hb=hb, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.z.__setitem__(2, pack(ha, 16)),
+                    c.z.__setitem__(3, pack(hb, 16))))
+            want = [0] * 16
+            for e in range(8):
+                want[2 * e] = fp_to_fp8_reference(ha[e], 16, fpmr)
+                want[2 * e + 1] = fp_to_fp8_reference(hb[e], 16,
+                                                      fpmr)
+            self.assertEqual(lanes(cpu.z[0], 8), want)
+            cpu = run_words(
+                [sme_fcvt_h(0, 2), RET],
+                lambda c, ha=ha, hb=hb, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.z.__setitem__(2, pack(ha, 16)),
+                    c.z.__setitem__(3, pack(hb, 16))))
+            want = [fp_to_fp8_reference(v, 16, fpmr)
+                    for v in ha + hb]
+            self.assertEqual(lanes(cpu.z[0], 8), want)
+            # SME FCVT/FCVTN .s quad, destination overlapping
+            # the source group (snapshot check)
+            sources = [[rng.getrandbits(32) for _ in range(4)]
+                       for _ in range(4)]
+            for interleaved in (0, 1):
+                cpu = run_words(
+                    [sme_fcvt_s(interleaved, 5, 4), RET],
+                    lambda c, sources=sources, fpmr=fpmr: (
+                        setattr(c, "fpmr", fpmr),
+                        [c.z.__setitem__(4 + r, pack(sources[r], 32))
+                         for r in range(4)]))
+                want = [0] * 16
+                for r in range(4):
+                    for e in range(4):
+                        want[4 * e + r if interleaved
+                             else 4 * r + e] = fp_to_fp8_reference(
+                                 sources[r][e], 32, fpmr)
+                self.assertEqual(lanes(cpu.z[5], 8), want)
+
+
+class FP8FmlaTest(unittest.TestCase):
+    def random_acc(self, rng, esize):
+        bits = rng.getrandbits(esize)
+        exp_bits, mant_bits = {16: (5, 10), 32: (8, 23)}[esize]
+        if (bits >> mant_bits) & ((1 << exp_bits) - 1) \
+                == (1 << exp_bits) - 1:
+            bits &= ~(1 << (esize - 2))
+        return bits
+
+    def test_known_answers_osm_and_lscale(self):
+        # OSM: finite overflow saturates instead of infinity
+        for osm, want in ((0, 0x7C00), (1, 0x7BFF)):
+            fpmr = make_fpmr(f8s1=1, f8s2=1, osm=osm)
+            a = pack([0x7E] + [0] * 15, 8)     # E4M3 max 448
+            cpu = run_words(
+                [neon_fmlal(0, 0, 1, 2), RET],
+                lambda c, a=a, fpmr=fpmr: (
+                    setattr(c, "fpmr", fpmr),
+                    c.q.__setitem__(0, 0x7BFF),  # FP16 max acc
+                    c.q.__setitem__(1, a),
+                    c.q.__setitem__(2, a)))
+            self.assertEqual(lanes(cpu.q[0], 16)[0], want)
+        # .s LSCALE is the full 7 bits: 64 downscales 1.0 to
+        # 2^-64 (masking to [5:0] would give 1.0)
+        fpmr = make_fpmr(f8s1=1, f8s2=1, lscale=64)
+        a = pack([0x38] + [0] * 15, 8)
+        cpu = run_words(
+            [neon_fmlall(0, 0, 1, 2), RET],
+            lambda c, a=a, fpmr=fpmr: (
+                setattr(c, "fpmr", fpmr),
+                c.q.__setitem__(0, 0),
+                c.q.__setitem__(1, a),
+                c.q.__setitem__(2, a)))
+        self.assertEqual(lanes(cpu.q[0], 32)[0], 0x1F800000)
+
+    def test_neon_sve_random(self):
+        rng = random.Random(227)
+        fpmrs = [make_fpmr(f8s1=1, f8s2=1),
+                 make_fpmr(f8s1=0, f8s2=1, lscale=70, osm=1),
+                 make_fpmr(f8s1=1, f8s2=0, lscale=5)]
+        for fpmr in fpmrs:
+            a, b = rng.getrandbits(128), rng.getrandbits(128)
+            a_bytes, b_bytes = lanes(a, 8), lanes(b, 8)
+            # FMLALB/T vector (NEON + SVE) and by-element/indexed
+            acc16 = [self.random_acc(rng, 16) for _ in range(8)]
+            for top in (0, 1):
+                want = [fp8_dot_reference(
+                    acc16[e], 16, [a_bytes[2 * e + top]],
+                    [b_bytes[2 * e + top]], fpmr) for e in range(8)]
+                for word, regs in (
+                        (neon_fmlal(top, 0, 1, 2), "q"),
+                        (sve_fmlal(top, 0, 1, 2), "z")):
+                    cpu = run_words(
+                        [word, RET],
+                        lambda c, a=a, b=b, acc16=acc16, fpmr=fpmr,
+                        regs=regs: (
+                            setattr(c, "fpmr", fpmr),
+                            getattr(c, regs).__setitem__(
+                                0, pack(acc16, 16)),
+                            getattr(c, regs).__setitem__(1, a),
+                            getattr(c, regs).__setitem__(2, b)))
+                    self.assertEqual(
+                        lanes(getattr(cpu, regs)[0], 16), want)
+                for index in (0, 3, 9, 15):
+                    want = [fp8_dot_reference(
+                        acc16[e], 16, [a_bytes[2 * e + top]],
+                        [b_bytes[index]], fpmr) for e in range(8)]
+                    for word, regs in (
+                            (neon_fmlal_by(top, 0, 1, 2, index), "q"),
+                            (sve_fmlal_indexed(top, 0, 1, 2, index),
+                             "z")):
+                        cpu = run_words(
+                            [word, RET],
+                            lambda c, a=a, b=b, acc16=acc16,
+                            fpmr=fpmr, regs=regs: (
+                                setattr(c, "fpmr", fpmr),
+                                getattr(c, regs).__setitem__(
+                                    0, pack(acc16, 16)),
+                                getattr(c, regs).__setitem__(1, a),
+                                getattr(c, regs).__setitem__(2, b)))
+                        self.assertEqual(
+                            lanes(getattr(cpu, regs)[0], 16), want)
+            # FMLALLBB/BT/TB/TT vector and by-element/indexed
+            acc32 = [self.random_acc(rng, 32) for _ in range(4)]
+            for offset in range(4):
+                want = [fp8_dot_reference(
+                    acc32[e], 32, [a_bytes[4 * e + offset]],
+                    [b_bytes[4 * e + offset]], fpmr)
+                    for e in range(4)]
+                for word, regs in (
+                        (neon_fmlall(offset, 0, 1, 2), "q"),
+                        (sve_fmlall(offset, 0, 1, 2), "z")):
+                    cpu = run_words(
+                        [word, RET],
+                        lambda c, a=a, b=b, acc32=acc32, fpmr=fpmr,
+                        regs=regs: (
+                            setattr(c, "fpmr", fpmr),
+                            getattr(c, regs).__setitem__(
+                                0, pack(acc32, 32)),
+                            getattr(c, regs).__setitem__(1, a),
+                            getattr(c, regs).__setitem__(2, b)))
+                    self.assertEqual(
+                        lanes(getattr(cpu, regs)[0], 32), want)
+                for index in (1, 7, 15):
+                    want = [fp8_dot_reference(
+                        acc32[e], 32, [a_bytes[4 * e + offset]],
+                        [b_bytes[index]], fpmr) for e in range(4)]
+                    for word, regs in (
+                            (neon_fmlall_by(offset, 0, 1, 2, index),
+                             "q"),
+                            (sve_fmlall_indexed(offset, 0, 1, 2,
+                                                index), "z")):
+                        cpu = run_words(
+                            [word, RET],
+                            lambda c, a=a, b=b, acc32=acc32,
+                            fpmr=fpmr, regs=regs: (
+                                setattr(c, "fpmr", fpmr),
+                                getattr(c, regs).__setitem__(
+                                    0, pack(acc32, 32)),
+                                getattr(c, regs).__setitem__(1, a),
+                                getattr(c, regs).__setitem__(2, b)))
+                        self.assertEqual(
+                            lanes(getattr(cpu, regs)[0], 32), want)
+            # FMMLA .s (2x8 by 8x2) and .h (per-segment 2x4/4x2)
+            acc32 = [self.random_acc(rng, 32) for _ in range(4)]
+            want = [fp8_dot_reference(
+                acc32[row * 2 + col], 32,
+                a_bytes[row * 8:row * 8 + 8],
+                b_bytes[col * 8:col * 8 + 8], fpmr)
+                for row in range(2) for col in range(2)]
+            for word, regs in ((neon_fmmla(32, 0, 1, 2), "q"),
+                               (sve_fmmla(32, 0, 1, 2), "z")):
+                cpu = run_words(
+                    [word, RET],
+                    lambda c, a=a, b=b, acc32=acc32, fpmr=fpmr,
+                    regs=regs: (
+                        setattr(c, "fpmr", fpmr),
+                        getattr(c, regs).__setitem__(
+                            0, pack(acc32, 32)),
+                        getattr(c, regs).__setitem__(1, a),
+                        getattr(c, regs).__setitem__(2, b)))
+                self.assertEqual(lanes(getattr(cpu, regs)[0], 32),
+                                 want)
+            acc16 = [self.random_acc(rng, 16) for _ in range(8)]
+            want = []
+            for seg in range(2):
+                for row in range(2):
+                    for col in range(2):
+                        want.append(fp8_dot_reference(
+                            acc16[seg * 4 + row * 2 + col], 16,
+                            a_bytes[seg * 8 + row * 4:
+                                    seg * 8 + row * 4 + 4],
+                            b_bytes[seg * 8 + col * 4:
+                                    seg * 8 + col * 4 + 4], fpmr))
+            for word, regs in ((neon_fmmla(16, 0, 1, 2), "q"),
+                               (sve_fmmla(16, 0, 1, 2), "z")):
+                cpu = run_words(
+                    [word, RET],
+                    lambda c, a=a, b=b, acc16=acc16, fpmr=fpmr,
+                    regs=regs: (
+                        setattr(c, "fpmr", fpmr),
+                        getattr(c, regs).__setitem__(
+                            0, pack(acc16, 16)),
+                        getattr(c, regs).__setitem__(1, a),
+                        getattr(c, regs).__setitem__(2, b)))
+                self.assertEqual(lanes(getattr(cpu, regs)[0], 16),
+                                 want)
+
+
+class FscaleTest(unittest.TestCase):
+    def test_random_all_forms(self):
+        rng = random.Random(229)
+        for esize in (16, 32, 64):
+            elements = 128 // esize
+            a = [rng.getrandbits(esize) for _ in range(elements)]
+            # exponent lanes: small signed values plus extremes
+            b = [(rng.randint(-40, 40)) & ((1 << esize) - 1)
+                 for _ in range(elements)]
+            want = [fscale_reference(a[e], esize, b[e])
+                    for e in range(elements)]
+            # NEON (full width; .2d for esize 64)
+            cpu = run_words(
+                [neon_fscale(esize, 1, 0, 1, 2), RET],
+                lambda c, a=a, b=b, esize=esize: (
+                    c.q.__setitem__(1, pack(a, esize)),
+                    c.q.__setitem__(2, pack(b, esize))))
+            self.assertEqual(lanes(cpu.q[0], esize), want)
+            if esize in (16, 32):
+                half = elements // 2
+                cpu = run_words(
+                    [neon_fscale(esize, 0, 0, 1, 2), RET],
+                    lambda c, a=a, b=b, esize=esize: (
+                        c.q.__setitem__(1, pack(a, esize)),
+                        c.q.__setitem__(2, pack(b, esize))))
+                got = lanes(cpu.q[0], esize)
+                self.assertEqual(got[:half], want[:half])
+                self.assertEqual(got[half:], [0] * half)
+            # SVE predicated (alternating active lanes)
+            pg_mask = sum(1 << (e * (esize // 8))
+                          for e in range(elements) if e % 2 == 0)
+            cpu = run_words(
+                [sve_fscale(esize, 1, 0, 2), RET],
+                lambda c, a=a, b=b, esize=esize, pg_mask=pg_mask: (
+                    c.p.__setitem__(1, pg_mask),
+                    c.z.__setitem__(0, pack(a, esize)),
+                    c.z.__setitem__(2, pack(b, esize))))
+            got = lanes(cpu.z[0], esize)
+            self.assertEqual(got, [want[e] if e % 2 == 0 else a[e]
+                                   for e in range(elements)])
+            # SME2 x2/x4 with a single exponent vector
+            for count in (2, 4):
+                groups = [[rng.getrandbits(esize)
+                           for _ in range(elements)]
+                          for _ in range(count)]
+                cpu = run_words(
+                    [sme_fscale(esize, count, 4, 2), RET],
+                    lambda c, groups=groups, b=b, esize=esize: (
+                        [c.z.__setitem__(4 + v,
+                                         pack(groups[v], esize))
+                         for v in range(len(groups))],
+                        c.z.__setitem__(2, pack(b, esize))))
+                for v in range(count):
+                    want_v = [fscale_reference(groups[v][e], esize,
+                                               b[e])
+                              for e in range(elements)]
+                    self.assertEqual(lanes(cpu.z[4 + v], esize),
+                                     want_v)
+
+
+class MovtLutv2Test(unittest.TestCase):
+    def test_offsets_and_zeroing(self):
+        chunks = [bytes(range(16 * i, 16 * i + 16)) for i in range(4)]
+        # offset 0 zeroes the rest of ZT0
+        cpu = run_words(
+            [movt_zt(0, 5), RET],
+            lambda c: (setattr(c, "zt", bytearray(b"\xAA" * 64)),
+                       c.z.__setitem__(
+                           5, int.from_bytes(chunks[0], "little"))))
+        self.assertEqual(bytes(cpu.zt), chunks[0] + bytes(48))
+        # nonzero offsets preserve the unindexed portions
+        words = [movt_zt(i, 5 + i) for i in range(4)] + [RET]
+        cpu = run_words(
+            words,
+            lambda c: [c.z.__setitem__(
+                5 + i, int.from_bytes(chunks[i], "little"))
+                for i in range(4)])
+        self.assertEqual(bytes(cpu.zt), b"".join(chunks))
+        cpu = run_words(
+            [movt_zt(2, 5), RET],
+            lambda c: (setattr(c, "zt", bytearray(b"\xAA" * 64)),
+                       c.z.__setitem__(
+                           5, int.from_bytes(chunks[2], "little"))))
+        self.assertEqual(bytes(cpu.zt),
+                         b"\xAA" * 32 + chunks[2] + b"\xAA" * 16)
+
+
+class FmopaFp8Test(unittest.TestCase):
+    def za_lane(self, cpu, tile, esize, row, col):
+        byte_row = row * (esize // 8) + tile
+        start = byte_row * 16 + col * (esize // 8)
+        return int.from_bytes(
+            cpu.za[start:start + esize // 8], "little")
+
+    def test_known_answer_and_predicates(self):
+        # E4M3: a row0 = [1,1,1,1], b col0 = [2,2,2,2] -> 8.0;
+        # row 1 masked off by Pn, column 1 masked off by Pm.
+        fpmr = make_fpmr(f8s1=1, f8s2=1)
+        a = pack([0x38] * 4 + [0x40] * 12, 8)
+        b = pack([0x40] * 4 + [0x38] * 12, 8)
+        cpu = run_words(
+            [fmopa_fp8(32, 0, 0, 1, 2, 3), RET],
+            lambda c, a=a, b=b, fpmr=fpmr: (
+                setattr(c, "fpmr", fpmr),
+                c.p.__setitem__(0, 0b0001),      # only row 0
+                c.p.__setitem__(1, 0x1101),      # not column 1
+                c.z.__setitem__(2, a),
+                c.z.__setitem__(3, b)))
+        self.assertEqual(self.za_lane(cpu, 0, 32, 0, 0),
+                         0x41000000)             # 8.0
+        self.assertEqual(self.za_lane(cpu, 0, 32, 0, 1), 0)
+        self.assertEqual(self.za_lane(cpu, 0, 32, 1, 0), 0)
+        # column 2: b group [1,1,1,1] -> dot 4.0
+        self.assertEqual(self.za_lane(cpu, 0, 32, 0, 2),
+                         0x40800000)
+
+    def test_random_tiles(self):
+        rng = random.Random(233)
+        for esize in (16, 32):
+            n = 128 // esize
+            per = esize // 8
+            fpmr = make_fpmr(f8s1=1, f8s2=0, lscale=3, osm=1)
+            a, b = rng.getrandbits(128), rng.getrandbits(128)
+            a_bytes, b_bytes = lanes(a, 8), lanes(b, 8)
+            tile = rng.randrange(esize // 8)
+            acc = [[rng.getrandbits(esize) for _ in range(n)]
+                   for _ in range(n)]
+            # keep accumulators finite
+            exp_bits, mant_bits = {16: (5, 10), 32: (8, 23)}[esize]
+            for row in acc:
+                for j in range(n):
+                    if (row[j] >> mant_bits) & ((1 << exp_bits) - 1) \
+                            == (1 << exp_bits) - 1:
+                        row[j] &= ~(1 << (esize - 2))
+
+            def setup(c, a=a, b=b, fpmr=fpmr, acc=acc, tile=tile,
+                      esize=esize, n=n):
+                c.fpmr = fpmr
+                c.p[0] = (1 << 16) - 1
+                c.p[1] = (1 << 16) - 1
+                c.z[2], c.z[3] = a, b
+                for i in range(n):
+                    byte_row = i * (esize // 8) + tile
+                    for j in range(n):
+                        start = byte_row * 16 + j * (esize // 8)
+                        c.za[start:start + esize // 8] = \
+                            acc[i][j].to_bytes(esize // 8, "little")
+
+            cpu = run_words(
+                [fmopa_fp8(esize, tile, 0, 1, 2, 3), RET], setup)
+            for i in range(n):
+                for j in range(n):
+                    want = fp8_dot_reference(
+                        acc[i][j], esize,
+                        a_bytes[i * per:(i + 1) * per],
+                        b_bytes[j * per:(j + 1) * per], fpmr)
+                    self.assertEqual(
+                        self.za_lane(cpu, tile, esize, i, j), want,
+                        (esize, tile, i, j))
 
 
 class UnsupportedNeighbourTest(unittest.TestCase):
@@ -2417,6 +3298,14 @@ class UnsupportedNeighbourTest(unittest.TestCase):
             0x64628020,      # sve fdot marker bit10 clear (reserved)
             0xC1221010,      # za fdot sign bits=10 (reserved)
             0xC1A21000,      # za fdot multiple, Zn field even
+            0xC1320C80,      # za fmlal .h (FP8, not implemented)
+            0xC1320480,      # za fmlall .s (FP8, not implemented)
+            0x80A12010,      # fp8 fmops (does not exist)
+            0x2EE2FC20,      # neon fscale .1d (does not exist)
+            0x65098040,      # sve fscale size=00 (reserved)
+            0xC124E060,      # sme fcvt .h, odd source pair base
+            0xC04F07E0,      # movt with bits11-10 set (reserved)
+            0x80812008,      # fmopa .s with bit3 set (reserved)
         ]
         for word in words:
             cpu = ARM64CPU()
@@ -2439,7 +3328,7 @@ class IDRegisterTest(unittest.TestCase):
         self.assertEqual((zfr0 >> 32) & 0xF, 1)    # SHA3
         self.assertEqual((zfr0 >> 40) & 0xF, 1)    # SM4
         self.assertEqual((smfr0 >> 56) & 0xF, 1)   # SMEver: SME2
-        self.assertEqual((smfr0 >> 60) & 1, 0)     # LUTv2: no
+        self.assertEqual((smfr0 >> 60) & 1, 1)     # LUTv2: yes
         self.assertEqual((smfr0 >> 42) & 1, 0)     # F16F16: not adv.
         self.assertEqual((smfr0 >> 48) & 1, 0)     # F64F64: not adv.
         # ISAR0 advertises exactly the implemented sets, at

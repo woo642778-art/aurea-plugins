@@ -76,6 +76,16 @@ class X86 {
     // exactly as in x86_min.py.  k0-k7 are the opmask registers.
     Vec512 zmm[32];
     uint64_t k[8] = {};
+    // AMX tile state (palette 1): TILECFG + tmm0-7, each tile
+    // 16 rows of 64 bytes; palette 0 is the INIT state.  xfd /
+    // xfd_err model IA32_XFD / IA32_XFD_ERR (bits 17/18 only);
+    // default xfd=0 keeps AMX enabled in step with XCR0 17/18.
+    int tile_palette = 0;
+    int tile_start_row = 0;
+    int tile_rows[8] = {};
+    int tile_colsb[8] = {};
+    uint8_t tmm[8][1024] = {};
+    uint64_t xfd = 0, xfd_err = 0;
     void sync_zmm_in();   // zmm[i].low256 = ymm[i]   (i < 16)
     void sync_zmm_out();  // ymm[i] = zmm[i].low256   (i < 16)
     std::vector<double> st;           // x87 stack, st[0] is top (as Python)
@@ -198,6 +208,13 @@ class X86 {
     bool exec_kop(int op, const VecCtx& c);
     bool exec_gather_vex(int op, const VecCtx& c);
     bool vex_vnni_bf16(int op, const VecCtx& c);
+    // AMX-TILE/INT8/BF16 (VEX 0F38 49/4B/5C/5E); false for
+    // unadvertised AMX-adjacent encodings (e.g. TDPFP16PS).
+    bool exec_amx(int op, const VecCtx& c);
+    std::array<uint8_t, 64> tile_cfg_bytes() const;
+    void tile_cfg_parse(const uint8_t* buf, uint64_t start,
+                        int& palette, int& start_row,
+                        int rows[8], int colsb[8]) const;
     // EVEX / AVX-512 (F/BW/DQ/VL major subset, mirroring x86_min.py).
     struct EvexCtx {
         int prefix = 0, pp = 0, w = 0, ll = 0;
