@@ -393,7 +393,7 @@ class MachORuntime:
         saved_x = list(cpu.x)
         saved_q = list(cpu.q)
         saved_sp, saved_pc = cpu.sp, cpu.pc
-        saved_flags = (cpu.n, cpu.z, cpu.c, cpu.v)
+        saved_flags = (cpu.n, cpu.zflag, cpu.c, cpu.v)
         saved_halted = cpu.halted
         self._depth += 1
         try:
@@ -445,7 +445,7 @@ class MachORuntime:
             cpu.x[:] = saved_x
             cpu.q[:] = saved_q
             cpu.sp, cpu.pc = saved_sp, saved_pc
-            cpu.n, cpu.z, cpu.c, cpu.v = saved_flags
+            cpu.n, cpu.zflag, cpu.c, cpu.v = saved_flags
             cpu.halted = saved_halted
 
     def shutdown(self):

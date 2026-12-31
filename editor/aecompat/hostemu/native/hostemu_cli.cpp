@@ -9,6 +9,11 @@
 //                             OpenCL device (not a real GPU);
 //                             fail-build forces clBuildProgram
 //                             failure (guest decline path).
+//   hostemu_cli legacy <file>
+//                           : slice-A sequence on legacy_sample.aex
+//                             (legacy 8/16, time, swatch, button,
+//                             Premiere BGRA) as JSON; parity-checked
+//                             against Python in test_legacy_paths.py
 //   hostemu_cli gpu-selftest: emulated OpenCL device executor
 //                             checks (mirrors test_gpu_kernel.py
 //                             TestKernelExecutor), JSON result
@@ -700,12 +705,83 @@ int run_image() {
     return 0;
 }
 }  // namespace
+int run_legacy(int argc, char** argv) {
+    std::ifstream f(argv[2], std::ios::binary);
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
+                              std::istreambuf_iterator<char>());
+    auto load = [&]() {
+        auto rt = std::make_shared<PeRuntime>();
+        rt->load_pe(data);
+        auto em = rt->resolve_export("EffectMain");
+        if (!em) throw std::runtime_error("no EffectMain");
+        return std::pair<std::shared_ptr<PeRuntime>, uint64_t>(rt, *em);
+    };
+    auto [rt, em] = load();
+    NativeAeHost host(*rt, em);
+    host.global_setup();
+    host.params_setup();
+    std::string button_label = host.params[3].button_label;
+    host.set_param("Gain", 2.0);
+    auto out8 = host.render8({255, 10, 20, 30, 255, 10, 20, 30}, 2, 1);
+    auto out16 = host.render16({32768, 1000, 20000, 0}, 1, 1);
+    host.set_time_seconds(1.0);
+    auto out_t1 = host.render({1.0f, 0.25f, 0.5f, 0.125f}, 1, 1);
+    host.set_time_seconds(0);
+    host.params[2].value = 255; host.params[2].value2 = 200;
+    host.params[2].value3 = 100; host.params[2].value4 = 50;
+    host.params[2].has_value = true;
+    int rect[4] = {0, 0, 64, 32};
+    EventResult ev = host.draw_custom_ui(2, rect);
+    auto btn = host.press_button("Reset");
+    double gain_after = host.params[1].value;
+    auto [rt2, em2] = load();
+    NativeAeHost prem(*rt2, em2);
+    prem.appl = "Premiere";
+    prem.global_setup();
+    prem.params_setup();
+    prem.set_param("Gain", 2.0);
+    auto prem8 = prem.premiere_render8(
+        {30, 20, 10, 255, 1, 2, 3, 255, 100, 50, 25, 255, 0, 0, 0, 255},
+        2, 2);
+    auto ints = [](const auto& v) {
+        printf("[");
+        for (size_t i = 0; i < v.size(); ++i)
+            printf("%s%d", i ? "," : "", (int)v[i]);
+        printf("]");
+    };
+    printf("{\"out8\":"); ints(out8);
+    printf(",\"out16\":[["); 
+    for (size_t i = 0; i < out16.size(); ++i)
+        printf("%s%d", i ? "," : "", (int)out16[i]);
+    printf("]],\"out_t1\":[[");
+    for (size_t i = 0; i < out_t1.size(); ++i)
+        printf("%s%.9g", i ? "," : "", (double)out_t1[i]);
+    printf("]],\"swatch_rect\":[%d,%d,%d,%d],\"swatch_color\":[",
+           ev.swatches[0].rect[0], ev.swatches[0].rect[1],
+           ev.swatches[0].rect[2], ev.swatches[0].rect[3]);
+    for (int i = 0; i < 4; ++i)
+        printf("%s%.9g", i ? "," : "", (double)ev.swatches[0].color[i]);
+    printf("],\"button_changed\":[");
+    for (size_t i = 0; i < btn.second.size(); ++i)
+        printf("%s%d", i ? "," : "", btn.second[i]);
+    printf("],\"gain_after_reset\":%.9g,\"premiere8\":[", gain_after);
+    for (size_t i = 0; i < prem8.size(); i += 4)
+        printf("%s[%d,%d,%d,%d]", i ? "," : "", prem8[i], prem8[i + 1],
+               prem8[i + 2], prem8[i + 3]);
+    printf("],\"premiere_path\":\"%s\",\"button_label\":\"%s\"}\n",
+           prem.last_premiere_path.c_str(),
+           json_escape(button_label).c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc >= 2 && std::string(argv[1]) == "case") return run_case();
         if (argc >= 8 && std::string(argv[1]) == "pe") return run_pe(argc, argv);
         if (argc >= 4 && std::string(argv[1]) == "call") return run_call(argc, argv);
         if (argc >= 2 && std::string(argv[1]) == "image") return run_image();
+        if (argc >= 3 && std::string(argv[1]) == "legacy")
+            return run_legacy(argc, argv);
         if (argc >= 2 && std::string(argv[1]) == "gpu-selftest")
             return run_gpu_selftest();
     } catch (const GuestMemoryError& e) {
@@ -719,6 +795,6 @@ int main(int argc, char** argv) {
         printf("{\"error\":\"%s\"}\n", e.what());
         return 1;
     }
-    fprintf(stderr, "usage: hostemu_cli case|pe|call|image|gpu-selftest ...\n");
+    fprintf(stderr, "usage: hostemu_cli case|pe|call|image|gpu-selftest|legacy ...\n");
     return 2;
 }

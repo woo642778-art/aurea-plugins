@@ -83,6 +83,20 @@ Coverage (see SUPPORTED for the enumerated list):
     the AVX10 EVEX 128/256/512 forms, no writemask/broadcast).
     CPUID advertises VP2INTERSECT (7.0 EDX.8) and SHA512/SM3/
     SM4 (7.1 EAX.0/1/2).
+  * CET shadow stack / IBT core (opt-in, unadvertised -- see
+    NOT supported): IA32_U_CET (0x6A0) SH_STK_EN/WR_SHSTK_EN/
+    ENDBR_EN, IA32_S_CET (0x6A2), IA32_PL0..3_SSP (0x6A4-7)
+    MSR models; call pushes the return address on the shadow
+    stack (guest memory at .ssp), ret verifies it (#CP Trap on
+    mismatch), indirect call/jmp verify an ENDBR64/32 landing
+    pad under ENDBR_EN; RDSSPD/Q, INCSSPD/Q, WRSSD/Q, WRUSSD/Q,
+    RSTORSSP/SAVEPREVSSP restore-token switching, SETSSBSY/
+    CLRSSBSY supervisor-token busy bit.  No CET XSAVE
+    components, no shadow-stack page type, no far/sysexit
+    transitions.
+  * AVX10.2 VMINMAXPS/PD/PH + VMINMAXSS/SD/SH (EVEX 0F3A
+    52/53, writemask/broadcast/{sae}, imm8[7:5] reserved):
+    executed, AVX10 itself unadvertised (see below).
   * x87 minimum-plus: fld/fst/fstp/fild/fist/fistp (16/32/64/80-bit),
     fadd/fsub/fmul/fdiv (+reverse/pop forms), fxch, fcomi/fucomi(+p),
     fldz/fld1/fldpi..., fsqrt/fabs/fchs/frndint, trig stubs via math.
@@ -131,15 +145,25 @@ NOT supported (raise UnsupportedOpcode with byte+RIP, or Trap):
   because the converged-ISA contract is wider than the
   implemented subset -- AVX10.1 requires the full AVX-512 set at
   128/256/512 without VL gating plus its own additions, and
-  AVX10.2 adds conversions/minmax and more -- so advertising it
-  would send guests into UnsupportedOpcode even though some
-  AVX10-gated forms (the SM4 EVEX forms) execute.
-  CET as an advertised feature: CET-SS (7.0 ECX.7) needs a real
-  shadow stack (WRSS/WRUSSD, INCSSP/RDSSPQ state, CET_U/CET_S
-  XSAVE components 11/12 and their MSRs) and CET-IBT (7.0
-  EDX.20) needs indirect-branch tracking against ENDBR; here
-  endbr64/incsspq execute as nops and rdsspq reads 0 with no
-  enforcement behind them, so both bits stay clear.
+  AVX10.2 adds BF16 arithmetic, FP8/saturating conversions,
+  VCOMX, EVEX VNNI-INT16 and more (96 mnemonics) -- so
+  advertising it would send guests into UnsupportedOpcode even
+  though AVX10-gated forms execute: the SM4 EVEX forms and, as
+  of slice C, the AVX10.2 VMINMAXPS/PD/PH/SS/SD/SH family
+  (EVEX 0F3A 52/53, IEEE 754-2019 minimum/maximum imm8).
+  CET as an advertised feature: CET-SS (7.0 ECX.7) / CET-IBT
+  (7.0 EDX.20) stay clear even though slice C implements the
+  enforcement core (below), because advertising them promises
+  an OS contract this host does not provide: CET_U/CET_S XSAVE
+  components 11/12, shadow-stack page type, arch_prctl /
+  signal-frame SSP handling and supervisor transitions.  A
+  guest that trusted the bits would enable CET through paths
+  that do not exist here.  Enforcement itself is opt-in via
+  IA32_U_CET/IA32_S_CET (host-set .cet_u/.ssp or guest WRMSR,
+  which is not privilege-checked here, same policy as
+  IA32_XFD); with the enable bits clear every CET instruction
+  keeps its CET-less behaviour (endbr/incssp/rstorssp nop,
+  rdssp register unchanged).
   RTM/HLE (xbegin/xabort),
   EVEX converts outside the implemented subset, far
   call/jmp/ret, IN/OUT, privileged ops, MMX register file as such
@@ -181,7 +205,12 @@ SUPPORTED = (
     "xadd/cmpxchg/cmpxchg8b/16b", "bswap", "crc32 (CRC32C)",
     "movs/stos/lods/cmps/scas (8/16/32/64) + rep/repe/repne",
     "cld/std/clc/stc/cmc", "lahf/sahf/pushf/popf",
-    "nop + multi-byte nop (0F 1F) + endbr64", "pause",
+    "nop + multi-byte nop (0F 1F) + endbr64/32", "pause",
+    "CET (opt-in via IA32_U_CET/S_CET, unadvertised): shadow-"
+    "stack call/ret check, IBT endbr check, rdssp/incssp/"
+    "wrss/wruss/rstorssp/saveprevssp/setssbsy/clrssbsy",
+    "AVX10.2 vminmaxps/pd/ph/ss/sd/sh (EVEX 0F3A 52/53; "
+    "AVX10 unadvertised)",
     "cpuid (advertised bits = implemented subset; see _cpuid)", "rdtsc/rdtscp stub", "rdrand/rdseed stub",
     "prefetch/clflush/fences (nop)", "ldmxcsr/stmxcsr",
     "fxsave/fxrstor (xmm area)", "xgetbv (XCR0 / XCR0|XSS)",
@@ -447,6 +476,20 @@ class X86Min:
         # step with XCR0 bits 17/18 being set in xgetbv.
         self.xfd = 0
         self.xfd_err = 0
+        # CET state (slice C): IA32_U_CET / IA32_S_CET MSR models,
+        # the shadow-stack pointer and IA32_PL0..3_SSP.  All zero
+        # (disabled) by default, matching a guest whose OS never
+        # enabled CET: endbr64/incsspq then execute as the nops
+        # they are on CET-less hardware and rdsspq reads 0.  The
+        # host (acting as OS) may set .ssp/.cet_u directly, or the
+        # guest may write the MSRs (WRMSR is not privilege-checked
+        # here, same policy as IA32_XFD above); enforcement (call
+        # pushes / ret checks / IBT) starts only when the enable
+        # bits are set, so ordinary guests are unaffected.
+        self.cet_u = 0
+        self.cet_s = 0
+        self.ssp = 0
+        self.pl_ssp = [0, 0, 0, 0]
         self.st = []              # x87 stack, st[0] is top
         self.fpu_cw = 0x037F
         self.fpu_sw = 0
@@ -700,6 +743,46 @@ class X86Min:
         val = self._read_int(self.reg["rsp"], size)
         self.reg["rsp"] = (self.reg["rsp"] + size) & MASK64
         return val
+
+    # ---- CET shadow stack / IBT (slice C) -----------------------------
+    # IA32_U_CET bits: 0 SH_STK_EN, 1 WR_SHSTK_EN, 2 ENDBR_EN,
+    # 3 LEG_IW_EN, 4 NO_TRACK_EN, 5 SUPPRESS_DIS, 10..11
+    # SUPPRESS.  Only SH_STK_EN / WR_SHSTK_EN / ENDBR_EN are
+    # enforced; the rest are stored and read back.  The shadow
+    # stack lives in ordinary guest memory (the host maps it);
+    # there is no separate shadow-stack page type, so WRSS/WRUSS
+    # and the implicit call/ret accesses go through the normal
+    # permission checks.  Mismatches raise Trap("cp") (#CP).
+    def _cet_shstk_en(self):
+        return bool(self.cet_u & 1)
+
+    def _cet_ibt_en(self):
+        return bool(self.cet_u & 4)
+
+    def _cet_call_push(self, ret_addr, start):
+        if not self._cet_shstk_en():
+            return
+        self.ssp = (self.ssp - 8) & MASK64
+        self._write_int(self.ssp, ret_addr & MASK64, 8)
+
+    def _cet_ret_check(self, target, start):
+        if not self._cet_shstk_en():
+            return
+        shadow = self._read_int(self.ssp, 8)
+        if shadow != (target & MASK64):
+            raise Trap("cp", start)
+        self.ssp = (self.ssp + 8) & MASK64
+
+    def _cet_ibt_check(self, target, start):
+        """Indirect call/jmp landing pad check: with ENDBR_EN the
+        target must start with ENDBR64 (F3 0F 1E FA) or ENDBR32
+        (F3 0F 1E FB); anything else is #CP.  Host trampoline
+        addresses are exempt (they are not guest code)."""
+        if not self._cet_ibt_en() or target in self._hosts:
+            return
+        if self.read(target, 4) not in (b"\xf3\x0f\x1e\xfa",
+                                         b"\xf3\x0f\x1e\xfb"):
+            raise Trap("cp", start)
 
     # ---- flags / ALU ---------------------------------------------------
     def _set_szpf(self, result, bits):
@@ -1075,6 +1158,7 @@ class X86Min:
             if isinstance(ret, int):
                 self.reg["rax"] = ret & MASK64
             self.rip = self._pop()
+            self._cet_ret_check(self.rip, self.rip)
             return
         start = self.rip
         prefix = 0            # mandatory SSE prefix: 0/0x66/0xF2/0xF3
@@ -1347,12 +1431,14 @@ class X86Min:
             return
         if op == 0xE8:                    # call rel32
             rel = self._fetch_int(4, signed=True)
+            self._cet_call_push(self.rip, start)
             self._push(self.rip)
             self.rip = (self.rip + rel) & MASK64
             return
         if op in (0xC2, 0xC3):            # ret [imm16]
             imm = self._fetch_int(2) if op == 0xC2 else 0
             self.rip = self._pop()
+            self._cet_ret_check(self.rip, start)
             if imm:
                 reg["rsp"] = (reg["rsp"] + imm) & MASK64
             return
@@ -1428,11 +1514,15 @@ class X86Min:
                 self.cf = cf
                 self._rm_set(rm, r, size, rex_present)
             elif op == 0xFF and digit == 2:    # call r/m64
-                target = self._rm_get(rm, 8, rex_present)
+                target = self._rm_get(rm, 8, rex_present) & MASK64
+                self._cet_ibt_check(target, start)
+                self._cet_call_push(self.rip, start)
                 self._push(self.rip)
-                self.rip = target & MASK64
+                self.rip = target
             elif op == 0xFF and digit == 4:    # jmp r/m64
-                self.rip = self._rm_get(rm, 8, rex_present) & MASK64
+                target = self._rm_get(rm, 8, rex_present) & MASK64
+                self._cet_ibt_check(target, start)
+                self.rip = target
             elif op == 0xFF and digit == 6:    # push r/m
                 self._push(self._rm_get(rm, 2 if op66 else 8, rex_present),
                            2 if op66 else 8)
@@ -1577,6 +1667,21 @@ class X86Min:
                 self.write(reg[REGS[ridx]], data)
                 if prefix in (0xF2, 0xF3):
                     self.zf = False
+                return
+            if op2 == 0x38 and op3 in (0xF5, 0xF6) and prefix == 0x66 \
+                    and (self.read(self.rip, 1)[0] >> 6) != 3:
+                # WRUSS (F5) / WRSS (F6) m, r: write to a shadow
+                # stack.  The reg-reg forms are ADCX (F6) / not
+                # WRUSS, so only the memory form lands here.
+                # WR_SHSTK_EN gates it (U_CET for WRUSS, S_CET
+                # for WRSS); without it the instruction is #GP.
+                ridx, is_reg, rmv = decode()
+                gate = self.cet_u if op3 == 0xF5 else self.cet_s
+                if not gate & 2:
+                    raise Trap("gp", start)
+                size = 8 if rex & 8 else 4
+                self._write_int(
+                    rmv, self._get_reg(ridx, size, rex_present), size)
                 return
             if self._exec_sse(prefix, op2, op3, (r_bit, x_bit, b_bit),
                               (rex >> 3) & 1, rex_present, seg_base,
@@ -1801,6 +1906,12 @@ class X86Min:
                 self.xfd = val & (3 << 17)
             elif msr == 0x1C5:            # IA32_XFD_ERR
                 self.xfd_err = val & (3 << 17)
+            elif msr == 0x6A0:            # IA32_U_CET
+                self.cet_u = val
+            elif msr == 0x6A2:            # IA32_S_CET
+                self.cet_s = val
+            elif 0x6A4 <= msr <= 0x6A7:   # IA32_PL0..3_SSP
+                self.pl_ssp[msr - 0x6A4] = val
             return
         if op2 in (0x32, 0x33):           # rdmsr/rdpmc stub
             msr = reg["rcx"] & 0xFFFFFFFF
@@ -1809,6 +1920,12 @@ class X86Min:
                 val = self.xfd
             elif op2 == 0x32 and msr == 0x1C5:
                 val = self.xfd_err
+            elif op2 == 0x32 and msr == 0x6A0:
+                val = self.cet_u
+            elif op2 == 0x32 and msr == 0x6A2:
+                val = self.cet_s
+            elif op2 == 0x32 and 0x6A4 <= msr <= 0x6A7:
+                val = self.pl_ssp[msr - 0x6A4]
             reg["rax"] = val & 0xFFFFFFFF
             reg["rdx"] = (val >> 32) & 0xFFFFFFFF
             return
@@ -1833,6 +1950,54 @@ class X86Min:
         if op2 == 0x01:                   # sgdt/sidt/.../xgetbv/rdtscp
             ridx, is_reg, rmv = decode()
             digit = ridx & 7
+            if prefix == 0xF3 and digit == 5 and not is_reg:
+                # RSTORSSP m64: verify the restore token (bit0=1
+                # 64-bit mode, bit1=0, recorded SSP 8 bytes above
+                # the token), replace it with a previous-SSP
+                # token (old SSP | 3) and switch SSP to it.
+                # Nop while shadow stacks are disabled.
+                if self._cet_shstk_en():
+                    if rmv & 7:
+                        raise Trap("gp", start)
+                    token = self._read_int(rmv, 8)
+                    home = ((token & ~1) - 8) & ~7
+                    if token & 3 != 1 or home != rmv:
+                        raise Trap("cp", start)
+                    self._write_int(rmv, self.ssp | 3, 8)
+                    self.ssp = rmv
+                    self.cf = bool(token & 4)
+                    self.zf = self.pf = self.af = False
+                    self.of = self.sf = False
+                return
+            if prefix == 0xF3 and digit == 5 and is_reg \
+                    and rmv in (0, 2):
+                if rmv == 0:
+                    # SETSSBSY: verify the supervisor token at
+                    # IA32_PL0_SSP (its own address, busy bit 0
+                    # clear), mark busy, SSP := IA32_PL0_SSP.
+                    if self.cet_s & 1:
+                        addr = self.pl_ssp[0]
+                        token = self._read_int(addr, 8)
+                        if token != addr:
+                            raise Trap("cp", start)
+                        self._write_int(addr, addr | 1, 8)
+                        self.ssp = addr
+                else:
+                    # SAVEPREVSSP: pop the previous-SSP token at
+                    # SSP (bits 1:0 = 11), leave a restore token
+                    # (old SSP | 1, CF carries the 4-byte hole)
+                    # at prev_ssp - 8 (aligned down).
+                    if self._cet_shstk_en():
+                        token = self._read_int(self.ssp, 8)
+                        if token & 3 != 3:
+                            raise Trap("cp", start)
+                        prev = token & ~3
+                        hole = 4 if self.cf else 0
+                        self._write_int(
+                            (prev - 8 - hole) & ~7,
+                            (prev | 1) & MASK64, 8)
+                        self.ssp = (self.ssp + 8) & MASK64
+                return
             if is_reg:
                 if digit == 2 and rmv == 0:       # xgetbv
                     # ECX=0: XCR0; ECX=1: XCR0 | IA32_XSS (XSS=0)
@@ -1857,12 +2022,24 @@ class X86Min:
             ridx, is_reg, rmv = decode()
             if op2 == 0x1E and prefix == 0xF3 and is_reg \
                     and (ridx & 7) == 1:
-                reg[REGS[rmv]] = 0        # rdsspq -> 0 (no shadow stack)
+                # RDSSPD/Q: SSP into the register; with shadow
+                # stacks disabled it is a nop and the register is
+                # unchanged (the detection idiom relies on that).
+                if self._cet_shstk_en():
+                    self._set_reg(rmv, self.ssp,
+                                  8 if rex & 8 else 4, rex_present)
             return
         if op2 == 0xAE:                   # fxsave/mxcsr/fences/fsgsbase
             ridx, is_reg, rmv = decode()
             digit = ridx & 7
             if is_reg:
+                if prefix == 0xF3 and digit == 5:
+                    # INCSSPD/Q: SSP += (count & 0xFF) * 8;
+                    # nop while shadow stacks are disabled.
+                    if self._cet_shstk_en():
+                        count = reg[REGS[rmv]] & 0xFF
+                        self.ssp = (self.ssp + count * 8) & MASK64
+                    return
                 if prefix == 0xF3 and digit <= 3:
                     if digit == 0:
                         reg[REGS[rmv]] = self.fs_base
@@ -1894,6 +2071,22 @@ class X86Min:
                 mask = (self.reg["rax"] & 0xFFFFFFFF) | \
                     ((self.reg["rdx"] & 0xFFFFFFFF) << 32)
                 self._xrstor_from(rmv, mask, start)
+            elif digit == 6 and prefix == 0xF3:
+                # CLRSSBSY m64: supervisor token must hold its
+                # own address | busy(1); clear busy, SSP := 0,
+                # CF=0 on success.  On mismatch CF=1, token
+                # unchanged, SSP := 0 (Intel; AMD keeps SSP),
+                # OF/SF/ZF/AF/PF clear either way.
+                if self.cet_s & 1:
+                    token = self._read_int(rmv, 8)
+                    if token == (rmv | 1):
+                        self._write_int(rmv, rmv, 8)
+                        self.cf = False
+                    else:
+                        self.cf = True
+                    self.ssp = 0
+                    self.zf = self.pf = self.af = False
+                    self.of = self.sf = False
             elif digit == 6 and prefix != 0x66:
                 # xsaveopt (0F AE /6 mem; 66 /6 is clwb, handled
                 # as a nop below): same standard-format area
@@ -3413,6 +3606,75 @@ class X86Min:
         sign_ctl = (imm >> 2) & 3
         if sign_ctl == 0:
             sign = a_bits & sign_bit
+        elif sign_ctl == 1:
+            sign = chosen & sign_bit
+        elif sign_ctl == 2:
+            sign = 0
+        else:
+            sign = sign_bit
+        return sign | (chosen & mag_mask)
+
+    @staticmethod
+    def _minmax_bits(a_bits, b_bits, sign_bit, inf_bits, quiet,
+                     imm):
+        """AVX10.2 VMINMAX one lane (ps/pd/ph/ss/sd/sh).
+        imm8[1:0]: 0 minimum, 1 maximum, 2 minimumMagnitude,
+        3 maximumMagnitude; imm8[4]: 0 = IEEE minimum/maximum
+        (any NaN input gives a quiet NaN), 1 = minimumNumber /
+        maximumNumber (a quiet NaN loses to a number; a
+        signaling NaN is returned quieted, as in VRANGE);
+        imm8[3:2] sign of a non-NaN result: 0 sign of src1
+        (unless src1 is NaN), 1 keep chosen sign, 2 clear,
+        3 set.  -0 < +0; equal magnitudes tie-break by the
+        ordinary minimum/maximum (negative wins minimum).
+        Caller rejects imm8[7:5] != 0.  No AVX10.2 hardware
+        exists yet to measure against; semantics follow the
+        AVX10.2 specification summary (see README-hostemu)."""
+        mag_mask = sign_bit - 1
+
+        def is_nan(bits):
+            return (bits & mag_mask) > inf_bits
+
+        def is_snan(bits):
+            return is_nan(bits) and not bits & quiet
+
+        if is_snan(a_bits):
+            return a_bits | quiet
+        if is_snan(b_bits):
+            return b_bits | quiet
+        if is_nan(a_bits) or is_nan(b_bits):
+            if not imm & 0x10:
+                nan = a_bits if is_nan(a_bits) else b_bits
+                return nan | quiet
+            if is_nan(a_bits) and is_nan(b_bits):
+                return a_bits | quiet
+            chosen = b_bits if is_nan(a_bits) else a_bits
+        else:
+            a_mag, b_mag = a_bits & mag_mask, b_bits & mag_mask
+            op = imm & 3
+            if op in (2, 3):                  # magnitude compare
+                if a_mag != b_mag:
+                    pick_a = a_mag < b_mag if op == 2 \
+                        else a_mag > b_mag
+                elif (a_bits & sign_bit) == (b_bits & sign_bit):
+                    pick_a = True
+                else:
+                    # equal magnitude, opposite signs (incl.
+                    # +-0): minimum picks negative, maximum
+                    # positive
+                    pick_a = bool(a_bits & sign_bit) \
+                        if op == 2 else not a_bits & sign_bit
+            else:                             # value compare
+                def key(bits):
+                    mag = bits & mag_mask
+                    return -mag - 1 if bits & sign_bit else mag
+                pick_a = key(a_bits) <= key(b_bits) if op == 0 \
+                    else key(a_bits) >= key(b_bits)
+            chosen = a_bits if pick_a else b_bits
+        sign_ctl = (imm >> 2) & 3
+        if sign_ctl == 0:
+            sign = chosen & sign_bit if is_nan(a_bits) \
+                else a_bits & sign_bit
         elif sign_ctl == 1:
             sign = chosen & sign_bit
         elif sign_ctl == 2:
@@ -5164,11 +5426,11 @@ class X86Min:
                     and pp in (2, 3):
                 return 4
             if u or (map_ == 0x3A and pp in (0, 2)
-                     and op in (0x08, 0x0A, 0x26, 0x27, 0x56, 0x57,
-                                0x66, 0x67, 0xC2)):
+                     and op in (0x08, 0x0A, 0x26, 0x27, 0x52, 0x56,
+                                0x57, 0x66, 0x67, 0xC2)):
                 return 2
             return 8 if w else 4
-        if map_ == 0x3A and ((op in (0x0A, 0x27, 0x57, 0x67)
+        if map_ == 0x3A and ((op in (0x0A, 0x27, 0x53, 0x57, 0x67)
                               and pp == 0)
                              or (op == 0xC2 and pp == 2)):
             return 2                      # scalar sh (map 3A, U=0)
@@ -5230,10 +5492,10 @@ class X86Min:
                                                0x4F):
             return 8 if w else 4          # scalar scalef/getexp/
                                           # rcp14/rsqrt14 ss/sd
-        if map_ == 0x3A and pp == 1 and op in (0x51, 0x55, 0x57,
-                                               0x67):
-            return 8 if w else 4          # scalar range/fixup/
-                                          # reduce/fpclass ss/sd
+        if map_ == 0x3A and pp == 1 and op in (0x51, 0x53, 0x55,
+                                               0x57, 0x67):
+            return 8 if w else 4          # scalar range/minmax/
+                                          # fixup/reduce/fpclass ss/sd
         if map_ == 0x3A and op in (0x1A, 0x1B, 0x3A, 0x3B):
             return 32                     # insert/extract x8 (ymm)
         if map_ == 0x0F and pp in (2, 3) and op in (
@@ -5425,10 +5687,10 @@ class X86Min:
                 return op in (0x4D, 0x4F, 0x43, 0x2D) or \
                     (op == 0x13 and pp == 0) or \
                     (op in (0x57, 0xD7) and pp in (2, 3))
-            return op in (0x0A, 0x27, 0x57, 0x67)
+            return op in (0x0A, 0x27, 0x53, 0x57, 0x67)
         if map_ == 0x3A:
-            return op in (0x0A, 0x27, 0x51, 0x55, 0x57, 0x67) or \
-                (op == 0xC2 and pp == 2)
+            return op in (0x0A, 0x27, 0x51, 0x53, 0x55, 0x57,
+                          0x67) or (op == 0xC2 and pp == 2)
         if map_ == 0x38 and pp == 1 and op in (0x2D, 0x43, 0x4D,
                                                0x4F):
             return True                   # scalar ss/sd forms
@@ -5582,9 +5844,13 @@ class X86Min:
                 return True                   # vgetexpps/pd/ss/sd
             return False
         if map_ == 0x3A and pp == 1 and op in (
-                0x26, 0x27, 0x50, 0x51, 0x54, 0x55, 0x56, 0x57):
-            return True                       # getmant/range/fixup/
-                                              # reduce {sae} only
+                0x26, 0x27, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
+                0x56, 0x57):
+            return True                       # getmant/range/minmax/
+                                              # fixup/reduce {sae} only
+        if map_ == 0x3A and pp == 0 and not w and op in (0x52,
+                                                          0x53):
+            return True                       # vminmaxph/sh {sae}
         return False
 
     # EVEX operand helpers -------------------------------------------------
@@ -5600,8 +5866,8 @@ class X86Min:
                 elem = 16 if ctx.get("u") or (
                     ctx.get("map") == 0x3A and ctx.get("pp") in (0, 2)
                     and ctx.get("op") in (0x08, 0x0A, 0x26, 0x27,
-                                          0x56, 0x57, 0x66, 0x67,
-                                          0xC2)) \
+                                          0x52, 0x53, 0x56, 0x57,
+                                          0x66, 0x67, 0xC2)) \
                     else (64 if ctx["w"] else 32)
             v = self._read_int(rmv, elem // 8)
             return self._pack_lanes([v] * (width // elem), elem, width)
@@ -5690,8 +5956,9 @@ class X86Min:
                                     lane, width)
 
         if ctx.get("u") or (map_ == 0x3A and not w
-                            and op in (0x08, 0x0A, 0x26, 0x27, 0x56,
-                                       0x57, 0x66, 0x67, 0xC2)
+                            and op in (0x08, 0x0A, 0x26, 0x27, 0x52,
+                                       0x53, 0x56, 0x57, 0x66, 0x67,
+                                       0xC2)
                             and ctx["pp"] in (0, 2)):
             # map-3A FP16 forms (vcmpph/vrndscaleph/vfpclassph/
             # vgetmantph/vreduceph) encode with U=0 and pp=0/2,
@@ -6135,6 +6402,22 @@ class X86Min:
             return False
         # ---------------- map 3A ----------------
         if map_ == 0x3A:
+            if op in (0x52, 0x53) and pp == 0 and not w:
+                imm = self._fetch1()      # vminmaxph / vminmaxsh
+                if imm & 0xE0:
+                    return False          # imm8[7:5] reserved
+                if op == 0x53:
+                    a = self._lanes(self._evex_src1(ctx, 128), 128,
+                                    16)[0]
+                    b = src2_lanes(128)[0] if is_reg else \
+                        self._read_int(rmv, 2)
+                    self._evex_scalar_dest16(ctx, self._minmax_bits(
+                        a, b, 0x8000, 0x7C00, 0x0200, imm))
+                else:
+                    set_packed([self._minmax_bits(
+                        x, y, 0x8000, 0x7C00, 0x0200, imm)
+                        for x, y in zip(src1_lanes(), src2_lanes())])
+                return True
             if op in (0x26, 0x27) and pp == 0 and not w:
                 imm = self._fetch1()          # vgetmantph/sh
                 if imm & 0xF0:
@@ -7678,6 +7961,35 @@ class X86Min:
     def _evex_3a(self, ctx, op, fp_lanes, lane_op):
         prefix, width, w = ctx["prefix"], ctx["width"], ctx["w"]
         is_reg, rmv = ctx["rm"]
+        if op in (0x52, 0x53) and prefix == 0x66:
+            # AVX10.2 vminmaxps/pd (52) and vminmaxss/sd (53),
+            # imm8 control; executed but AVX10 stays
+            # unadvertised (see module docstring).
+            imm = self._fetch1()
+            if imm & 0xE0:
+                return False              # imm8[7:5] reserved
+            pd = bool(w)
+            lane = 64 if pd else 32
+            _e, _f, _bias, sign_bit, inf_bits, quiet = \
+                self._fp_format(pd)
+            scalar = op == 0x53
+            src_w = 128 if scalar else width
+            av = self._lanes(self._evex_src1(ctx, src_w), src_w,
+                             lane)
+            if scalar and not is_reg:
+                bv = [self._read_int(rmv, lane // 8)]
+            else:
+                bv = self._lanes(self._evex_src2(ctx, src_w),
+                                 src_w, lane)
+            out = [self._minmax_bits(x, y, sign_bit, inf_bits,
+                                     quiet, imm)
+                   for x, y in zip(av, bv)]
+            if scalar:
+                self._evex_scalar_dest(ctx, out[0], pd)
+            else:
+                self._evex_set_dest(
+                    ctx, self._pack_lanes(out, lane, width), lane)
+            return True
         a, b = self._evex_src1(ctx), self._evex_src2(ctx)
         if op in (0xCE, 0xCF) and prefix == 0x66 and w:
             imm = self._fetch1()              # vgf2p8affine(invb)qb

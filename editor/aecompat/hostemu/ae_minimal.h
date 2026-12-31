@@ -60,6 +60,23 @@ enum {
 
 #define PF_OutFlag_PIX_INDEPENDENT   (1u << 12)
 #define PF_OutFlag_DEEP_COLOR_AWARE  (1u << 13)
+/* Modelled bit (not verified vs an SDK header; pf_abi.py note). */
+#define PF_OutFlag_SEND_UPDATE_PARAMS_UI (1u << 7)
+#define PF_OutFlag_CUSTOM_UI         (1u << 17)  /* modelled */
+/* PF_InData.appl_id: After Effects vs Premiere Pro. */
+#define PF_ApplId_AfterEffects       0x46585443  /* 'FXTC' */
+#define PF_ApplId_Premiere           0x50724D72  /* 'PrMr' */
+/* Supervised params receive PF_Cmd_USER_CHANGED_PARAM. */
+#define PF_ParamFlag_SUPERVISE       (1 << 0)
+/* Set in uu.change_flags for params the guest changed itself
+ * (modelled bit). */
+#define PF_ChangeFlag_CHANGED_VALUE  (1 << 0)
+/* ui_flags bits (modelled). */
+#define PF_PUI_CONTROL               (1 << 4)
+#define PF_PUI_TOPIC                 (1 << 5)
+#define PF_PUI_DISABLED              (1 << 6)
+/* AE 16bpc channel range is 0..32768. */
+#define PF_MAX_CHAN16                32768
 /* PF_OutFlag2 bits (verified vs public after-effects-sys bindings;
  * FLOAT_COLOR_AWARE is 1<<12, not 1<<5 as earlier revisions had). */
 #define PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS (1u << 0)
@@ -76,6 +93,12 @@ enum {
 
 typedef struct { PF_FpShort alpha, red, green, blue; } PF_PixelFloat;
 typedef struct { uint8_t alpha, red, green, blue; } PF_Pixel;
+typedef struct { uint16_t alpha, red, green, blue; } PF_Pixel16;
+/* Premiere memory order is B,G,R,A (alpha last): a channel
+ * rotation from ARGB, not an R/B swap. */
+typedef struct { uint8_t blue, green, red, alpha; } PrPixel8;
+typedef struct { uint16_t blue, green, red, alpha; } PrPixel16;
+typedef struct { PF_FpShort blue, green, red, alpha; } PrPixelFloat;
 typedef struct { int16_t top, left, bottom, right; } PF_Rect;
 typedef struct { int32_t left, top, right, bottom; } PF_LRect;
 typedef struct { int32_t num, den; } PF_RationalScale;
@@ -132,6 +155,7 @@ typedef struct PF_ParamDef {
             const char *namesP;
         } pd;
         struct { PF_Pixel value, dephault; } cd;       /* COLOR */
+        struct { const char *labelP; } button_d;       /* BUTTON */
         struct {                                       /* POINT */
             PF_Fixed value_x, value_y, dephault_x, dephault_y;
             PF_Boolean restrict_bounds;
@@ -142,6 +166,20 @@ typedef struct PF_ParamDef {
 } PF_ParamDef;
 
 struct PF_InData;
+/* PF_CustomUIInfo (modelled layout, pf_abi.py CUSTOM_UI_INFO):
+ * register_ui in PARAMS_SETUP opts into PF_Cmd_EVENT delivery. */
+typedef struct {
+    int32_t reserved;
+    int32_t events;                /* PF_CustomEFlag_* */
+    int32_t comp_ui_width, comp_ui_height, comp_ui_alignment;
+    int32_t layer_ui_width, layer_ui_height, layer_ui_alignment;
+    int32_t preview_ui_width, preview_ui_height, preview_ui_alignment;
+} PF_CustomUIInfo;
+#define PF_CustomEFlag_COMP    (1 << 0)   /* modelled */
+#define PF_CustomEFlag_LAYER   (1 << 1)   /* modelled */
+#define PF_CustomEFlag_EFFECT  (1 << 2)   /* ECW, community docs */
+typedef PF_Err (*PF_RegisterUIFn)(PF_ProgPtr effect_ref,
+                                  PF_CustomUIInfo *ciP);
 typedef PF_Err (*PF_AddParamFn)(PF_ProgPtr effect_ref, int32_t index,
                                 PF_ParamDef *defP);
 typedef PF_Err (*PF_CheckoutParamFn)(PF_ProgPtr, int32_t, int32_t,
@@ -155,7 +193,7 @@ typedef struct {
     PF_AddParamFn add_param;
     PF_AbortFn abort;
     PF_ProgressFn progress;
-    void *register_ui;
+    PF_RegisterUIFn register_ui;
     void *checkout_layer_audio;
     void *checkin_layer_audio;
     void *get_audio_data;
@@ -364,6 +402,75 @@ typedef struct {
     PF_Err (*GetGPUWorldDeviceIndex)(PF_ProgPtr, PF_EffectWorld *,
                                      uint32_t *);
 } PF_GPUDeviceSuite1;
+
+/* PF_Cmd_USER_CHANGED_PARAM extra (modelled layout): index of the
+ * supervised param the user changed / button pressed.  During this
+ * selector the guest may change other params, marking each with
+ * PF_ChangeFlag_CHANGED_VALUE in uu.change_flags. */
+typedef struct {
+    int32_t param_index;
+    int32_t reserved;
+} PF_UserChangedParamExtra;
+
+/* PF_Cmd_EVENT extra (modelled layout, pf_abi.py EVENT_EXTRA). */
+enum {
+    PF_Event_NONE = 0, PF_Event_NEW_CONTEXT, PF_Event_ACTIVATE,
+    PF_Event_DRAW, PF_Event_DO_CLICK, PF_Event_DRAG,
+    PF_Event_ADJUST_CURSOR
+};
+#define PF_EO_HANDLED_EVENT (1 << 0)      /* modelled */
+typedef struct {
+    void *contextH;
+    int32_t e_type;                /* PF_Event_* */
+    int32_t param_index;           /* custom-UI control param */
+    int32_t rect[4];               /* left, top, right, bottom */
+    int32_t mouse[2];
+    int32_t effect_win;
+    int32_t reserved;
+    void *cbs;
+    int32_t evt_in_flags;
+    int32_t evt_out_flags;         /* guest sets PF_EO_HANDLED_EVENT */
+} PF_EventExtra;
+
+/* Premiere pixel formats (modelled FourCCs, pf_abi.py): registering
+ * one via PF_PixelFormatSuite in GLOBAL_SETUP (appl_id 'PrMr')
+ * makes Premiere hand the guest BGRA worlds directly; without
+ * registration it converts to ARGB.  Premiere never sends SmartFX
+ * selectors -- legacy PF_Cmd_RENDER only, rowbytes may be negative
+ * (bottom-up buffer: data + y*rowbytes, y=0 is the top row). */
+#define PrPixelFormat_ARGB_4444_8u  0x41524742  /* 'ARGB' */
+#define PrPixelFormat_BGRA_4444_8u  0x42475241  /* 'BGRA' */
+#define PrPixelFormat_BGRA_4444_16u 0x42473631  /* modelled */
+#define PrPixelFormat_BGRA_4444_32f 0x42473332  /* modelled */
+typedef struct {
+    PF_Err (*AddSupportedPixelFormat)(PF_ProgPtr, int32_t);
+    PF_Err (*ClearSupportedPixelFormats)(PF_ProgPtr);
+    PF_Err (*NewWorldOfPixelFormat)(PF_ProgPtr, int32_t, int32_t,
+                                    int32_t, PF_EffectWorld **);
+    PF_Err (*DisposeWorld)(PF_ProgPtr, PF_EffectWorld *);
+    PF_Err (*GetPixelFormat)(PF_EffectWorld *, int32_t *);
+    PF_Err (*GetBlackForPixelFormat)(int32_t, void *);
+    PF_Err (*GetWhiteForPixelFormat)(int32_t, void *);
+    PF_Err (*ConvertColorToPixelFormattedData)(PF_ProgPtr, int32_t,
+                                               const PF_PixelFloat *,
+                                               void *);
+} PF_PixelFormatSuite1;
+#define kPFPixelFormatSuite "PF Pixel Format Suite"
+
+/* Custom-UI drawing.  Entry 0 of the Effect Custom UI Suite is
+ * PF_GetDrawingReference(contextH, &drawRef) per the SDK guide;
+ * the Drawbot suite name/order is modelled (pf_abi.py) -- the host
+ * records PaintRect rect+colour so swatches are measurable. */
+typedef struct {
+    PF_Err (*PF_GetDrawingReference)(void *contextH, void **drawRefP);
+} PF_EffectCustomUISuite1;
+#define kPFEffectCustomUISuite "PF Effect Custom UI Suite"
+typedef struct {
+    PF_Err (*GetSurface)(void *drawRef, void **surfaceP);
+    PF_Err (*PaintRect)(void *surface, const int32_t rect[4],
+                        const PF_PixelFloat *color);
+} PF_DrawbotSuite1;
+#define kPFDrawbotSuite "PF Drawbot Suite"   /* modelled name */
 
 /* SPBasicSuite (PICA): acquire/release suites by name+version. */
 typedef struct {

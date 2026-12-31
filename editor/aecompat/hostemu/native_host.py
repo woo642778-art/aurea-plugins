@@ -40,7 +40,24 @@ class NativeAEHost:
     MAX_PARAMS = 512
 
     def __init__(self, runtime, effect_main_addr, width=0, height=0,
-                 gpu_framework="NONE", gpu_device=None):
+                 gpu_framework="NONE", gpu_device=None, appl="AE"):
+        # Host application identity (PF_InData.appl_id): "AE"
+        # ('FXTC') or "Premiere" ('PrMr').  Premiere hosting never
+        # sends SmartFX selectors; the guest registers BGRA pixel
+        # formats in GLOBAL_SETUP or gets ARGB-converted worlds
+        # (premiere_render).  Set before global_setup().
+        if appl not in pf_abi.PF_APPL_ID:
+            raise ValueError(f"unknown appl {appl!r}")
+        self.appl = appl
+        self.global_out_flags = 0
+        self.premiere_pixel_formats = []   # registered format values
+        self.last_premiere_path = None     # "bgra-direct"/"argb-converted"
+        self.custom_ui = None              # register_ui record dict
+        self.swatches = []                 # PaintRect records
+        self.checkout_times = []           # checkout_param times asked
+        self._draw_refs = {}               # drawRef -> contextH
+        self._surfaces = {}                # surface -> drawRef
+        self._suite_world_formats = {}     # world addr -> format
         # GPU mode is opt-in.  Default "NONE" is the documented
         # CPU-fallback contract (test_gpu_fallback.py): no device
         # offered, GPU selectors never sent, GPU suite not served.
@@ -136,7 +153,7 @@ class NativeAEHost:
             "add_param": self._cb_add_param,
             "abort": self._stub("inter.abort"),
             "progress": self._stub("inter.progress"),
-            "register_ui": self._stub("inter.register_ui"),
+            "register_ui": self._cb_register_ui,
             "checkout_layer_audio": self._stub(
                 "inter.checkout_layer_audio", pf_abi.PF_ERR_BAD_CALLBACK_PARAM),
             "checkin_layer_audio": self._stub("inter.checkin_layer_audio"),
@@ -212,8 +229,29 @@ class NativeAEHost:
         p.addr = self.rt.alloc(pf_abi.PARAM_DEF_SIZE + 64, 16)
         cpu.set_return(PF_ERR_NONE)
 
+    def _cb_register_ui(self, cpu):
+        # register_ui(effect_ref, PF_CustomUIInfo*): opts the guest
+        # into PF_Cmd_EVENT delivery for the named windows.  The
+        # record is what send_event() gates on (ECW bit), not the
+        # modelled CUSTOM_UI out-flag bit alone.
+        ci = cpu.arg(1)
+        if not ci:
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        o = pf_abi.CUSTOM_UI_INFO[0]
+        self.custom_ui = {
+            k: _r(self.mem, ci + off, "<i") for k, off in o.items()}
+        self.suite_calls.append("inter.register_ui")
+        cpu.set_return(PF_ERR_NONE)
+
     def _cb_checkout_param(self, cpu):
         # checkout_param(effect_ref, index, time, step, scale, paramP)
+        # Animated/keyframed values are not modelled: the current
+        # value is returned whatever time was asked, and the asked
+        # times are recorded so the gap is measurable.
+        self.checkout_times.append(
+            (_signed(cpu.arg(1)), _signed(cpu.arg(2)),
+             _signed(cpu.arg(3)), cpu.arg(4)))
         index = _signed(cpu.arg(1))
         out_p = cpu.arg(5)
         if not (0 <= index < len(self.params)):
@@ -341,10 +379,35 @@ class NativeAEHost:
             self._stub("ANSI[5]"), self._stub("ANSI[6]"),
         ])
         for name in ("PF Helper Suite", "PF Effect UI Suite",
-                     "PF Effect Custom UI Suite", "PF Path Data Suite",
+                     "PF Path Data Suite",
                      "PF Path Query Suite", "PF Color Param Suite"):
             reg([(name, 1), (name, 2)],
                 [self._stub(f"{name}[{i}]") for i in range(12)])
+        # PF_PixelFormatSuite1 (Premiere): field order in pf_abi.
+        # Registration is recorded verbatim; premiere_render hands
+        # BGRA worlds only for a registered format and converts to
+        # ARGB otherwise, as Premiere does.
+        reg([pf_abi.PF_PIXEL_FORMAT_SUITE], [
+            self._suite_add_pixel_format,
+            self._suite_clear_pixel_formats,
+            self._suite_new_world_of_format,
+            self._suite_dispose_world,
+            self._suite_get_pixel_format2,
+            self._suite_pixel_format_black,
+            self._suite_pixel_format_white,
+            self._suite_convert_color_to_format,
+        ])
+        # PF_EffectCustomUISuite: entry 0 PF_GetDrawingReference;
+        # the rest stays recording stubs.
+        reg([pf_abi.PF_CUSTOM_UI_SUITE, ("PF Effect Custom UI Suite", 2)],
+            [self._suite_get_drawing_reference] +
+            [self._stub(f"CustomUI[{i}]") for i in range(1, 12)])
+        # Modelled Drawbot suite (name/order unverified, pf_abi):
+        # GetSurface + PaintRect recording rect/colour painted.
+        reg([pf_abi.PF_DRAWBOT_SUITE], [
+            self._suite_drawbot_get_surface,
+            self._suite_drawbot_paint_rect,
+        ])
         if self.gpu_framework != "NONE":
             # PF GPU Device Suite v1, 15 entries in public-binding
             # order (pf_abi.PF_GPU_DEVICE_SUITE_FIELDS).  Only
@@ -603,6 +666,143 @@ class NativeAEHost:
         _w(self.mem, cpu.arg(1), "<Q", w["data"])
         cpu.set_return(0)
 
+    # PF_PixelFormatSuite1 (Premiere) ----------------------------------
+    def _suite_add_pixel_format(self, cpu):
+        # AddSupportedPixelFormat(effect_ref, pixel_format)
+        fmt = cpu.arg(1) & 0xFFFFFFFF
+        if fmt not in self.premiere_pixel_formats:
+            self.premiere_pixel_formats.append(fmt)
+        self.suite_calls.append("PixelFormat.AddSupportedPixelFormat")
+        cpu.set_return(0)
+
+    def _suite_clear_pixel_formats(self, cpu):
+        self.premiere_pixel_formats = []
+        cpu.set_return(0)
+
+    def _suite_new_world_of_format(self, cpu):
+        # NewWorldOfPixelFormat(effect_ref, format, w, h, worldPP)
+        fmt = cpu.arg(1) & 0xFFFFFFFF
+        w, h = _signed(cpu.arg(2)), _signed(cpu.arg(3))
+        bitdepth = pf_abi.PF_PIXEL_FORMAT_BITDEPTH.get(fmt, 8)
+        px_size = {8: 4, 16: 8, 32: 16}[bitdepth]
+        rowbytes = w * px_size
+        data = self.rt.alloc(max(rowbytes * h, 1), 16)
+        world = self.rt.alloc(pf_abi.LAYER_DEF[1] + 64, 16)
+        pf_abi.write_layer_def(self.mem, world, data, w, h, rowbytes,
+                               world_flags=1 if bitdepth > 8 else 0)
+        self._suite_world_formats[world] = fmt
+        _w(self.mem, cpu.arg(4), "<Q", world)
+        cpu.set_return(0)
+
+    def _suite_get_pixel_format2(self, cpu):
+        # GetPixelFormat(worldP, formatP): suite-created worlds
+        # report their format; host worlds report the format of
+        # the current Premiere path (BGRA when direct, else ARGB).
+        fmt = self._suite_world_formats.get(cpu.arg(0))
+        if fmt is None:
+            if self.last_premiere_path == "bgra-direct":
+                w = self._world_fields(cpu.arg(0))
+                px = abs(w["rowbytes"]) // max(w["width"], 1)
+                fmt = {4: pf_abi.PF_PIXEL_FORMAT["BGRA_4444_8u"],
+                       8: pf_abi.PF_PIXEL_FORMAT["BGRA_4444_16u"],
+                       16: pf_abi.PF_PIXEL_FORMAT["BGRA_4444_32f"],
+                       }.get(px, pf_abi.PF_PIXEL_FORMAT["ARGB_4444_8u"])
+            else:
+                fmt = pf_abi.PF_PIXEL_FORMAT["ARGB_4444_8u"]
+        if cpu.arg(1):
+            _w(self.mem, cpu.arg(1), "<I", fmt)
+        cpu.set_return(0)
+
+    def _suite_pixel_format_black(self, cpu):
+        self._pixel_format_black_white(cpu, white=False)
+
+    def _suite_pixel_format_white(self, cpu):
+        self._pixel_format_black_white(cpu, white=True)
+
+    def _pixel_format_black_white(self, cpu, white):
+        # GetBlack/WhiteForPixelFormat(format, dataP): packed
+        # pixel in format order (BGRA: alpha last; ARGB first),
+        # alpha opaque, rgb 0 (black) or max (white).
+        fmt = cpu.arg(0) & 0xFFFFFFFF
+        bitdepth = pf_abi.PF_PIXEL_FORMAT_BITDEPTH.get(fmt, 8)
+        bgra = fmt != pf_abi.PF_PIXEL_FORMAT["ARGB_4444_8u"]
+        self.suite_calls.append(
+            "PixelFormat.GetWhite" if white else "PixelFormat.GetBlack")
+        if cpu.arg(1):
+            if bitdepth == 8:
+                v = 255 if white else 0
+                raw = bytes([v, v, v, 255]) if bgra else \
+                    bytes([255, v, v, v])
+            elif bitdepth == 16:
+                m = pf_abi.PF_MAX_CHAN16
+                v = m if white else 0
+                raw = struct.pack("<HHHH", v, v, v, m) if bgra else \
+                    struct.pack("<HHHH", m, v, v, v)
+            else:
+                v = 1.0 if white else 0.0
+                raw = struct.pack("<ffff", v, v, v, 1.0) if bgra else \
+                    struct.pack("<ffff", 1.0, v, v, v)
+            self.mem.write(cpu.arg(1), raw)
+        cpu.set_return(0)
+
+    def _suite_convert_color_to_format(self, cpu):
+        # ConvertColorToPixelFormattedData(effect_ref, format,
+        # colorP PF_PixelFloat ARGB, dataP): pack in format order.
+        fmt = cpu.arg(1) & 0xFFFFFFFF
+        bitdepth = pf_abi.PF_PIXEL_FORMAT_BITDEPTH.get(fmt, 8)
+        a, r, g, b = struct.unpack(
+            "<ffff", self.mem.read(cpu.arg(2), 16))
+        bgra = fmt in (pf_abi.PF_PIXEL_FORMAT["BGRA_4444_8u"],
+                       pf_abi.PF_PIXEL_FORMAT["BGRA_4444_16u"],
+                       pf_abi.PF_PIXEL_FORMAT["BGRA_4444_32f"])
+        chans = (b, g, r, a) if bgra else (a, r, g, b)
+        if bitdepth == 8:
+            raw = bytes(max(0, min(255, round(c * 255)))
+                        for c in chans)
+        elif bitdepth == 16:
+            raw = struct.pack("<HHHH", *(
+                max(0, min(pf_abi.PF_MAX_CHAN16,
+                           round(c * pf_abi.PF_MAX_CHAN16)))
+                for c in chans))
+        else:
+            raw = struct.pack("<ffff", *chans)
+        self.mem.write(cpu.arg(3), raw)
+        cpu.set_return(0)
+
+    # Custom UI / modelled Drawbot --------------------------------------
+    def _suite_get_drawing_reference(self, cpu):
+        # PF_GetDrawingReference(contextH, drawRefP)
+        ref = self.rt.alloc(64, 16)
+        self._draw_refs[ref] = cpu.arg(0)
+        if cpu.arg(1):
+            _w(self.mem, cpu.arg(1), "<Q", ref)
+        self.suite_calls.append("CustomUI.GetDrawingReference")
+        cpu.set_return(0)
+
+    def _suite_drawbot_get_surface(self, cpu):
+        # GetSurface(drawRef, surfaceP) (modelled)
+        if cpu.arg(0) not in self._draw_refs:
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        surface = self.rt.alloc(64, 16)
+        self._surfaces[surface] = cpu.arg(0)
+        if cpu.arg(1):
+            _w(self.mem, cpu.arg(1), "<Q", surface)
+        cpu.set_return(0)
+
+    def _suite_drawbot_paint_rect(self, cpu):
+        # PaintRect(surface, rectP[4] i32, colorP PF_PixelFloat)
+        # (modelled): records exactly what the guest painted.
+        if cpu.arg(0) not in self._surfaces:
+            cpu.set_return(pf_abi.PF_ERR_BAD_CALLBACK_PARAM)
+            return
+        rect = tuple(_r(self.mem, cpu.arg(1) + 4 * i, "<i")
+                     for i in range(4))
+        color = struct.unpack("<ffff", self.mem.read(cpu.arg(2), 16))
+        self.swatches.append({"rect": rect, "color": color})
+        self.suite_calls.append("Drawbot.PaintRect")
+        cpu.set_return(0)
+
     # PF_UtilCallbacks implemented entries --------------------------------
     def _utils_ansi_math(self, f, index):
         def fn(cpu):
@@ -777,7 +977,8 @@ class NativeAEHost:
         _w(mem, base + o["quality"], "<i", 1)
         _w(mem, base + o["version"], "<h", 13)
         _w(mem, base + o["version"] + 2, "<h", 28)
-        _w(mem, base + o["appl_id"], "<I", 0x46585443)   # 'FXTC'
+        _w(mem, base + o["appl_id"], "<I",
+           pf_abi.PF_APPL_ID[self.appl])   # 'FXTC' AE / 'PrMr' Premiere
         _w(mem, base + o["num_params"], "<i", len(self.params))
         _w(mem, base + o["current_time"], "<i", self.current_time)
         _w(mem, base + o["time_step"], "<i", 1)
@@ -959,6 +1160,7 @@ class NativeAEHost:
         self.call_log.append(cmd_name)
         self._read_out_data()
         if cmd_name in ("GLOBAL_SETUP", "QUERY_DYNAMIC_FLAGS"):
+            self.global_out_flags = self.out["out_flags"]
             self.global_out_flags2 = self.out["out_flags2"]
             self.gpu_declared_f32 = bool(
                 self.out["out_flags2"]
@@ -1004,6 +1206,260 @@ class NativeAEHost:
                 return p
         raise KeyError(index_or_name)
 
+    # time ------------------------------------------------------------
+    def set_time_seconds(self, seconds):
+        """Set layer-local frame time; PF_InData.current_time is
+        seconds * time_scale (30).  Time-varying guests (gain
+        ramps, animated values via checkout_param at other times)
+        read it in RENDER; keyframe interpolation of param values
+        is not modelled (see checkout_times)."""
+        self.current_time = int(round(seconds * 30))
+        return self.current_time
+
+    @property
+    def time_seconds(self):
+        return self.current_time / 30.0
+
+    def _legacy_render_raw(self, raw, width, height, px_size, flags,
+                           bottom_up=False):
+        """FRAME_SETUP -> RENDER -> FRAME_SETDOWN with raw packed
+        pixels in image order.  bottom_up models Premiere worlds:
+        data points at the last row and rowbytes is negative, so
+        the guest must address rows as data + y*rowbytes."""
+        self.width, self.height = width, height
+        rowbytes = width * px_size
+        in_base = self.rt.alloc(rowbytes * height, 16)
+        out_base = self.rt.alloc(rowbytes * height, 16)
+        if bottom_up:
+            for y in range(height):
+                self.mem.write(
+                    in_base + (height - 1 - y) * rowbytes,
+                    raw[y * rowbytes:(y + 1) * rowbytes])
+            in_data = in_base + (height - 1) * rowbytes
+            in_rb = -rowbytes
+        else:
+            self.mem.write(in_base, raw)
+            in_data, in_rb = in_base, rowbytes
+        self.send("FRAME_SETUP",
+                  input_layer=(in_data, width, height, in_rb, flags))
+        out_w = self.out["width"] or width
+        out_h = self.out["height"] or height
+        out_rb_abs = out_w * px_size
+        if (out_w, out_h) != (width, height):
+            self.rt.free(out_base)
+            out_base = self.rt.alloc(out_rb_abs * out_h, 16)
+        if bottom_up:
+            out_data = out_base + (out_h - 1) * out_rb_abs
+            out_rb = -out_rb_abs
+        else:
+            out_data, out_rb = out_base, out_rb_abs
+        pf_abi.write_layer_def(self.mem, self.output_addr, out_data,
+                               out_w, out_h, out_rb,
+                               world_flags=flags | 2)
+        try:
+            self.send("RENDER", output_addr=self.output_addr,
+                      input_layer=(in_data, width, height, in_rb,
+                                   flags))
+        finally:
+            self.send("FRAME_SETDOWN", output_addr=self.output_addr,
+                      input_layer=(in_data, width, height, in_rb,
+                                   flags))
+        if bottom_up:
+            raw_out = b"".join(
+                self.mem.read(out_base + (out_h - 1 - y) * out_rb_abs,
+                              out_rb_abs)
+                for y in range(out_h))
+        else:
+            raw_out = self.mem.read(out_base, out_rb_abs * out_h)
+        self.rt.free(in_base)
+        self.rt.free(out_base)
+        return raw_out
+
+    def render16(self, pixels, width, height):
+        """16bpc ARGB: pixels are (a,r,g,b) ints in 0..32768
+        (PF_MAX_CHAN16).  SmartFX guests get bitdepth=16 worlds;
+        legacy guests get DEEP worlds.  A guest without
+        DEEP_COLOR_AWARE is an 8bpc effect: the host converts
+        down/up instead of handing it 16bpc pixels it would
+        misread (same contract as float conversion in render())."""
+        if hasattr(self, "global_out_flags") and not (
+                self.global_out_flags
+                & pf_abi.PF_OUT_FLAG["DEEP_COLOR_AWARE"]):
+            raw8 = bytes(max(0, min(255, round(c * 255
+                                               / pf_abi.PF_MAX_CHAN16)))
+                         for p in pixels for c in p)
+            out8 = self.render(raw8, width, height, float_pixels=False)
+            m = pf_abi.PF_MAX_CHAN16
+            return [tuple(round(out8[i + j] * m / 255)
+                          for j in range(4))
+                    for i in range(0, len(out8), 4)]
+        if self.appl == "AE" and getattr(
+                self, "global_out_flags2", 0) & pf_abi.PF_OUT_FLAG2[
+                "SUPPORTS_SMART_RENDER"]:
+            return self.smart_render(pixels, width, height,
+                                     float_pixels=False, bitdepth=16)
+        raw = b"".join(struct.pack("<HHHH", *p) for p in pixels)
+        out = self._legacy_render_raw(raw, width, height, 8, 1)
+        return [struct.unpack_from("<HHHH", out, i * 8)
+                for i in range(width * height)]
+
+    def premiere_render(self, pixels, width, height, bitdepth=8):
+        """Premiere Pro hosting: pixels are (b,g,r,a) tuples
+        (8/16bpc ints, 32bpc floats).  Premiere never sends
+        SmartFX selectors.  If the guest registered the matching
+        BGRA format in GLOBAL_SETUP it receives BGRA worlds
+        directly, bottom-up with negative rowbytes; otherwise the
+        host converts to ARGB (positive rowbytes), renders, and
+        converts back.  last_premiere_path records which."""
+        if self.appl != "Premiere":
+            raise RuntimeError(
+                "premiere_render needs appl='Premiere' (set before "
+                "global_setup so the guest can register formats)")
+        fmt = {8: pf_abi.PF_PIXEL_FORMAT["BGRA_4444_8u"],
+               16: pf_abi.PF_PIXEL_FORMAT["BGRA_4444_16u"],
+               32: pf_abi.PF_PIXEL_FORMAT["BGRA_4444_32f"]}[bitdepth]
+        px_size = {8: 4, 16: 8, 32: 16}[bitdepth]
+        flags = 0 if bitdepth == 8 else 1
+        # A non-deep guest in a 16bpc sequence gets 8bpc, a
+        # non-float guest in 32f gets 8bpc (host conversion).
+        if bitdepth == 16 and not (self.global_out_flags
+                                   & pf_abi.PF_OUT_FLAG[
+                                       "DEEP_COLOR_AWARE"]):
+            m = pf_abi.PF_MAX_CHAN16
+            px8 = [tuple(round(c * 255 / m) for c in p)
+                   for p in pixels]
+            out8 = self.premiere_render(px8, width, height, 8)
+            return [tuple(round(c * m / 255) for c in p)
+                    for p in out8]
+        if bitdepth == 32 and not (getattr(
+                self, "global_out_flags2", 0)
+                & pf_abi.PF_OUT_FLAG2["FLOAT_COLOR_AWARE"]):
+            px8 = [tuple(max(0, min(255, round(c * 255)))
+                         for c in p) for p in pixels]
+            out8 = self.premiere_render(px8, width, height, 8)
+            return [tuple(c / 255.0 for c in p) for p in out8]
+
+        def pack(tuples):
+            if bitdepth == 8:
+                return bytes(c for p in tuples for c in p)
+            if bitdepth == 16:
+                return b"".join(struct.pack("<HHHH", *p)
+                                for p in tuples)
+            return b"".join(struct.pack("<ffff", *p) for p in tuples)
+
+        def unpack(raw):
+            if bitdepth == 8:
+                return [tuple(raw[i:i + 4])
+                        for i in range(0, len(raw), 4)]
+            fmt_s, size = ("<HHHH", 8) if bitdepth == 16 \
+                else ("<ffff", 16)
+            return [struct.unpack_from(fmt_s, raw, i)
+                    for i in range(0, len(raw), size)]
+
+        if fmt in self.premiere_pixel_formats:
+            self.last_premiere_path = "bgra-direct"
+            raw = self._legacy_render_raw(pack(pixels), width, height,
+                                          px_size, flags,
+                                          bottom_up=True)
+            return unpack(raw)
+        self.last_premiere_path = "argb-converted"
+        argb = [(a, r, g, b) for (b, g, r, a) in pixels]
+        raw = self._legacy_render_raw(pack(argb), width, height,
+                                      px_size, flags)
+        return [(b, g, r, a) for (a, r, g, b) in unpack(raw)]
+
+    def _readback_changed_params(self):
+        """After USER_CHANGED_PARAM / EVENT / UPDATE_PARAMS_UI the
+        guest may have changed param values/ui_flags in the
+        materialised defs; adopt those marked CHANGED_VALUE (and
+        ui_flags unconditionally).  Returns changed indices."""
+        changed = []
+        for i, p in enumerate(self.params):
+            if i == 0 or not p.addr:
+                continue
+            change_flags = _r(
+                self.mem, p.addr + pf_abi.PARAM_HEAD["uu_change_flags"],
+                "<i")
+            fresh = pf_abi.parse_param_def(self.mem, p.addr)
+            p.ui_flags = fresh.ui_flags
+            if change_flags & pf_abi.PF_CHANGE_FLAG["CHANGED_VALUE"]:
+                p.value = fresh.value
+                changed.append(i)
+        return changed
+
+    def user_changed_param(self, index):
+        """Deliver PF_Cmd_USER_CHANGED_PARAM for a supervised param
+        (button press / supervised change).  Unsupervised params
+        are never sent the selector, as in AE.  Returns
+        {"sent": bool, "changed": [indices the guest changed]}."""
+        if not (0 < index < len(self.params)):
+            raise IndexError(index)
+        if not (self.params[index].flags
+                & pf_abi.PF_PARAM_FLAG["SUPERVISE"]):
+            return {"sent": False, "changed": []}
+        extra = self.rt.alloc(16, 16)
+        self.mem.write(extra, bytes(16))
+        _w(self.mem, extra, "<i", index)
+        self.send("USER_CHANGED_PARAM", extra=extra)
+        return {"sent": True,
+                "changed": self._readback_changed_params()}
+
+    def press_button(self, index_or_name):
+        for i, p in enumerate(self.params):
+            if i == index_or_name or p.name == index_or_name:
+                return self.user_changed_param(i)
+        raise KeyError(index_or_name)
+
+    def update_params_ui(self):
+        """PF_Cmd_UPDATE_PARAMS_UI: only sent when the guest set
+        PF_OutFlag_SEND_UPDATE_PARAMS_UI in GLOBAL_SETUP.  Guest
+        may enable/disable params; ui_flags/values read back."""
+        if not (self.global_out_flags
+                & pf_abi.PF_OUT_FLAG["SEND_UPDATE_PARAMS_UI"]):
+            return {"sent": False, "changed": []}
+        self.send("UPDATE_PARAMS_UI")
+        return {"sent": True,
+                "changed": self._readback_changed_params()}
+
+    def send_event(self, e_type, param_index=0, rect=(0, 0, 64, 32),
+                   mouse=(0, 0)):
+        """Deliver PF_Cmd_EVENT if the guest registered for ECW
+        events via register_ui; otherwise nothing is sent.
+        Returns {"sent", "handled", "changed", "swatches"} where
+        swatches are the PaintRect records from this event."""
+        if not self.custom_ui or not (
+                self.custom_ui["events"]
+                & pf_abi.PF_CUSTOM_EFLAG["EFFECT"]):
+            return {"sent": False, "handled": False, "changed": [],
+                    "swatches": []}
+        if isinstance(e_type, str):
+            e_type = pf_abi.PF_EVENT[e_type]
+        extra = self.rt.alloc(64, 16)
+        self.mem.write(extra, bytes(64))
+        o = pf_abi.EVENT_EXTRA[0]
+        context = self.rt.alloc(64, 16)
+        _w(self.mem, extra + o["contextH"], "<Q", context)
+        _w(self.mem, extra + o["e_type"], "<i", e_type)
+        _w(self.mem, extra + o["param_index"], "<i", param_index)
+        for i, v in enumerate(rect):
+            _w(self.mem, extra + o["rect"] + 4 * i, "<i", v)
+        for i, v in enumerate(mouse):
+            _w(self.mem, extra + o["mouse"] + 4 * i, "<i", v)
+        _w(self.mem, extra + o["effect_win"], "<i", 1)
+        before = len(self.swatches)
+        self.send("EVENT", extra=extra)
+        out_flags = _r(self.mem, extra + o["evt_out_flags"], "<i")
+        return {
+            "sent": True,
+            "handled": bool(out_flags
+                            & pf_abi.PF_EO_FLAG["HANDLED_EVENT"]),
+            "changed": self._readback_changed_params(),
+            "swatches": self.swatches[before:],
+        }
+
+    def draw_custom_ui(self, param_index=0, rect=(0, 0, 64, 32)):
+        return self.send_event("DRAW", param_index, rect)
+
     def render(self, pixels, width, height, float_pixels=True):
         """pixels: list of (a,r,g,b) floats, or bytes for 8bpc ARGB.
         Returns output in the same form.  SmartFX effects
@@ -1023,48 +1479,27 @@ class NativeAEHost:
             out = self.render(raw, width, height, float_pixels=False)
             return [tuple(out[i + j] / 255.0 for j in range(4))
                     for i in range(0, len(out), 4)]
-        if getattr(self, "global_out_flags2", 0) & pf_abi.PF_OUT_FLAG2[
+        # Premiere never sends SmartFX selectors (legacy only);
+        # premiere_render() is the BGRA entry point there.
+        if self.appl == "AE" and getattr(
+                self, "global_out_flags2", 0) & pf_abi.PF_OUT_FLAG2[
                 "SUPPORTS_SMART_RENDER"]:
             return self.smart_render(pixels, width, height, float_pixels)
-        self.width, self.height = width, height
         px_size = 16 if float_pixels else 4
-        rowbytes = width * px_size
-        in_data = self.rt.alloc(rowbytes * height, 16)
-        out_data = self.rt.alloc(rowbytes * height, 16)
         if float_pixels:
             raw = b"".join(struct.pack("<ffff", *p) for p in pixels)
         else:
             raw = bytes(pixels)
-        self.mem.write(in_data, raw)
         flags = 1 if float_pixels else 0        # DEEP for float/deep
-        self.send("FRAME_SETUP",
-                  input_layer=(in_data, width, height, rowbytes, flags))
-        out_w = self.out["width"] or width
-        out_h = self.out["height"] or height
-        if (out_w, out_h) != (width, height):
-            rowbytes = out_w * px_size
-            self.rt.free(out_data)
-            out_data = self.rt.alloc(rowbytes * out_h, 16)
-        pf_abi.write_layer_def(self.mem, self.output_addr, out_data,
-                               out_w, out_h, rowbytes,
-                               world_flags=flags | 2)
-        try:
-            self.send("RENDER", output_addr=self.output_addr,
-                      input_layer=(in_data, width, height,
-                                   width * px_size, flags))
-        finally:
-            self.send("FRAME_SETDOWN", output_addr=self.output_addr,
-                      input_layer=(in_data, width, height,
-                                   width * px_size, flags))
-        raw = self.mem.read(out_data, rowbytes * out_h)
-        self.rt.free(in_data)
-        self.rt.free(out_data)
+        raw = self._legacy_render_raw(raw, width, height, px_size,
+                                      flags)
         if float_pixels:
             return [struct.unpack_from("<ffff", raw, i * 16)
-                    for i in range(out_w * out_h)]
+                    for i in range(len(raw) // 16)]
         return raw
 
-    def smart_render(self, pixels, width, height, float_pixels=True):
+    def smart_render(self, pixels, width, height, float_pixels=True,
+                     bitdepth=None):
         """PF_Cmd_SMART_PRE_RENDER + SMART_RENDER (SmartFX).
 
         Layouts from the public SDK guide: PF_RenderRequest{rect,
@@ -1079,15 +1514,21 @@ class NativeAEHost:
         checkout_output}; PF_CheckoutResult{result_rect,
         max_result_rect, par, solid, reservedB[3], ref_width,
         ref_height}."""
+        if bitdepth is None:
+            bitdepth = 32 if float_pixels else 8
         self.width, self.height = width, height
-        px_size = 16 if float_pixels else 4
+        px_size = {8: 4, 16: 8, 32: 16}[bitdepth]
         rowbytes = width * px_size
         in_data = self.rt.alloc(rowbytes * height, 16)
         out_data = self.rt.alloc(rowbytes * height, 16)
-        raw = (b"".join(struct.pack("<ffff", *p) for p in pixels)
-               if float_pixels else bytes(pixels))
+        if bitdepth == 32:
+            raw = b"".join(struct.pack("<ffff", *p) for p in pixels)
+        elif bitdepth == 16:
+            raw = b"".join(struct.pack("<HHHH", *p) for p in pixels)
+        else:
+            raw = bytes(pixels)
         self.mem.write(in_data, raw)
-        flags = 1 if float_pixels else 0
+        flags = 1 if bitdepth > 8 else 0
         self.smart_checkouts = {}
         # Emulated-GPU mode: offer the device before pre-render if
         # the guest declared GPU F32 and setup has not run yet.
@@ -1170,7 +1611,7 @@ class NativeAEHost:
                                 cb_checkout_output])
         pre_input = self.rt.alloc(128, 16)
         write_request(pre_input)
-        _w(self.mem, pre_input + 44, "<h", 32 if float_pixels else 8)
+        _w(self.mem, pre_input + 44, "<h", bitdepth)
         # PF_PreRenderInput GPU tail.  NONE mode: gpu_data=NULL,
         # what_gpu=NONE -- the guest must not claim
         # GPU_RENDER_POSSIBLE and the frame renders on CPU; a claim
@@ -1226,7 +1667,7 @@ class NativeAEHost:
 
         smart_input = self.rt.alloc(128, 16)
         write_request(smart_input)
-        _w(self.mem, smart_input + 44, "<h", 32 if float_pixels else 8)
+        _w(self.mem, smart_input + 44, "<h", bitdepth)
         _w(self.mem, smart_input + 48, "<Q", pre_render_data)
         # PF_SmartRenderInput GPU tail: same contract as pre-render.
         _w(self.mem, smart_input + 56, "<Q",
@@ -1272,8 +1713,11 @@ class NativeAEHost:
         raw = self.mem.read(out_data, rowbytes * height)
         self.rt.free(in_data)
         self.rt.free(out_data)
-        if float_pixels:
+        if bitdepth == 32:
             return [struct.unpack_from("<ffff", raw, i * 16)
+                    for i in range(width * height)]
+        if bitdepth == 16:
+            return [struct.unpack_from("<HHHH", raw, i * 8)
                     for i in range(width * height)]
         return raw
 

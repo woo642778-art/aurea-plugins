@@ -446,6 +446,34 @@ constexpr int kGpuInfoFramework = 0, kGpuInfoCompatible = 4,
 // lanes); recorded when a guest passes it to CreateGPUWorld, not
 // used to reject (pf_abi.py: FOURCC spelling unverified).
 constexpr uint32_t kPixelFormatGpuBgra128 = 0x41444340u;
+// Legacy / Premiere / custom-UI constants (slice A; provenance in
+// pf_abi.py): appl_id 'FXTC'/'PrMr', SUPERVISE gating
+// USER_CHANGED_PARAM, CustomEFlag EFFECT, PF_MAX_CHAN16=32768 and
+// the PixelFormatSuite field order are documented; CUSTOM_UI /
+// PUI / PF_Event / EO bits, Premiere FourCCs and the Drawbot
+// suite are modelled clean-room values.  Host behaviour does not
+// gate on a modelled bit where a documented signal exists.
+constexpr uint32_t kApplIdAfterEffects = 0x46585443;  // 'FXTC'
+constexpr uint32_t kApplIdPremiere = 0x50724D72;      // 'PrMr'
+constexpr uint32_t kOutFlagPixIndependent = 1u << 12;
+constexpr uint32_t kOutFlagDeepColorAware = 1u << 13;
+constexpr uint32_t kOutFlagSendUpdateParamsUi = 1u << 7;
+constexpr uint32_t kOutFlagCustomUi = 1u << 17;       // modelled
+constexpr int kParamFlagSupervise = 1 << 0;
+constexpr int kChangeFlagChangedValue = 1 << 0;       // modelled
+constexpr int kPuiControl = 1 << 4, kPuiTopic = 1 << 5,
+              kPuiDisabled = 1 << 6;                  // modelled
+constexpr int kCustomEFlagComp = 1 << 0, kCustomEFlagLayer = 1 << 1,
+              kCustomEFlagEffect = 1 << 2;
+constexpr int kEventNone = 0, kEventNewContext = 1, kEventActivate = 2,
+              kEventDraw = 3, kEventDoClick = 4, kEventDrag = 5,
+              kEventAdjustCursor = 6;                 // modelled
+constexpr int kEoHandledEvent = 1 << 0;               // modelled
+constexpr int kMaxChan16 = 32768;
+constexpr uint32_t kPixelFormatArgb8 = 0x41524742;    // 'ARGB'
+constexpr uint32_t kPixelFormatBgra8 = 0x42475241;    // 'BGRA'
+constexpr uint32_t kPixelFormatBgra16 = 0x42473631;   // modelled
+constexpr uint32_t kPixelFormatBgra32 = 0x42473332;   // modelled
 }  // namespace pf
 
 // ---- Emulated OpenCL device (port of ../gpu_device.py) ----
@@ -598,6 +626,7 @@ struct GuestParam {
     double dephault2 = 0, dephault3 = 0, dephault4 = 0;
     bool has_value = false;
     std::string names;        // popup choices
+    std::string button_label; // BUTTON labelP text
     int num_choices = 0;
     double valid_min = 0, valid_max = 0, slider_min = 0, slider_max = 0;
     uint64_t addr = 0;
@@ -637,6 +666,25 @@ struct GpuWorldRecord {
     uint64_t mem = 0;
     int width = 0, height = 0, rowbytes = 0;
     bool owned = false;
+};
+
+// register_ui record (PF_CustomUIInfo, modelled layout).
+struct CustomUiRecord {
+    int events = 0;
+    int comp_ui_width = 0, comp_ui_height = 0, comp_ui_alignment = 0;
+    int layer_ui_width = 0, layer_ui_height = 0, layer_ui_alignment = 0;
+    int preview_ui_width = 0, preview_ui_height = 0,
+        preview_ui_alignment = 0;
+};
+// One modelled-Drawbot PaintRect the guest actually painted.
+struct SwatchRecord {
+    int rect[4] = {0, 0, 0, 0};
+    float color[4] = {0, 0, 0, 0};  // a,r,g,b
+};
+struct EventResult {
+    bool sent = false, handled = false;
+    std::vector<int> changed;
+    std::vector<SwatchRecord> swatches;
 };
 
 class NativeAeHost {
@@ -722,6 +770,46 @@ class NativeAeHost {
                                  int w, int h);
     std::vector<uint8_t> smart_render8(const std::vector<uint8_t>& pixels,
                                        int w, int h);
+    // Host application identity: "AE" ('FXTC') or "Premiere"
+    // ('PrMr'); set before global_setup().  Premiere never sends
+    // SmartFX selectors; see premiere_render*.
+    std::string appl = "AE";
+    uint32_t global_out_flags = 0;
+    std::vector<uint32_t> premiere_pixel_formats;
+    std::string last_premiere_path;  // "bgra-direct"/"argb-converted"
+    std::optional<CustomUiRecord> custom_ui;
+    std::vector<SwatchRecord> swatches;
+    // checkout_param (index,time,step,scale) asks; animated values
+    // are not modelled, current value is always returned.
+    std::vector<std::array<long long, 4>> checkout_times;
+    void set_time_seconds(double seconds) { time_seconds = seconds; }
+    // 16bpc ARGB (a,r,g,b) uint16 in 0..32768.  SmartFX guests
+    // get bitdepth=16; non-DEEP guests get host 8bpc conversion.
+    std::vector<uint16_t> render16(const std::vector<uint16_t>& pixels,
+                                   int w, int h);
+    std::vector<uint16_t> smart_render16(
+        const std::vector<uint16_t>& pixels, int w, int h);
+    // Premiere BGRA (b,g,r,a) in/out.  Registered format -> BGRA
+    // worlds bottom-up (negative rowbytes); otherwise ARGB
+    // conversion.  Throws unless appl=="Premiere".
+    std::vector<uint8_t> premiere_render8(
+        const std::vector<uint8_t>& pixels, int w, int h);
+    std::vector<uint16_t> premiere_render16(
+        const std::vector<uint16_t>& pixels, int w, int h);
+    std::vector<float> premiere_render32(
+        const std::vector<float>& pixels, int w, int h);
+    // PF_Cmd_USER_CHANGED_PARAM for a supervised param (button).
+    // Returns {sent, changed indices}; unsupervised is never sent.
+    std::pair<bool, std::vector<int>> user_changed_param(int index);
+    std::pair<bool, std::vector<int>> press_button(
+        const std::string& name);
+    std::vector<int> update_params_ui();
+    // PF_Cmd_EVENT, gated on register_ui ECW registration.
+    EventResult send_event(int e_type, int param_index = 0,
+                           const int rect[4] = nullptr,
+                           const int mouse[2] = nullptr);
+    EventResult draw_custom_ui(int param_index = 0,
+                               const int rect[4] = nullptr);
     uint32_t global_out_flags2 = 0;
     bool global_setup_done_ = false;
     void shutdown();
@@ -771,7 +859,14 @@ class NativeAeHost {
                                           int bitdepth, int world_flags);
     std::vector<uint8_t> legacy_render_raw(const uint8_t* data, size_t size,
                                            int w, int h, int px_size,
-                                           int world_flags);
+                                           int world_flags,
+                                           bool bottom_up = false);
+    std::vector<uint8_t> premiere_render_raw(const uint8_t* data,
+                                             size_t size, int w, int h,
+                                             int bitdepth);
+    std::vector<int> readback_changed_params();
+    std::map<uint64_t, uint64_t> draw_refs_, surfaces_;
+    std::map<uint64_t, uint32_t> suite_world_formats_;
     GuestParam parse_param_def(uint64_t addr);
     void write_param_def(uint64_t addr, const GuestParam& p);
     void write_layer_def(uint64_t addr, uint64_t data, int w, int h,

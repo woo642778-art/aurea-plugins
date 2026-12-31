@@ -5472,6 +5472,10 @@ int64_t NativeAeHost::iterate_impl(X86& c, bool& h, int pixel_size,
 void NativeAeHost::build_callbacks() {
     std::vector<X86::HostFn> inter(22);
     inter[0] = [this](X86& c, bool& h) {  // checkout_param
+        // Animated values not modelled: current value returned
+        // whatever time was asked; asks recorded (mirrors Python).
+        checkout_times.push_back({s32(c.arg(1)), s32(c.arg(2)),
+                                  s32(c.arg(3)), (long long)c.arg(4)});
         int index = s32(c.arg(1));
         uint64_t out_p = c.arg(5);
         h = true;
@@ -5498,7 +5502,25 @@ void NativeAeHost::build_callbacks() {
     };
     inter[3] = stub("inter.abort");
     inter[4] = stub("inter.progress");
-    inter[5] = stub("inter.register_ui");
+    inter[5] = [this](X86& c, bool& h) {  // register_ui
+        uint64_t ci = c.arg(1);
+        h = true;
+        if (!ci) return (int64_t)516;
+        CustomUiRecord r;
+        auto rd = [&](int off) {
+            return s32(rt.cpu.read_raw_int(ci + off, 4));
+        };
+        r.events = rd(4);
+        r.comp_ui_width = rd(8); r.comp_ui_height = rd(12);
+        r.comp_ui_alignment = rd(16);
+        r.layer_ui_width = rd(20); r.layer_ui_height = rd(24);
+        r.layer_ui_alignment = rd(28);
+        r.preview_ui_width = rd(32); r.preview_ui_height = rd(36);
+        r.preview_ui_alignment = rd(40);
+        custom_ui = r;
+        suite_calls.push_back("inter.register_ui");
+        return (int64_t)0;
+    };
     inter[6] = stub("inter.checkout_layer_audio", 516);
     inter[7] = stub("inter.checkin_layer_audio");
     inter[8] = stub("inter.get_audio_data", 516);
@@ -5852,9 +5874,162 @@ void NativeAeHost::register_suites() {
          },
          stub("ANSI[5]"), stub("ANSI[6]")});
     for (const char* name : {"PF Helper Suite", "PF Effect UI Suite",
-                             "PF Effect Custom UI Suite", "PF Path Data Suite",
+                             "PF Path Data Suite",
                              "PF Path Query Suite", "PF Color Param Suite"})
         reg({{name, 1}, {name, 2}}, stubs(name, 12));
+    // PF_PixelFormatSuite1 (Premiere), pf_abi field order.
+    // Registration recorded verbatim; premiere_render hands BGRA
+    // worlds only for a registered format, else ARGB conversion.
+    {
+        auto bitdepth_of = [](uint32_t fmt) {
+            return fmt == pf::kPixelFormatBgra16 ? 16
+                   : fmt == pf::kPixelFormatBgra32 ? 32 : 8;
+        };
+        auto black_white = [this, bitdepth_of](bool white) {
+            return [this, bitdepth_of, white](X86& c, bool& h) {
+                uint32_t fmt = (uint32_t)c.arg(0);
+                int bd = bitdepth_of(fmt);
+                bool bgra = fmt != pf::kPixelFormatArgb8;
+                suite_calls.push_back(white ? "PixelFormat.GetWhite"
+                                            : "PixelFormat.GetBlack");
+                h = true;
+                if (!c.arg(1)) return (int64_t)0;
+                if (bd == 8) {
+                    uint8_t v = white ? 255 : 0;
+                    uint8_t raw[4] = {v, v, v, 255};
+                    if (!bgra) { raw[0] = 255; raw[3] = v; }
+                    rt.cpu.write(c.arg(1), raw, 4);
+                } else if (bd == 16) {
+                    uint16_t v = white ? pf::kMaxChan16 : 0;
+                    uint16_t raw[4] = {v, v, v, pf::kMaxChan16};
+                    if (!bgra) { raw[0] = pf::kMaxChan16; raw[3] = v; }
+                    rt.cpu.write(c.arg(1), (const uint8_t*)raw, 8);
+                } else {
+                    float v = white ? 1.0f : 0.0f;
+                    float raw[4] = {v, v, v, 1.0f};
+                    if (!bgra) { raw[0] = 1.0f; raw[3] = v; }
+                    rt.cpu.write(c.arg(1), (const uint8_t*)raw, 16);
+                }
+                return (int64_t)0;
+            };
+        };
+        reg({{"PF Pixel Format Suite", 1}},
+            {[this](X86& c, bool& h) {  // AddSupportedPixelFormat
+                 uint32_t fmt = (uint32_t)c.arg(1);
+                 if (std::find(premiere_pixel_formats.begin(),
+                               premiere_pixel_formats.end(), fmt) ==
+                     premiere_pixel_formats.end())
+                     premiere_pixel_formats.push_back(fmt);
+                 suite_calls.push_back(
+                     "PixelFormat.AddSupportedPixelFormat");
+                 h = true; return (int64_t)0;
+             },
+             [this](X86&, bool& h) {  // ClearSupportedPixelFormats
+                 premiere_pixel_formats.clear();
+                 h = true; return (int64_t)0;
+             },
+             [this, bitdepth_of](X86& c, bool& h) {  // NewWorldOf...
+                 uint32_t fmt = (uint32_t)c.arg(1);
+                 int w = s32(c.arg(2)), ht = s32(c.arg(3));
+                 int bd = bitdepth_of(fmt);
+                 int px = bd == 8 ? 4 : bd == 16 ? 8 : 16;
+                 int rb = w * px;
+                 uint64_t data = rt.alloc(std::max(1, rb * ht));
+                 uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
+                 write_layer_def(world, data, w, ht, rb,
+                                 bd > 8 ? 1 : 0);
+                 suite_world_formats_[world] = fmt;
+                 rt.cpu.write_raw_int(c.arg(4), world, 8);
+                 h = true; return (int64_t)0;
+             },
+             dispose_world,
+             [this](X86& c, bool& h) {  // GetPixelFormat
+                 uint32_t fmt = pf::kPixelFormatArgb8;
+                 auto it = suite_world_formats_.find(c.arg(0));
+                 if (it != suite_world_formats_.end()) fmt = it->second;
+                 else if (last_premiere_path == "bgra-direct") {
+                     int rb = s32(rt.cpu.read_raw_int(
+                         c.arg(0) + kLayerRowbytes, 4));
+                     int w = std::max(1, s32(rt.cpu.read_raw_int(
+                         c.arg(0) + kLayerWidth, 4)));
+                     int px = std::abs(rb) / w;
+                     fmt = px == 8 ? pf::kPixelFormatBgra16
+                           : px == 16 ? pf::kPixelFormatBgra32
+                                      : pf::kPixelFormatBgra8;
+                 }
+                 if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
+                 h = true; return (int64_t)0;
+             },
+             black_white(false), black_white(true),
+             [this, bitdepth_of](X86& c, bool& h) {  // ConvertColor...
+                 uint32_t fmt = (uint32_t)c.arg(1);
+                 int bd = bitdepth_of(fmt);
+                 bool bgra = fmt != pf::kPixelFormatArgb8;
+                 float argb[4];
+                 auto raw = rt.cpu.read(c.arg(2), 16);
+                 std::memcpy(argb, raw.data(), 16);
+                 float chans[4] = {argb[0], argb[1], argb[2], argb[3]};
+                 if (bgra) {
+                     chans[0] = argb[3]; chans[1] = argb[2];
+                     chans[2] = argb[1]; chans[3] = argb[0];
+                 }
+                 h = true;
+                 if (bd == 8) {
+                     uint8_t out[4];
+                     for (int i = 0; i < 4; i++)
+                         out[i] = (uint8_t)std::clamp(
+                             std::lround(chans[i] * 255.0f), 0L, 255L);
+                     rt.cpu.write(c.arg(3), out, 4);
+                 } else if (bd == 16) {
+                     uint16_t out[4];
+                     for (int i = 0; i < 4; i++)
+                         out[i] = (uint16_t)std::clamp(
+                             std::lround(chans[i] * pf::kMaxChan16),
+                             0L, (long)pf::kMaxChan16);
+                     rt.cpu.write(c.arg(3), (const uint8_t*)out, 8);
+                 } else {
+                     rt.cpu.write(c.arg(3), (const uint8_t*)chans, 16);
+                 }
+                 return (int64_t)0;
+             }});
+    }
+    // PF_EffectCustomUISuite entry 0 = PF_GetDrawingReference;
+    // modelled Drawbot suite records PaintRect (pf_abi.py).
+    {
+        auto v = stubs("CustomUI", 12);
+        v[0] = [this](X86& c, bool& h) {
+            uint64_t ref = rt.alloc(64);
+            draw_refs_[ref] = c.arg(0);
+            if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), ref, 8);
+            suite_calls.push_back("CustomUI.GetDrawingReference");
+            h = true; return (int64_t)0;
+        };
+        reg({{"PF Effect Custom UI Suite", 1},
+             {"PF Effect Custom UI Suite", 2}}, v);
+        reg({{"PF Drawbot Suite", 1}},
+            {[this](X86& c, bool& h) {  // GetSurface
+                 h = true;
+                 if (!draw_refs_.count(c.arg(0))) return (int64_t)516;
+                 uint64_t surface = rt.alloc(64);
+                 surfaces_[surface] = c.arg(0);
+                 if (c.arg(1))
+                     rt.cpu.write_raw_int(c.arg(1), surface, 8);
+                 return (int64_t)0;
+             },
+             [this](X86& c, bool& h) {  // PaintRect
+                 h = true;
+                 if (!surfaces_.count(c.arg(0))) return (int64_t)516;
+                 SwatchRecord sw;
+                 for (int i = 0; i < 4; i++)
+                     sw.rect[i] = s32(rt.cpu.read_raw_int(
+                         c.arg(1) + 4 * i, 4));
+                 auto raw = rt.cpu.read(c.arg(2), 16);
+                 std::memcpy(sw.color, raw.data(), 16);
+                 swatches.push_back(sw);
+                 suite_calls.push_back("Drawbot.PaintRect");
+                 return (int64_t)0;
+             }});
+    }
     if (gpu_framework != "NONE") {
         // PF GPU Device Suite v1, 15 entries in public-binding
         // order (pf_abi.PF_GPU_DEVICE_SUITE_FIELDS).  Only served
@@ -6070,6 +6245,9 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
         p.dephault = s32(rt.cpu.read_raw_int(u + 8, 4)) / 65536.0;
         p.dephault2 = s32(rt.cpu.read_raw_int(u + 12, 4)) / 65536.0;
         p.has_value = true;
+    } else if (t == "BUTTON") {
+        uint64_t label_p = rt.cpu.read_raw_int(u + 0, 8);
+        if (label_p) p.button_label = rt.cstr(label_p, 128);
     }
     return p;
 }
@@ -6132,6 +6310,12 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
         rt.cpu.write_raw_int(u + 8, (uint32_t)(int32_t)(p.dephault * 65536), 4);
         rt.cpu.write_raw_int(u + 12,
             (uint32_t)(int32_t)(p.dephault2 * 65536), 4);
+    } else if (t == "BUTTON") {
+        // labelP points into the union tail holding the text.
+        std::string label = p.button_label.substr(0, 96);
+        rt.cpu.write(u + 16, (const uint8_t*)label.c_str(),
+                     label.size() + 1);
+        rt.cpu.write_raw_int(u + 0, u + 16, 8);
     }
 }
 void NativeAeHost::write_layer_def(uint64_t addr, uint64_t data, int w, int h,
@@ -6160,7 +6344,8 @@ void NativeAeHost::refresh_in_data() {
     w32(kInQuality, 1);
     rt.cpu.write_raw_int(in_addr_ + kInVersion, 13, 2);
     rt.cpu.write_raw_int(in_addr_ + kInVersion + 2, 28, 2);
-    w32(kInApplId, 0x46585443);
+    w32(kInApplId, appl == "Premiere" ? pf::kApplIdPremiere
+                                      : pf::kApplIdAfterEffects);
     w32(kInNumParams, (uint32_t)params.size());
     w32(kInCurrentTime,
         (uint32_t)(int32_t)std::llround(time_seconds * 30.0));
@@ -6239,6 +6424,7 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
     read_out_data();
     if (cmd_name == "GLOBAL_SETUP" ||
         cmd_name == "QUERY_DYNAMIC_FLAGS") {
+        global_out_flags = out.out_flags;
         global_out_flags2 = out.out_flags2;
         global_setup_done_ = true;
         gpu_declared_f32 =
@@ -6623,26 +6809,44 @@ std::vector<uint8_t> NativeAeHost::smart_render8(
 }
 std::vector<uint8_t> NativeAeHost::legacy_render_raw(
         const uint8_t* data, size_t size, int w, int h, int px_size,
-        int world_flags) {
+        int world_flags, bool bottom_up) {
+    // bottom_up models Premiere worlds: data points at the last
+    // row, rowbytes negative; guest addresses data + y*rowbytes.
     width = w;
     height = h;
     int rowbytes = w * px_size;
-    uint64_t in_data = rt.alloc(rowbytes * h);
-    uint64_t out_data = rt.alloc(rowbytes * h);
-    rt.cpu.write(in_data, data,
-                 std::min<size_t>(size, (size_t)rowbytes * h));
+    uint64_t in_base = rt.alloc(rowbytes * h);
+    uint64_t out_base = rt.alloc(rowbytes * h);
+    if (bottom_up) {
+        for (int y = 0; y < h; ++y) {
+            size_t off = (size_t)y * rowbytes;
+            if (off < size)
+                rt.cpu.write(in_base + (h - 1 - y) * rowbytes,
+                             data + off,
+                             std::min<size_t>(rowbytes, size - off));
+        }
+    } else {
+        rt.cpu.write(in_base, data,
+                     std::min<size_t>(size, (size_t)rowbytes * h));
+    }
+    uint64_t in_data = bottom_up ? in_base + (h - 1) * rowbytes
+                                 : in_base;
+    int in_rb = bottom_up ? -rowbytes : rowbytes;
     has_input_ = true;
     in_data_ptr_ = in_data;
-    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = world_flags;
+    in_w_ = w; in_h_ = h; in_rb_ = in_rb; in_flags_ = world_flags;
     send("FRAME_SETUP");
     int out_w = out.width ? out.width : w;
     int out_h = out.height ? out.height : h;
+    int out_rb_abs = out_w * px_size;
     if (out_w != w || out_h != h) {
-        rowbytes = out_w * px_size;
-        rt.free_mem(out_data);
-        out_data = rt.alloc(rowbytes * out_h);
+        rt.free_mem(out_base);
+        out_base = rt.alloc(out_rb_abs * out_h);
     }
-    write_layer_def(output_addr_, out_data, out_w, out_h, rowbytes,
+    uint64_t out_data = bottom_up
+        ? out_base + (out_h - 1) * out_rb_abs : out_base;
+    int out_rb = bottom_up ? -out_rb_abs : out_rb_abs;
+    write_layer_def(output_addr_, out_data, out_w, out_h, out_rb,
                     world_flags | 2);
     try {
         send("RENDER", output_addr_);
@@ -6653,9 +6857,18 @@ std::vector<uint8_t> NativeAeHost::legacy_render_raw(
     }
     send("FRAME_SETDOWN", output_addr_);
     has_input_ = false;
-    auto raw = rt.cpu.read(out_data, rowbytes * out_h);
-    rt.free_mem(in_data);
-    rt.free_mem(out_data);
+    std::vector<uint8_t> raw;
+    if (bottom_up) {
+        for (int y = 0; y < out_h; ++y) {
+            auto row = rt.cpu.read(
+                out_base + (out_h - 1 - y) * out_rb_abs, out_rb_abs);
+            raw.insert(raw.end(), row.begin(), row.end());
+        }
+    } else {
+        raw = rt.cpu.read(out_base, out_rb_abs * out_h);
+    }
+    rt.free_mem(in_base);
+    rt.free_mem(out_base);
     return raw;
 }
 std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
@@ -6676,7 +6889,8 @@ std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
             result[i] = out8[i] / 255.0f;
         return result;
     }
-    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
+    if (appl == "AE" &&
+        (global_out_flags2 & pf::kOutFlag2SupportsSmartRender))
         return smart_render(pixels, w, h);
     auto raw = legacy_render_raw((const uint8_t*)pixels.data(),
                                  pixels.size() * 4, w, h, 16, 1);
@@ -6686,9 +6900,218 @@ std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
 }
 std::vector<uint8_t> NativeAeHost::render8(
         const std::vector<uint8_t>& pixels, int w, int h) {
-    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
+    if (appl == "AE" &&
+        (global_out_flags2 & pf::kOutFlag2SupportsSmartRender))
         return smart_render8(pixels, w, h);
     return legacy_render_raw(pixels.data(), pixels.size(), w, h, 4, 0);
+}
+std::vector<uint16_t> NativeAeHost::smart_render16(
+        const std::vector<uint16_t>& pixels, int w, int h) {
+    auto raw = smart_render_raw((const uint8_t*)pixels.data(),
+                                pixels.size() * 2, w, h, 8, 16, 1);
+    std::vector<uint16_t> result(w * h * 4);
+    std::memcpy(result.data(), raw.data(),
+                std::min(raw.size(), result.size() * 2));
+    return result;
+}
+std::vector<uint16_t> NativeAeHost::render16(
+        const std::vector<uint16_t>& pixels, int w, int h) {
+    // Non-DEEP guest: host converts 16->8->16 (mirrors Python).
+    if (global_setup_done_ &&
+        !(global_out_flags & pf::kOutFlagDeepColorAware)) {
+        std::vector<uint8_t> in8(pixels.size());
+        for (size_t i = 0; i < pixels.size(); ++i)
+            in8[i] = (uint8_t)std::clamp(
+                std::lround(pixels[i] * 255.0 / pf::kMaxChan16),
+                0L, 255L);
+        auto out8 = render8(in8, w, h);
+        std::vector<uint16_t> result(out8.size());
+        for (size_t i = 0; i < out8.size(); ++i)
+            result[i] = (uint16_t)std::lround(
+                out8[i] * (double)pf::kMaxChan16 / 255.0);
+        return result;
+    }
+    if (appl == "AE" &&
+        (global_out_flags2 & pf::kOutFlag2SupportsSmartRender))
+        return smart_render16(pixels, w, h);
+    auto raw = legacy_render_raw((const uint8_t*)pixels.data(),
+                                 pixels.size() * 2, w, h, 8, 1);
+    std::vector<uint16_t> result(raw.size() / 2);
+    std::memcpy(result.data(), raw.data(), raw.size());
+    return result;
+}
+std::vector<uint8_t> NativeAeHost::premiere_render_raw(
+        const uint8_t* data, size_t size, int w, int h,
+        int bitdepth) {
+    if (appl != "Premiere")
+        throw std::runtime_error(
+            "premiere_render needs appl=Premiere (set before "
+            "global_setup so the guest can register formats)");
+    uint32_t fmt = bitdepth == 8 ? pf::kPixelFormatBgra8
+                   : bitdepth == 16 ? pf::kPixelFormatBgra16
+                                    : pf::kPixelFormatBgra32;
+    int px_size = bitdepth == 8 ? 4 : bitdepth == 16 ? 8 : 16;
+    int flags = bitdepth == 8 ? 0 : 1;
+    bool registered = std::find(premiere_pixel_formats.begin(),
+                                premiere_pixel_formats.end(), fmt) !=
+                      premiere_pixel_formats.end();
+    if (registered) {
+        last_premiere_path = "bgra-direct";
+        return legacy_render_raw(data, size, w, h, px_size, flags,
+                                 true);
+    }
+    // Convert BGRA -> ARGB (channel rotation), render, convert back.
+    last_premiere_path = "argb-converted";
+    std::vector<uint8_t> argb(data, data + size);
+    int lane = px_size / 4;
+    for (size_t i = 0; i + px_size <= argb.size(); i += px_size) {
+        std::vector<uint8_t> px(argb.begin() + i,
+                                argb.begin() + i + px_size);
+        // (b,g,r,a) -> (a,r,g,b)
+        std::memcpy(&argb[i], &px[3 * lane], lane);
+        std::memcpy(&argb[i + lane], &px[2 * lane], lane);
+        std::memcpy(&argb[i + 2 * lane], &px[lane], lane);
+        std::memcpy(&argb[i + 3 * lane], &px[0], lane);
+    }
+    auto raw = legacy_render_raw(argb.data(), argb.size(), w, h,
+                                 px_size, flags);
+    for (size_t i = 0; i + px_size <= raw.size(); i += px_size) {
+        std::vector<uint8_t> px(raw.begin() + i,
+                                raw.begin() + i + px_size);
+        // (a,r,g,b) -> (b,g,r,a)
+        std::memcpy(&raw[i], &px[3 * lane], lane);
+        std::memcpy(&raw[i + lane], &px[2 * lane], lane);
+        std::memcpy(&raw[i + 2 * lane], &px[lane], lane);
+        std::memcpy(&raw[i + 3 * lane], &px[0], lane);
+    }
+    return raw;
+}
+std::vector<uint8_t> NativeAeHost::premiere_render8(
+        const std::vector<uint8_t>& pixels, int w, int h) {
+    return premiere_render_raw(pixels.data(), pixels.size(), w, h, 8);
+}
+std::vector<uint16_t> NativeAeHost::premiere_render16(
+        const std::vector<uint16_t>& pixels, int w, int h) {
+    if (global_setup_done_ &&
+        !(global_out_flags & pf::kOutFlagDeepColorAware)) {
+        std::vector<uint8_t> in8(pixels.size());
+        for (size_t i = 0; i < pixels.size(); ++i)
+            in8[i] = (uint8_t)std::clamp(
+                std::lround(pixels[i] * 255.0 / pf::kMaxChan16),
+                0L, 255L);
+        auto out8 = premiere_render8(in8, w, h);
+        std::vector<uint16_t> result(out8.size());
+        for (size_t i = 0; i < out8.size(); ++i)
+            result[i] = (uint16_t)std::lround(
+                out8[i] * (double)pf::kMaxChan16 / 255.0);
+        return result;
+    }
+    auto raw = premiere_render_raw((const uint8_t*)pixels.data(),
+                                   pixels.size() * 2, w, h, 16);
+    std::vector<uint16_t> result(raw.size() / 2);
+    std::memcpy(result.data(), raw.data(), raw.size());
+    return result;
+}
+std::vector<float> NativeAeHost::premiere_render32(
+        const std::vector<float>& pixels, int w, int h) {
+    if (global_setup_done_ &&
+        !(global_out_flags2 & pf::kOutFlag2FloatColorAware)) {
+        std::vector<uint8_t> in8(pixels.size());
+        for (size_t i = 0; i < pixels.size(); ++i)
+            in8[i] = (uint8_t)std::clamp(
+                std::lround(pixels[i] * 255.0f), 0L, 255L);
+        auto out8 = premiere_render8(in8, w, h);
+        std::vector<float> result(out8.size());
+        for (size_t i = 0; i < out8.size(); ++i)
+            result[i] = out8[i] / 255.0f;
+        return result;
+    }
+    auto raw = premiere_render_raw((const uint8_t*)pixels.data(),
+                                   pixels.size() * 4, w, h, 32);
+    std::vector<float> result(raw.size() / 4);
+    std::memcpy(result.data(), raw.data(), raw.size());
+    return result;
+}
+std::vector<int> NativeAeHost::readback_changed_params() {
+    std::vector<int> changed;
+    for (size_t i = 1; i < params.size(); ++i) {
+        if (!params[i].addr) continue;
+        int change_flags =
+            s32(rt.cpu.read_raw_int(params[i].addr + 4, 4));
+        GuestParam fresh = parse_param_def(params[i].addr);
+        params[i].ui_flags = fresh.ui_flags;
+        if (change_flags & pf::kChangeFlagChangedValue) {
+            params[i].value = fresh.value;
+            params[i].value2 = fresh.value2;
+            params[i].value3 = fresh.value3;
+            params[i].value4 = fresh.value4;
+            params[i].has_value = fresh.has_value;
+            changed.push_back((int)i);
+        }
+    }
+    return changed;
+}
+std::pair<bool, std::vector<int>> NativeAeHost::user_changed_param(
+        int index) {
+    if (index <= 0 || index >= (int)params.size())
+        throw std::out_of_range("user_changed_param index");
+    if (!(params[index].flags & pf::kParamFlagSupervise))
+        return {false, {}};
+    uint64_t extra = rt.alloc(16);
+    std::vector<uint8_t> zeros(16, 0);
+    rt.cpu.write(extra, zeros.data(), zeros.size());
+    rt.cpu.write_raw_int(extra, (uint32_t)index, 4);
+    send("USER_CHANGED_PARAM", 0, extra);
+    return {true, readback_changed_params()};
+}
+std::pair<bool, std::vector<int>> NativeAeHost::press_button(
+        const std::string& name) {
+    for (size_t i = 0; i < params.size(); ++i)
+        if (params[i].name == name) return user_changed_param((int)i);
+    throw std::runtime_error("no param " + name);
+}
+std::vector<int> NativeAeHost::update_params_ui() {
+    // Only sent when the guest declared SEND_UPDATE_PARAMS_UI.
+    if (!(global_out_flags & pf::kOutFlagSendUpdateParamsUi))
+        return {};
+    send("UPDATE_PARAMS_UI");
+    return readback_changed_params();
+}
+EventResult NativeAeHost::send_event(int e_type, int param_index,
+                                     const int rect[4],
+                                     const int mouse[2]) {
+    EventResult r;
+    if (!custom_ui ||
+        !(custom_ui->events & pf::kCustomEFlagEffect))
+        return r;
+    static const int kRect[4] = {0, 0, 64, 32};
+    static const int kMouse[2] = {0, 0};
+    if (!rect) rect = kRect;
+    if (!mouse) mouse = kMouse;
+    uint64_t extra = rt.alloc(64);
+    std::vector<uint8_t> zeros(64, 0);
+    rt.cpu.write(extra, zeros.data(), zeros.size());
+    uint64_t context = rt.alloc(64);
+    rt.cpu.write_raw_int(extra + 0, context, 8);       // contextH
+    rt.cpu.write_raw_int(extra + 8, (uint32_t)e_type, 4);
+    rt.cpu.write_raw_int(extra + 12, (uint32_t)param_index, 4);
+    for (int i = 0; i < 4; i++)
+        rt.cpu.write_raw_int(extra + 16 + 4 * i, (uint32_t)rect[i], 4);
+    for (int i = 0; i < 2; i++)
+        rt.cpu.write_raw_int(extra + 32 + 4 * i, (uint32_t)mouse[i], 4);
+    rt.cpu.write_raw_int(extra + 40, 1, 4);            // effect_win
+    size_t before = swatches.size();
+    send("EVENT", 0, extra);
+    int out_flags = s32(rt.cpu.read_raw_int(extra + 60, 4));
+    r.sent = true;
+    r.handled = out_flags & pf::kEoHandledEvent;
+    r.changed = readback_changed_params();
+    r.swatches.assign(swatches.begin() + before, swatches.end());
+    return r;
+}
+EventResult NativeAeHost::draw_custom_ui(int param_index,
+                                         const int rect[4]) {
+    return send_event(pf::kEventDraw, param_index, rect);
 }
 void NativeAeHost::shutdown() {
     if (gpu_setup_done) {

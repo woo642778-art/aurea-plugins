@@ -972,3 +972,36 @@ harayoki/MMSXX_MSX1PaletteQuantizer v0.8b, MIT(Copyright (c)
   실 NAT/TURN, 실하드웨어 대조, 패치 전체 44/44 재적용.
   CI 블로커(워크플로 교체는 사용자 몫) 유지. 이번
   슬라이스는 로컬 미푸시.
+
+## 푸시 + 잔여 A~C (2026-12-31 아침)
+
+- 로컬 19개 파일 푸시 완료: 승인 1회, main 헤드
+  f208fdd7 검증, 동기화 기록 갱신. 워크플로 무변경,
+  서드파티 바이너리 미포함. 이후 슬라이스 A~C는 로컬
+  미푸시(두 번째 푸시 안 함).
+- A AE 호스트 잔여(Python+C++ 패리티): 레거시 RENDER
+  8/16/32bpc, Premiere BGRA(음수 rowbytes bottom-up,
+  Pixel Format Suite 실구현), 16bpc SmartFX, 버튼
+  USER_CHANGED_PARAM(SUPERVISE 게이트), 커스텀 UI
+  스와치(register_ui/Drawbot 모델링), 시간 변화.
+  자체 샘플 PE로 실측, test_legacy_paths 13개 통과.
+  모델링 상수는 코드 주석 명시, 실게스트 실측은
+  승인 대기. 키프레임 보간 미모델링.
+- B ARM64: VL/SVL 128 고정 해제(128/256/384/512),
+  코어 SVE·SVE2 crypto·베이스 SME VL-generic,
+  LUTv2 MOVT 청크 일반화, SME ZA FP8 FMLAL/FMLALL
+  전 형태. ID 레지스터 과광고 없음(FP8 미광고 유지).
+  Z 플래그/Z 레지스터 aliasing 버그 수정. 테스트
+  135개 통과. 잔여: SME2 멀티벡터 VL≠128, FVDOT,
+  EXT VL>128 등 unsupported 보고.
+- C x86(Python+C++): CET 섀도스택/IBT 기초(opt-in,
+  미광고), AVX10.2 VMINMAX 부분집합(미광고 유지,
+  광고 계약 근거 문서화). 골든 365케이스 비트 일치,
+  패치 0036 미러 11/11. 테스트 146개 통과.
+- 통합 검증: verify_all 빠른 등급 32스위트/529테스트
+  전부 통과, 새 실패 0. 패치 0043 재생성, 미러 PASS.
+- **not-run 유지**: Kotlin 컴파일·JUnit, Skia 의존 C++
+  전체, iOS 빌드/IPA, 디바이스 렌더·실추론·실청취,
+  패치 전체 44/44 재적용, 실 NAT/TURN, 실하드웨어
+  대조, 후보 플러그인 실측(승인 대기). CI 블로커
+  (워크플로 교체는 사용자 몫) 유지.

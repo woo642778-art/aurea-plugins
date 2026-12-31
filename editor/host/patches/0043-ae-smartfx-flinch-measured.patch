@@ -1,7 +1,8 @@
 diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
+index 4abe679..f5ed486 100644
 --- a/shared/cpp/ae_hostemu/pe_pf.cpp
 +++ b/shared/cpp/ae_hostemu/pe_pf.cpp
-@@ -77,7 +77,16 @@
+@@ -77,7 +77,16 @@ uint64_t PeRuntime::alloc_cstr(const std::string& s) {
  }
  uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
      auto it = tramp_cache_.find(name);
@@ -19,11 +20,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      uint64_t addr = tramp_next_;
      tramp_next_ += 0x10;
      cpu.map_region(addr, 0x10, "rx");
-@@ -86,6 +95,35 @@
-     cpu.register_host(addr, std::move(fn));
+@@ -87,6 +96,35 @@ uint64_t PeRuntime::register_host(const std::string& name, X86::HostFn fn) {
      tramp_cache_[name] = addr;
      return addr;
-+}
+ }
 +void PeRuntime::register_import(const std::string& name, X86::HostFn fn) {
 +    // Mirrors pe_runtime.PERuntime.register_import: this is how
 +    // an emulated device intercepts guest kernel registration
@@ -52,10 +52,11 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        it = stubs_.find(name.substr(1));
 +    if (it == stubs_.end()) return 0;
 +    return register_host(name, it->second);
- }
++}
  std::string PeRuntime::cstr(uint64_t addr, size_t limit) const {
      if (!addr) return "";
-@@ -112,13 +150,43 @@
+     return cpu.read_cstr(addr, limit);
+@@ -112,13 +150,43 @@ std::string PeRuntime::wcstr(uint64_t addr, size_t limit) const {
  uint64_t PeRuntime::call_guest(uint64_t addr,
                                 const std::vector<uint64_t>& args,
                                 uint64_t max_steps) {
@@ -99,7 +100,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      uint64_t result = 0;
      try {
          uint64_t stack_top = kStackBase + kStackSize - depth_ * 0x200000ull;
-@@ -134,19 +202,102 @@
+@@ -134,19 +202,102 @@ uint64_t PeRuntime::call_guest(uint64_t addr,
          cpu.write_raw_int(rsp, kHaltAddr, 8);
          cpu.reg[4] = rsp;
          cpu.rip = addr;
@@ -204,10 +205,24 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      cpu.rip = saved_rip;
      cpu.zf = zf; cpu.sf = sf; cpu.cf = cf; cpu.of = of;
      return result;
-@@ -168,8 +319,1618 @@
+@@ -168,284 +319,4095 @@ std::optional<uint64_t> PeRuntime::resolve_export(const std::string& name) const
      return std::nullopt;
  }
  
+-// ---- printf-family formatting over guest args (mirrors format_guest) ----
+-std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
+-    std::string out;
+-    int argi = first;
+-    for (size_t i = 0; i < fmt.size();) {
+-        if (fmt[i] != '%') { out += fmt[i++]; continue; }
+-        size_t j = i + 1;
+-        std::string spec = "%";
+-        while (j < fmt.size() && std::string("-+ #0").find(fmt[j]) != std::string::npos)
+-            spec += fmt[j++];
+-        while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
+-        if (j < fmt.size() && fmt[j] == '.') {
+-            spec += fmt[j++];
+-            while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
 +// ---- SEH / C++ exception dispatch (port of ../seh.py and the
 +// exception parts of ../pe_runtime.py; semantics mirror the Python
 +// reference, including its recorded limits: collided-unwind beyond
@@ -271,14 +286,49 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            std::memcpy(&fn.end_rva, tail.data() + 4, 4);
 +            std::memcpy(&fn.unwind_rva, tail.data() + 8, 4);
 +            info.chained = fn;
-+        }
+         }
+-        std::string length;
+-        while (j < fmt.size() && std::string("hlzjtL").find(fmt[j]) != std::string::npos)
+-            length += fmt[j++];
+-        if (j >= fmt.size()) break;
+-        char conv = fmt[j++];
+-        if (conv == '%') { out += '%'; i = j; continue; }
+-        uint64_t bits = c.arg(argi++);
+-        char buf[512];
+-        bool ll = length.find("ll") != std::string::npos || length == "z";
+-        if (conv == 'd' || conv == 'i') {
+-            std::string s = spec + (ll ? "lld" : "d");
+-            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (long long)bits);
+-            else snprintf(buf, sizeof(buf), s.c_str(), s32(bits));
+-            out += buf;
+-        } else if (conv == 'u' || conv == 'x' || conv == 'X' || conv == 'o') {
+-            std::string s = spec + (ll ? "ll" : "") + conv;
+-            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (unsigned long long)bits);
+-            else snprintf(buf, sizeof(buf), s.c_str(), (unsigned)(bits & 0xFFFFFFFFull));
+-            out += buf;
+-        } else if (std::string("feEgGaA").find(conv) != std::string::npos) {
+-            std::string s = spec + conv;
+-            snprintf(buf, sizeof(buf), s.c_str(), f64bits(bits));
+-            out += buf;
+-        } else if (conv == 'c') {
+-            out += (char)(bits & 0xFF);
+-        } else if (conv == 's') {
+-            out += length.find('l') != std::string::npos ? wcstr(bits) : cstr(bits);
+-        } else if (conv == 'p') {
+-            snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)bits);
+-            out += buf;
+-        } else if (conv == 'n') {
+-            if (bits) cpu.write_raw_int(bits, out.size(), 4);
+-        } else {
+-            out += '%'; out += conv;
 +    } else if (info.flags & (kUnwFlagEhandler | kUnwFlagUhandler)) {
 +        std::vector<uint8_t> tail = read_rva(tail_rva, 4);
 +        if (tail.size() == 4) {
 +            std::memcpy(&info.handler_rva, tail.data(), 4);
 +            info.handler_data_rva = tail_rva + 4;
-+        }
-+    }
+         }
+-        i = j;
+     }
 +    return info;
 +}
 +}  // namespace
@@ -351,9 +401,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +    out.caller_rsp = applied[2];
 +    out.function = *fn;
 +    out.unwind = info;
-+    return out;
-+}
-+
+     return out;
+ }
+ 
+-// ---- PE parsing / loading ----
 +std::array<uint64_t, 3> ExceptionDispatcher::apply_unwind(
 +    const RuntimeFunction& fn, const UnwindInfo* info, uint64_t rip,
 +    uint64_t rsp, uint64_t regs[16], XmmSet& xmm) const {
@@ -1040,7 +1091,11 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +}
 +
 +// ---- __CxxFrameHandler3 FuncInfo semantics (seh.py) ----
-+namespace {
+ namespace {
+-struct Section { uint32_t vsize, va, raw_size, raw_ptr, chars; };
+-struct Import { std::string dll, name; int ordinal; uint32_t iat_rva; };
+-uint16_t rd16(const std::vector<uint8_t>& d, size_t o) {
+-    return d[o] | (d[o + 1] << 8);
 +struct CxxHandlerEntry {
 +    uint32_t adjectives = 0, disp_type = 0;
 +    int32_t disp_catch_obj = 0;
@@ -1115,11 +1170,15 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +                {rd_u32(mem, at + i * 8), rd_i32(mem, at + i * 8 + 4)});
 +    }
 +    return info;
-+}
+ }
+-uint32_t rd32(const std::vector<uint8_t>& d, size_t o) {
+-    return rd16(d, o) | ((uint32_t)rd16(d, o + 2) << 16);
 +std::optional<std::string> type_name(PeRuntime& rt, uint64_t addr) {
 +    if (!addr) return std::nullopt;
 +    return rt.cpu.read_cstr(addr + 16, 512);
-+}
+ }
+-uint64_t rd64(const std::vector<uint8_t>& d, size_t o) {
+-    return rd32(d, o) | ((uint64_t)rd32(d, o + 4) << 32);
 +struct Catchable {
 +    uint32_t properties = 0;
 +    std::optional<std::string> type_name;
@@ -1189,9 +1248,30 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        auto bytes = rt.cpu.read(adjusted, matched.size);
 +        rt.cpu.write(catch_slot, bytes.data(), bytes.size());
 +    }
-+}
-+}  // namespace
-+
+ }
+ }  // namespace
+ 
+-PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
+-                            std::optional<uint64_t> base_opt, bool run_entry) {
+-    if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
+-        throw std::runtime_error("not a PE (no MZ)");
+-    size_t pe_off = rd32(data, 0x3C);
+-    if (pe_off + 24 > data.size() || std::memcmp(&data[pe_off], "PE\0\0", 4))
+-        throw std::runtime_error("not a PE (no PE signature)");
+-    PeReport rep;
+-    rep.machine = rd16(data, pe_off + 4);
+-    int nsect = rd16(data, pe_off + 6);
+-    size_t opt = pe_off + 24;
+-    uint16_t opt_magic = rd16(data, opt);
+-    rep.is_64 = opt_magic == 0x20B;
+-    if (!rep.is_64) throw std::runtime_error("PE32 (32-bit) guest not supported");
+-    uint32_t entry_rva = rd32(data, opt + 16);
+-    uint64_t image_base = rd64(data, opt + 24);
+-    uint32_t size_image = rd32(data, opt + 56);
+-    size_t dirs = opt + 112;
+-    auto dir = [&](int i) {
+-        return std::pair<uint32_t, uint32_t>{rd32(data, dirs + 8 * i),
+-                                             rd32(data, dirs + 8 * i + 4)};
 +uint32_t PeRuntime::cxx_frame_handler3(X86& c) {
 +    uint64_t rec_addr = c.arg(0), establisher = c.arg(1),
 +             dc_addr = c.arg(3);
@@ -1242,13 +1322,21 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            st = next_state;
 +        }
 +        return actions;
-+    };
+     };
+-    std::vector<Section> sects;
+-    size_t sect_off = opt + rd16(data, pe_off + 20);
+-    for (int i = 0; i < nsect; ++i) {
+-        size_t o = sect_off + 40 * i;
+-        sects.push_back({rd32(data, o + 8), rd32(data, o + 12),
+-                         rd32(data, o + 16), rd32(data, o + 20),
+-                         rd32(data, o + 36)});
 +
 +    if (flags & (seh::kUnwinding | seh::kExitUnwind)) {
 +        for (auto& action : local_unwind_actions(state, -1))
 +            action(*this);
 +        return seh::kContinueSearch;
-+    }
+     }
+-    auto rva_off = [&](uint32_t rva) -> size_t {
 +
 +    uint64_t obj_addr = cpu.read_int(rec_addr + 32 + 8, 8);
 +    uint64_t throw_info_addr = cpu.read_int(rec_addr + 32 + 16, 8);
@@ -1806,8 +1894,8 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +    throw target;
 +}
 +
- // ---- printf-family formatting over guest args (mirrors format_guest) ----
- std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
++// ---- printf-family formatting over guest args (mirrors format_guest) ----
++std::string PeRuntime::format_guest(const std::string& fmt, X86& c, int first) {
 +    return format_guest_impl(fmt, [&c](int i) { return c.arg(i); }, first);
 +}
 +std::string PeRuntime::format_guest_va(const std::string& fmt,
@@ -1820,44 +1908,261 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +std::string PeRuntime::format_guest_impl(
 +    const std::string& fmt, const std::function<uint64_t(int)>& arg,
 +    int first) {
-     std::string out;
-     int argi = first;
-     for (size_t i = 0; i < fmt.size();) {
-@@ -189,7 +1950,7 @@
-         if (j >= fmt.size()) break;
-         char conv = fmt[j++];
-         if (conv == '%') { out += '%'; i = j; continue; }
--        uint64_t bits = c.arg(argi++);
++    std::string out;
++    int argi = first;
++    for (size_t i = 0; i < fmt.size();) {
++        if (fmt[i] != '%') { out += fmt[i++]; continue; }
++        size_t j = i + 1;
++        std::string spec = "%";
++        while (j < fmt.size() && std::string("-+ #0").find(fmt[j]) != std::string::npos)
++            spec += fmt[j++];
++        while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
++        if (j < fmt.size() && fmt[j] == '.') {
++            spec += fmt[j++];
++            while (j < fmt.size() && isdigit((unsigned char)fmt[j])) spec += fmt[j++];
++        }
++        std::string length;
++        while (j < fmt.size() && std::string("hlzjtL").find(fmt[j]) != std::string::npos)
++            length += fmt[j++];
++        if (j >= fmt.size()) break;
++        char conv = fmt[j++];
++        if (conv == '%') { out += '%'; i = j; continue; }
 +        uint64_t bits = arg(argi++);
-         char buf[512];
-         bool ll = length.find("ll") != std::string::npos || length == "z";
-         if (conv == 'd' || conv == 'i') {
-@@ -240,6 +2001,8 @@
- 
- PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
-                             std::optional<uint64_t> base_opt, bool run_entry) {
++        char buf[512];
++        bool ll = length.find("ll") != std::string::npos || length == "z";
++        if (conv == 'd' || conv == 'i') {
++            std::string s = spec + (ll ? "lld" : "d");
++            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (long long)bits);
++            else snprintf(buf, sizeof(buf), s.c_str(), s32(bits));
++            out += buf;
++        } else if (conv == 'u' || conv == 'x' || conv == 'X' || conv == 'o') {
++            std::string s = spec + (ll ? "ll" : "") + conv;
++            if (ll) snprintf(buf, sizeof(buf), s.c_str(), (unsigned long long)bits);
++            else snprintf(buf, sizeof(buf), s.c_str(), (unsigned)(bits & 0xFFFFFFFFull));
++            out += buf;
++        } else if (std::string("feEgGaA").find(conv) != std::string::npos) {
++            std::string s = spec + conv;
++            snprintf(buf, sizeof(buf), s.c_str(), f64bits(bits));
++            out += buf;
++        } else if (conv == 'c') {
++            out += (char)(bits & 0xFF);
++        } else if (conv == 's') {
++            out += length.find('l') != std::string::npos ? wcstr(bits) : cstr(bits);
++        } else if (conv == 'p') {
++            snprintf(buf, sizeof(buf), "%016llx", (unsigned long long)bits);
++            out += buf;
++        } else if (conv == 'n') {
++            if (bits) cpu.write_raw_int(bits, out.size(), 4);
++        } else {
++            out += '%'; out += conv;
++        }
++        i = j;
++    }
++    return out;
++}
++
++// ---- PE parsing / loading ----
++namespace {
++struct Section { uint32_t vsize, va, raw_size, raw_ptr, chars; };
++struct Import { std::string dll, name; int ordinal; uint32_t iat_rva; };
++uint16_t rd16(const std::vector<uint8_t>& d, size_t o) {
++    return d[o] | (d[o + 1] << 8);
++}
++uint32_t rd32(const std::vector<uint8_t>& d, size_t o) {
++    return rd16(d, o) | ((uint32_t)rd16(d, o + 2) << 16);
++}
++uint64_t rd64(const std::vector<uint8_t>& d, size_t o) {
++    return rd32(d, o) | ((uint64_t)rd32(d, o + 4) << 32);
++}
++}  // namespace
++
++PeReport PeRuntime::load_pe(const std::vector<uint8_t>& data,
++                            std::optional<uint64_t> base_opt, bool run_entry) {
 +    loaded_ = true;  // Python: self.pe set before import resolution
 +    import_slots_.clear();
-     if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
-         throw std::runtime_error("not a PE (no MZ)");
-     size_t pe_off = rd32(data, 0x3C);
-@@ -376,7 +2139,10 @@
-                 if (val & (1ull << 63)) ordinal = (int)(val & 0xFFFF);
-                 else nm = cstr_rva((uint32_t)(val - vbase) + 2);
-                 uint64_t stub = import_stub(dll, nm, ordinal);
--                cpu.write_raw_int(load_base + (iat_rva - vbase) + 8 * i, stub, 8);
++    if (data.size() < 0x40 || data[0] != 'M' || data[1] != 'Z')
++        throw std::runtime_error("not a PE (no MZ)");
++    size_t pe_off = rd32(data, 0x3C);
++    if (pe_off + 24 > data.size() || std::memcmp(&data[pe_off], "PE\0\0", 4))
++        throw std::runtime_error("not a PE (no PE signature)");
++    PeReport rep;
++    rep.machine = rd16(data, pe_off + 4);
++    int nsect = rd16(data, pe_off + 6);
++    size_t opt = pe_off + 24;
++    uint16_t opt_magic = rd16(data, opt);
++    rep.is_64 = opt_magic == 0x20B;
++    if (!rep.is_64) throw std::runtime_error("PE32 (32-bit) guest not supported");
++    uint32_t entry_rva = rd32(data, opt + 16);
++    uint64_t image_base = rd64(data, opt + 24);
++    uint32_t size_image = rd32(data, opt + 56);
++    size_t dirs = opt + 112;
++    auto dir = [&](int i) {
++        return std::pair<uint32_t, uint32_t>{rd32(data, dirs + 8 * i),
++                                             rd32(data, dirs + 8 * i + 4)};
++    };
++    std::vector<Section> sects;
++    size_t sect_off = opt + rd16(data, pe_off + 20);
++    for (int i = 0; i < nsect; ++i) {
++        size_t o = sect_off + 40 * i;
++        sects.push_back({rd32(data, o + 8), rd32(data, o + 12),
++                         rd32(data, o + 16), rd32(data, o + 20),
++                         rd32(data, o + 36)});
++    }
++    auto rva_off = [&](uint32_t rva) -> size_t {
+         for (auto& s : sects) {
+             uint32_t span = std::max(s.vsize, s.raw_size);
+             if (rva >= s.va && rva < s.va + span)
+                 return s.raw_ptr + (rva - s.va);
+         }
+-        if (rva < 0x1000) return rva;
+-        throw std::runtime_error("RVA not in any section");
+-    };
+-    auto cstr_rva = [&](uint32_t rva) {
+-        size_t o = rva_off(rva);
+-        size_t e = o;
+-        while (e < data.size() && data[e]) ++e;
+-        return std::string((const char*)&data[o], e - o);
+-    };
+-    load_base = base_opt.value_or(image_base);
+-    rep.load_base = load_base;
+-    rep.entry = load_base + entry_rva;
+-    // map image
+-    std::vector<uint8_t> image(size_image, 0);
+-    size_t hdr = std::min<size_t>(data.size(), 0x1000);
+-    std::memcpy(image.data(), data.data(), hdr);
+-    for (auto& s : sects) {
+-        size_t n = std::min<size_t>(s.raw_size,
+-                                    data.size() > s.raw_ptr ? data.size() - s.raw_ptr : 0);
+-        if (s.va + n <= image.size())
+-            std::memcpy(&image[s.va], &data[s.raw_ptr], n);
++        if (rva < 0x1000) return rva;
++        throw std::runtime_error("RVA not in any section");
++    };
++    auto cstr_rva = [&](uint32_t rva) {
++        size_t o = rva_off(rva);
++        size_t e = o;
++        while (e < data.size() && data[e]) ++e;
++        return std::string((const char*)&data[o], e - o);
++    };
++    load_base = base_opt.value_or(image_base);
++    rep.load_base = load_base;
++    rep.entry = load_base + entry_rva;
++    // map image
++    std::vector<uint8_t> image(size_image, 0);
++    size_t hdr = std::min<size_t>(data.size(), 0x1000);
++    std::memcpy(image.data(), data.data(), hdr);
++    for (auto& s : sects) {
++        size_t n = std::min<size_t>(s.raw_size,
++                                    data.size() > s.raw_ptr ? data.size() - s.raw_ptr : 0);
++        if (s.va + n <= image.size())
++            std::memcpy(&image[s.va], &data[s.raw_ptr], n);
++    }
++    // relocations
++    int64_t delta = (int64_t)(load_base - image_base);
++    auto [rel_rva, rel_size] = dir(5);
++    if (delta && rel_rva) {
++        size_t o = rva_off(rel_rva), end = o + rel_size;
++        while (o + 8 <= end) {
++            uint32_t page_rva = rd32(data, o), block = rd32(data, o + 4);
++            if (block < 8) break;
++            for (size_t k = o + 8; k + 2 <= o + block; k += 2) {
++                uint16_t e = rd16(data, k);
++                int type = e >> 12, off = e & 0xFFF;
++                uint32_t at = page_rva + off;
++                if (type == 10) {  // DIR64
++                    uint64_t v;
++                    std::memcpy(&v, &image[at], 8);
++                    v += delta;
++                    std::memcpy(&image[at], &v, 8);
++                    rep.relocations_applied++;
++                } else if (type == 3) {  // HIGHLOW
++                    uint32_t v;
++                    std::memcpy(&v, &image[at], 4);
++                    v += (uint32_t)delta;
++                    std::memcpy(&image[at], &v, 4);
++                    rep.relocations_applied++;
++                } else if (type != 0) {
++                    throw std::runtime_error("unsupported relocation type");
++                }
++            }
++            o += block;
++        }
++    }
++    cpu.map_region(load_base, image.data(), image.size(), "rwx");
++    // exports
++    auto [exp_rva, exp_size] = dir(0);
++    if (exp_rva) {
++        size_t o = rva_off(exp_rva);
++        uint32_t nfunc = rd32(data, o + 20), nname = rd32(data, o + 24);
++        uint32_t funcs = rd32(data, o + 28), names = rd32(data, o + 32),
++                 ords = rd32(data, o + 36);
++        for (uint32_t i = 0; i < nname; ++i) {
++            std::string nm = cstr_rva(rd32(data, rva_off(names) + 4 * i));
++            uint16_t ord = rd16(data, rva_off(ords) + 2 * i);
++            if (ord < nfunc)
++                exports[nm] = load_base + rd32(data, rva_off(funcs) + 4 * ord);
++        }
++    }
++    for (auto& kv : exports) rep.exports.push_back(kv.first);
++    std::sort(rep.exports.begin(), rep.exports.end());
++    // imports
++    std::set<std::string> dlls;
++    auto resolve_imports = [&](uint32_t desc_rva, bool delay) {
++        if (!desc_rva) return;
++        size_t desc = rva_off(desc_rva);
++        while (true) {
++            uint32_t name_rva, iat_rva, int_rva;
++            uint32_t attrs = 0;
++            if (delay) {
++                attrs = rd32(data, desc);
++                name_rva = rd32(data, desc + 4);
++                iat_rva = rd32(data, desc + 12);
++                int_rva = rd32(data, desc + 16);
++                if (!name_rva && !iat_rva) break;
++            } else {
++                int_rva = rd32(data, desc);
++                name_rva = rd32(data, desc + 12);
++                iat_rva = rd32(data, desc + 16);
++                if (!name_rva && !iat_rva) break;
++                if (!int_rva) int_rva = iat_rva;
++            }
++            uint64_t vbase = delay && !(attrs & 1) ? image_base : 0;
++            std::string dll = cstr_rva(name_rva);
++            dlls.insert(dll);
++            for (int i = 0;; ++i) {
++                uint64_t val = rd64(data, rva_off((uint32_t)(int_rva - vbase)) + 8 * i);
++                if (!val) break;
++                std::string nm;
++                int ordinal = -1;
++                if (val & (1ull << 63)) ordinal = (int)(val & 0xFFFF);
++                else nm = cstr_rva((uint32_t)(val - vbase) + 2);
++                uint64_t stub = import_stub(dll, nm, ordinal);
 +                uint64_t iat_addr = load_base + (iat_rva - vbase) + 8 * i;
 +                cpu.write_raw_int(iat_addr, stub, 8);
 +                if (!delay)  // register_import patches these slots
 +                    import_slots_.push_back({dll, nm, ordinal, iat_addr});
-                 rep.imports++;
-             }
-             desc += delay ? 32 : 20;
-@@ -399,7 +2165,42 @@
-         }
-     }
-     auto [exc_rva, exc_size] = dir(3);
--    if (exc_rva) rep.exception_entries = exc_size / 12;
++                rep.imports++;
++            }
++            desc += delay ? 32 : 20;
++        }
++    };
++    resolve_imports(dir(1).first, false);
++    resolve_imports(dir(13).first, true);
++    rep.import_dlls.assign(dlls.begin(), dlls.end());
++    rep.missing_imports = missing_imports;
++    // security cookie
++    auto [lc_rva, lc_size] = dir(10);
++    if (lc_rva && lc_size >= 96) {
++        size_t o = rva_off(lc_rva);
++        uint64_t cookie_ptr = rd64(data, o + 88);
++        if (cookie_ptr) {
++            uint64_t addr = cookie_ptr - image_base + load_base;
++            uint64_t cur = cpu.read_raw_int(addr, 8);
++            if (cur == 0 || cur == 0x2B992DDFA232ull)
++                cpu.write_raw_int(addr, (0x9E3779B97F4A7C15ull ^ load_base) & 0x0000FFFFFFFFFFFFull, 8);
++        }
++    }
++    auto [exc_rva, exc_size] = dir(3);
 +    // .pdata for SEH/C++ exception dispatch (dispatcher.load_pdata)
 +    rep.exception_entries = dispatcher.load_pdata(exc_rva, exc_size);
 +    // TLS template setup (mirrors pe_runtime._setup_tls): allocate
@@ -1894,13 +2199,54 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            rep.tls_index = (int)index;
 +        }
 +    }
-     // TLS callbacks
-     std::vector<uint64_t> callbacks;
-     auto [tls_rva, tls_size] = dir(9);
-@@ -448,6 +2249,2167 @@
-     return register_host(label, impl);
- }
- 
++    // TLS callbacks
++    std::vector<uint64_t> callbacks;
++    auto [tls_rva, tls_size] = dir(9);
++    if (tls_rva && tls_size >= 40) {
++        size_t o = rva_off(tls_rva);
++        uint64_t cb_va = rd64(data, o + 24);
++        if (cb_va) {
++            uint64_t addr = cb_va - image_base + load_base;
++            for (int i = 0; i < 64; ++i) {
++                uint64_t cb = cpu.read_raw_int(addr + 8 * i, 8);
++                if (!cb) break;
++                callbacks.push_back(cb >= image_base ? cb - image_base + load_base : cb);
++            }
++        }
++    }
++    rep.tls_callbacks = (int)callbacks.size();
++    if (run_entry) {
++        for (uint64_t cb : callbacks) call_guest(cb, {load_base, 1, 0});
++        if (entry_rva) call_guest(load_base + entry_rva, {load_base, 1, 0});
++    }
++    return rep;
++}
++uint64_t PeRuntime::import_stub(const std::string& dll, const std::string& name,
++                                int ordinal) {
++    std::string label = dll + "!" + (name.empty() ? "#" + std::to_string(ordinal) : name);
++    X86::HostFn impl;
++    auto it = stubs_.find(name);
++    if (it == stubs_.end() && !name.empty() && name[0] == '_')
++        it = stubs_.find(name.substr(1));
++    if (it == stubs_.end()) {
++        missing_imports.push_back(label);
++        bool strict = strict_imports;
++        impl = [this, label, strict](X86& c, bool& has) -> int64_t {
++            import_calls.push_back(label);
++            if (strict) throw std::runtime_error("unimplemented import " + label);
++            has = true;
++            return 0;
++        };
++    } else {
++        X86::HostFn base = it->second;
++        impl = [this, label, base](X86& c, bool& has) -> int64_t {
++            import_calls.push_back(label);
++            return base(c, has);
++        };
++    }
++    return register_host(label, impl);
++}
++
 +// ---- Emulated OpenCL device (port of ../gpu_device.py) ----
 +// See pe_pf.h / editor/docs/AE_GPU_KERNEL_PATH.md.  This is not a
 +// real GPU: kernel registration is intercepted at the cl* C
@@ -3195,7 +3541,33 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        }
 +        if (elem_type == "uint") return make_uint((int64_t)bits);
 +        return make_int((int32_t)bits);
-+    }
+     }
+-    // relocations
+-    int64_t delta = (int64_t)(load_base - image_base);
+-    auto [rel_rva, rel_size] = dir(5);
+-    if (delta && rel_rva) {
+-        size_t o = rva_off(rel_rva), end = o + rel_size;
+-        while (o + 8 <= end) {
+-            uint32_t page_rva = rd32(data, o), block = rd32(data, o + 4);
+-            if (block < 8) break;
+-            for (size_t k = o + 8; k + 2 <= o + block; k += 2) {
+-                uint16_t e = rd16(data, k);
+-                int type = e >> 12, off = e & 0xFFF;
+-                uint32_t at = page_rva + off;
+-                if (type == 10) {  // DIR64
+-                    uint64_t v;
+-                    std::memcpy(&v, &image[at], 8);
+-                    v += delta;
+-                    std::memcpy(&image[at], &v, 8);
+-                    rep.relocations_applied++;
+-                } else if (type == 3) {  // HIGHLOW
+-                    uint32_t v;
+-                    std::memcpy(&v, &image[at], 4);
+-                    v += (uint32_t)delta;
+-                    std::memcpy(&image[at], &v, 4);
+-                    rep.relocations_applied++;
+-                } else if (type != 0) {
+-                    throw std::runtime_error("unsupported relocation type");
 +    Value store_elem(const std::string& name, const Value& index,
 +                     const Value& value) {
 +        auto [mem, elem_type] = buffers_[name];
@@ -3256,9 +3628,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +                } else {
 +                    env_[node->name] =
 +                        convert_value(node->text, make_int(0));
-+                }
+                 }
 +                break;
-+            }
+             }
+-            o += block;
 +            case NodeKind::ExprStmt:
 +                expr(node->kids[0]);
 +                break;
@@ -3299,8 +3672,21 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            case NodeKind::Continue: throw ContinueSignal();
 +            default:
 +                throw UnsupportedKernel("statement");
-+        }
-+    }
+         }
+     }
+-    cpu.map_region(load_base, image.data(), image.size(), "rwx");
+-    // exports
+-    auto [exp_rva, exp_size] = dir(0);
+-    if (exp_rva) {
+-        size_t o = rva_off(exp_rva);
+-        uint32_t nfunc = rd32(data, o + 20), nname = rd32(data, o + 24);
+-        uint32_t funcs = rd32(data, o + 28), names = rd32(data, o + 32),
+-                 ords = rd32(data, o + 36);
+-        for (uint32_t i = 0; i < nname; ++i) {
+-            std::string nm = cstr_rva(rd32(data, rva_off(names) + 4 * i));
+-            uint16_t ord = rd16(data, rva_off(ords) + 2 * i);
+-            if (ord < nfunc)
+-                exports[nm] = load_base + rd32(data, rva_off(funcs) + 4 * ord);
 +    Value assign(const NodePtr& lhs, const std::string& op,
 +                 Value rhs) {
 +        if (op != "=")
@@ -3350,8 +3736,30 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            }
 +            default:
 +                throw UnsupportedKernel("lvalue");
-+        }
-+    }
+         }
+     }
+-    for (auto& kv : exports) rep.exports.push_back(kv.first);
+-    std::sort(rep.exports.begin(), rep.exports.end());
+-    // imports
+-    std::set<std::string> dlls;
+-    auto resolve_imports = [&](uint32_t desc_rva, bool delay) {
+-        if (!desc_rva) return;
+-        size_t desc = rva_off(desc_rva);
+-        while (true) {
+-            uint32_t name_rva, iat_rva, int_rva;
+-            uint32_t attrs = 0;
+-            if (delay) {
+-                attrs = rd32(data, desc);
+-                name_rva = rd32(data, desc + 4);
+-                iat_rva = rd32(data, desc + 12);
+-                int_rva = rd32(data, desc + 16);
+-                if (!name_rva && !iat_rva) break;
+-            } else {
+-                int_rva = rd32(data, desc);
+-                name_rva = rd32(data, desc + 12);
+-                iat_rva = rd32(data, desc + 16);
+-                if (!name_rva && !iat_rva) break;
+-                if (!int_rva) int_rva = iat_rva;
 +    Value expr(const NodePtr& node) {
 +        switch (node->kind) {
 +            case NodeKind::Num:
@@ -3371,13 +3779,27 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +                        " used as a value (pointer arithmetic)");
 +                throw KernelExecutionError("undeclared identifier " +
 +                                           node->name);
-+            }
+             }
+-            uint64_t vbase = delay && !(attrs & 1) ? image_base : 0;
+-            std::string dll = cstr_rva(name_rva);
+-            dlls.insert(dll);
+-            for (int i = 0;; ++i) {
+-                uint64_t val = rd64(data, rva_off((uint32_t)(int_rva - vbase)) + 8 * i);
+-                if (!val) break;
+-                std::string nm;
+-                int ordinal = -1;
+-                if (val & (1ull << 63)) ordinal = (int)(val & 0xFFFF);
+-                else nm = cstr_rva((uint32_t)(val - vbase) + 2);
+-                uint64_t stub = import_stub(dll, nm, ordinal);
+-                cpu.write_raw_int(load_base + (iat_rva - vbase) + 8 * i, stub, 8);
+-                rep.imports++;
 +            case NodeKind::Index: {
 +                if (!buffers_.count(node->name))
 +                    throw KernelExecutionError("indexing non-buffer " +
 +                                               node->name);
 +                return elem(node->name, expr(node->kids[0]));
-+            }
+             }
+-            desc += delay ? 32 : 20;
 +            case NodeKind::Swizzle: {
 +                Value base = expr(node->kids[0]);
 +                std::vector<int> indices = swizzle_indices(node->text);
@@ -3537,7 +3959,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            else  // get_num_groups
 +                value = lsize ? (gsize + lsize - 1) / lsize : 1;
 +            return make_uint((int64_t)value);
-+        }
+         }
 +        std::vector<Value> args;
 +        for (const auto& arg : arg_nodes) args.push_back(expr(arg));
 +        auto it = builtins().find(name);
@@ -3554,7 +3976,21 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        std::shared_ptr<gpu_impl::Mem> mem;
 +        std::shared_ptr<gpu_impl::Program> program;
 +        std::shared_ptr<gpu_impl::Kernel> kernel;
-+    };
+     };
+-    resolve_imports(dir(1).first, false);
+-    resolve_imports(dir(13).first, true);
+-    rep.import_dlls.assign(dlls.begin(), dlls.end());
+-    rep.missing_imports = missing_imports;
+-    // security cookie
+-    auto [lc_rva, lc_size] = dir(10);
+-    if (lc_rva && lc_size >= 96) {
+-        size_t o = rva_off(lc_rva);
+-        uint64_t cookie_ptr = rd64(data, o + 88);
+-        if (cookie_ptr) {
+-            uint64_t addr = cookie_ptr - image_base + load_base;
+-            uint64_t cur = cpu.read_raw_int(addr, 8);
+-            if (cur == 0 || cur == 0x2B992DDFA232ull)
+-                cpu.write_raw_int(addr, (0x9E3779B97F4A7C15ull ^ load_base) & 0x0000FFFFFFFFFFFFull, 8);
 +    std::map<uint64_t, Object> objects;
 +};
 +
@@ -3699,11 +4135,26 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            int64_t v;
 +            std::memcpy(&v, raw, 8);
 +            arg.i = v;
-+        }
+         }
 +        arg.kind = param.type;
 +    } else {
 +        return cl::kInvalidArgValue;
-+    }
+     }
+-    auto [exc_rva, exc_size] = dir(3);
+-    if (exc_rva) rep.exception_entries = exc_size / 12;
+-    // TLS callbacks
+-    std::vector<uint64_t> callbacks;
+-    auto [tls_rva, tls_size] = dir(9);
+-    if (tls_rva && tls_size >= 40) {
+-        size_t o = rva_off(tls_rva);
+-        uint64_t cb_va = rd64(data, o + 24);
+-        if (cb_va) {
+-            uint64_t addr = cb_va - image_base + load_base;
+-            for (int i = 0; i < 64; ++i) {
+-                uint64_t cb = cpu.read_raw_int(addr + 8 * i, 8);
+-                if (!cb) break;
+-                callbacks.push_back(cb >= image_base ? cb - image_base + load_base : cb);
+-            }
 +    kernel->args[(int)index] = arg;
 +    return cl::kSuccess;
 +}
@@ -3741,8 +4192,12 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +                mit != impl_->objects.end() && mit->second.mem
 +                    ? mit->second.mem.get()
 +                    : nullptr;
-+        }
-+    }
+         }
+     }
+-    rep.tls_callbacks = (int)callbacks.size();
+-    if (run_entry) {
+-        for (uint64_t cb : callbacks) call_guest(cb, {load_base, 1, 0});
+-        if (entry_rva) call_guest(load_base + entry_rva, {load_base, 1, 0});
 +    GpuDispatch record;
 +    record.kernel = kernel->name;
 +    record.global_size = global_size;
@@ -3770,11 +4225,34 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        record.error = exc.what();
 +        dispatches.push_back(record);
 +        throw;
-+    }
+     }
+-    return rep;
 +    record.executed = true;
 +    dispatches.push_back(record);
 +    return cl::kSuccess;
-+}
+ }
+-uint64_t PeRuntime::import_stub(const std::string& dll, const std::string& name,
+-                                int ordinal) {
+-    std::string label = dll + "!" + (name.empty() ? "#" + std::to_string(ordinal) : name);
+-    X86::HostFn impl;
+-    auto it = stubs_.find(name);
+-    if (it == stubs_.end() && !name.empty() && name[0] == '_')
+-        it = stubs_.find(name.substr(1));
+-    if (it == stubs_.end()) {
+-        missing_imports.push_back(label);
+-        bool strict = strict_imports;
+-        impl = [this, label, strict](X86& c, bool& has) -> int64_t {
+-            import_calls.push_back(label);
+-            if (strict) throw std::runtime_error("unimplemented import " + label);
+-            has = true;
+-            return 0;
+-        };
+-    } else {
+-        X86::HostFn base = it->second;
+-        impl = [this, label, base](X86& c, bool& has) -> int64_t {
+-            import_calls.push_back(label);
+-            return base(c, has);
+-        };
 +EmulatedDeviceReport EmulatedOpenCLDevice::report() const {
 +    EmulatedDeviceReport r;
 +    r.framework = "OPENCL";
@@ -3796,7 +4274,8 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +    try {
 +        keep = shared_from_this();
 +    } catch (const std::bad_weak_ptr&) {
-+    }
+     }
+-    return register_host(label, impl);
 +    PeRuntime* rt = &runtime;
 +    auto guest_cstr = [rt](uint64_t addr, size_t limit = 1 << 20) {
 +        // Chunked: guest memory is sparse, a single 1 MiB read
@@ -4060,12 +4539,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +       });
 +    for (auto& kv : table) runtime.register_import(kv.first, kv.second);
 +    imports_installed = true;
-+}
-+
+ }
+ 
  // ---- WinAPI / CRT stubs (mirrors pe_runtime._build_stubs) ----
- void PeRuntime::build_stubs() {
-     auto& S = stubs_;
-@@ -489,11 +4451,20 @@
+@@ -489,12 +4451,21 @@ void PeRuntime::build_stubs() {
          uint64_t old = c.arg(2), size = c.arg(3);
          uint64_t addr = alloc(size);
          if (old) {
@@ -4078,16 +4555,17 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
              free_mem(old);
          }
          return (int64_t)addr;
-+    };
+     };
 +    S["HeapSize"] = [this](X86& c, bool& h) {
 +
 +        h = true;
 +        auto it = alloc_sizes_.find(c.arg(2));
 +        return (int64_t)(it == alloc_sizes_.end() ? -1 : (int64_t)it->second);
-     };
++    };
      S["GetProcessHeap"] = ret(0x1000);
      S["HeapCreate"] = ret(0x1000);
-@@ -544,7 +4515,29 @@
+     S["HeapDestroy"] = ret(1);
+@@ -544,7 +4515,29 @@ void PeRuntime::build_stubs() {
          h = true; return (int64_t)c.arg(0);
      };
      S["strcpy"] = strcpy_impl;
@@ -4118,7 +4596,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      S["strncpy"] = [this](X86& c, bool& h) {
          std::string s = cstr(c.arg(1), 1 << 20);
          uint64_t n = c.arg(2);
-@@ -687,6 +4680,12 @@
+@@ -687,6 +4680,12 @@ void PeRuntime::build_stubs() {
              h = false; return (int64_t)0;
          };
      };
@@ -4131,7 +4609,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      using D1 = double (*)(double);
      using D2 = double (*)(double, double);
      const std::pair<const char*, D1> m1[] = {
-@@ -708,7 +4707,10 @@
+@@ -708,7 +4707,10 @@ void PeRuntime::build_stubs() {
          {"hypot", std::hypot}, {"fmin", std::fmin}, {"fmax", std::fmax},
          {"copysign", std::copysign},
      };
@@ -4143,7 +4621,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      S["ldexp"] = [](X86& c, bool& h) {
          c.set_return_f64(std::ldexp(c.arg_f64(0), s32(c.arg(1))));
          h = false; return (int64_t)0;
-@@ -746,7 +4748,82 @@
+@@ -746,7 +4748,82 @@ void PeRuntime::build_stubs() {
      S["_exit"] = S["exit"];
      S["abort"] = [](X86&, bool&) -> int64_t { throw GuestExit(3); };
      S["atexit"] = [this](X86& c, bool& h) { atexit_.push_back(c.arg(0)); h = true; return 0; };
@@ -4227,7 +4705,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      // setjmp/longjmp: buffer holds rip/rsp/regs snapshot
      S["setjmp"] = S["_setjmp"] = [this](X86& c, bool& h) {
          uint64_t buf = c.arg(0);
-@@ -791,18 +4868,20 @@
+@@ -791,18 +4868,20 @@ void PeRuntime::build_stubs() {
      S["GetSystemInfo"] = [this](X86& c, bool& h) {
          uint64_t p = c.arg(0);
          if (p) {
@@ -4255,7 +4733,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
          uint64_t cap = c.arg(2);
          size_t n = std::min<size_t>(s.size(), cap ? cap - 1 : 0);
          if (c.arg(1) && cap) {
-@@ -811,10 +4890,33 @@
+@@ -811,10 +4890,33 @@ void PeRuntime::build_stubs() {
          }
          h = true; return (int64_t)n;
      };
@@ -4292,20 +4770,12 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      S["OutputDebugStringA"] = [this](X86& c, bool& h) {
          debug_output.push_back(cstr(c.arg(0)));
          h = true; return 0;
-@@ -824,26 +4926,83 @@
+@@ -824,26 +4926,83 @@ void PeRuntime::build_stubs() {
          h = true; return 0;
      };
      S["IsDebuggerPresent"] = ret(0);
 -    S["RaiseException"] = [](X86& c, bool&) -> int64_t {
 -        throw Trap("RaiseException", c.rip);
--    };
--    S["RtlUnwind"] = ret(0);
--    S["RtlLookupFunctionEntry"] = ret(0);
--    S["__CxxFrameHandler3"] = ret(0);
--    S["_CxxThrowException"] = [](X86& c, bool&) -> int64_t {
--        throw Trap("CxxThrowException", c.rip);
--    };
--    for (const char* n : {"_initterm", "_initterm_e", "__security_init_cookie",
 +    // SEH / C++ exceptions (seh.py + pe_runtime.py): real dispatch
 +    // over .pdata, host language handlers, vectored handlers.
 +    S["RaiseException"] = [this](X86& c, bool&) -> int64_t {
@@ -4316,10 +4786,16 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +    };
 +    S["__C_specific_handler"] = [this](X86& c, bool& h) {
 +        h = true; return (int64_t)c_specific_handler(c);
-+    };
+     };
+-    S["RtlUnwind"] = ret(0);
+-    S["RtlLookupFunctionEntry"] = ret(0);
+-    S["__CxxFrameHandler3"] = ret(0);
+-    S["_CxxThrowException"] = [](X86& c, bool&) -> int64_t {
+-        throw Trap("CxxThrowException", c.rip);
 +    S["__CxxFrameHandler3"] = [this](X86& c, bool& h) {
 +        h = true; return (int64_t)cxx_frame_handler3(c);
-+    };
+     };
+-    for (const char* n : {"_initterm", "_initterm_e", "__security_init_cookie",
 +    S["__CxxFrameHandler4"] = [this](X86& c, bool& h) {
 +        h = true; return (int64_t)cxx_frame_handler4(c);
 +    };
@@ -4388,7 +4864,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
                            "_guard_check_icall", "_guard_dispatch_icall"})
          if (!S.count(n)) S[n] = ret(0);
      // sync / TLS / interlocked
-@@ -943,19 +5102,61 @@
+@@ -943,19 +5102,61 @@ void PeRuntime::build_stubs() {
      S["FormatMessageA"] = ret(0);
      S["FormatMessageW"] = ret(0);
      S["MultiByteToWideChar"] = [this](X86& c, bool& h) {
@@ -4459,7 +4935,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
          h = true; return need;
      };
      S["CharUpperA"] = [](X86& c, bool& h) { h = true; return (int64_t)c.arg(0); };
-@@ -964,6 +5165,141 @@
+@@ -964,6 +5165,141 @@ void PeRuntime::build_stubs() {
      S["lstrcmpiA"] = strcmp_impl;
      S["wsprintfA"] = S["sprintf"];
      S["wvsprintfA"] = S["sprintf"];
@@ -4601,7 +5077,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
  }
  
  // ---- PF host (mirrors native_host.py + pf_abi.py) ----
-@@ -973,8 +5309,8 @@
+@@ -973,8 +5309,8 @@ constexpr int kInUtils = 176, kInEffectRef = 184, kInQuality = 192,
                kInVersion = 196, kInApplId = 204, kInNumParams = 208,
                kInCurrentTime = 224, kInTimeStep = 228, kInTotalTime = 232, kInLocalStep = 236,
                kInTimeScale = 240, kInWidth = 252, kInHeight = 256,
@@ -4612,7 +5088,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
                kInPicaBasic = 384;
  // PF_OutData offsets
  constexpr int kOutMyVersion = 0, kOutName = 4, kOutGlobal = 40,
-@@ -1000,8 +5336,14 @@
+@@ -1000,8 +5336,14 @@ const std::map<std::string, int>& cmd_map() {
          {"AUDIO_SETUP", 20}, {"AUDIO_SETDOWN", 21},
          {"ARBITRARY_CALLBACK", 22}, {"SMART_PRE_RENDER", 23},
          {"SMART_RENDER", 24}, {"GET_FLATTENED_SEQUENCE_DATA", 25},
@@ -4629,7 +5105,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      return m;
  }
  }  // namespace
-@@ -1016,8 +5358,39 @@
+@@ -1016,8 +5358,39 @@ std::string GuestParam::type_name() const {
      return "TYPE_" + std::to_string(param_type);
  }
  
@@ -4670,11 +5146,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      GuestParam input;
      input.name = "Input";
      input.param_type = 0;
-@@ -1047,6 +5420,54 @@
-         has = true;
+@@ -1048,9 +5421,61 @@ X86::HostFn NativeAeHost::stub(const std::string& label, int64_t retv) {
          return retv;
      };
-+}
+ }
 +int64_t NativeAeHost::iterate_impl(X86& c, bool& h, int pixel_size,
 +                                   int arg_shift) {
 +    auto fields = [this](uint64_t a) {
@@ -4722,10 +5197,45 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        }
 +    }
 +    return (int64_t)0;
- }
++}
  void NativeAeHost::build_callbacks() {
      std::vector<X86::HostFn> inter(22);
-@@ -1089,6 +5510,70 @@
+     inter[0] = [this](X86& c, bool& h) {  // checkout_param
++        // Animated values not modelled: current value returned
++        // whatever time was asked; asks recorded (mirrors Python).
++        checkout_times.push_back({s32(c.arg(1)), s32(c.arg(2)),
++                                  s32(c.arg(3)), (long long)c.arg(4)});
+         int index = s32(c.arg(1));
+         uint64_t out_p = c.arg(5);
+         h = true;
+@@ -1077,7 +5502,25 @@ void NativeAeHost::build_callbacks() {
+     };
+     inter[3] = stub("inter.abort");
+     inter[4] = stub("inter.progress");
+-    inter[5] = stub("inter.register_ui");
++    inter[5] = [this](X86& c, bool& h) {  // register_ui
++        uint64_t ci = c.arg(1);
++        h = true;
++        if (!ci) return (int64_t)516;
++        CustomUiRecord r;
++        auto rd = [&](int off) {
++            return s32(rt.cpu.read_raw_int(ci + off, 4));
++        };
++        r.events = rd(4);
++        r.comp_ui_width = rd(8); r.comp_ui_height = rd(12);
++        r.comp_ui_alignment = rd(16);
++        r.layer_ui_width = rd(20); r.layer_ui_height = rd(24);
++        r.layer_ui_alignment = rd(28);
++        r.preview_ui_width = rd(32); r.preview_ui_height = rd(36);
++        r.preview_ui_alignment = rd(40);
++        custom_ui = r;
++        suite_calls.push_back("inter.register_ui");
++        return (int64_t)0;
++    };
+     inter[6] = stub("inter.checkout_layer_audio", 516);
+     inter[7] = stub("inter.checkin_layer_audio");
+     inter[8] = stub("inter.get_audio_data", 516);
+@@ -1089,6 +5532,70 @@ void NativeAeHost::build_callbacks() {
              h = true;
              return (int64_t)0;
          });
@@ -4796,7 +5306,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      utils_addr_ = table(utils, "utils");
      std::vector<X86::HostFn> basic(7);
      basic[0] = [this](X86& c, bool& h) {  // AcquireSuite
-@@ -1100,7 +5585,16 @@
+@@ -1100,7 +5607,16 @@ void NativeAeHost::build_callbacks() {
          if (it == suites_.end())
              for (auto& kv : suites_)
                  if (kv.first.first == name) { it = suites_.find(kv.first); break; }
@@ -4813,7 +5323,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
              missing_suites.push_back(name + " v" + std::to_string(version));
              rt.cpu.write_raw_int(out_pp, 0, 8);
              return (int64_t)1;
-@@ -1191,51 +5685,107 @@
+@@ -1191,51 +5707,107 @@ void NativeAeHost::register_suites() {
          stubs("ParamUtils", 8));
      auto iterate = [this](int pixel_size) {
          return [this, pixel_size](X86& c, bool& h) {
@@ -4866,10 +5376,6 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
          auto vf = stubs("IterateFloat", 4);
          vf[0] = iterate(16);
 -        reg({{"PF Iterate Float Suite", 1}}, vf);
--    }
--    reg({{"PF Iterate 16 Suite", 1}, {"PF Iterate 16 Suite", 2}},
--        stubs("Iterate16", 4));
--    reg({{"PF World Suite", 1}, {"PF World Suite", 2}},
 +        reg({{"PF iterateFloat Suite", 1},
 +             {"PF iterateFloat Suite", 2},
 +             {"PF Iterate Float Suite", 1}}, vf);
@@ -4878,7 +5384,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +        reg({{"PF iterate16 Suite", 1}, {"PF iterate16 Suite", 2},
 +             {"PF Iterate 16 Suite", 1},
 +             {"PF Iterate 16 Suite", 2}}, v16);
-+    }
+     }
+-    reg({{"PF Iterate 16 Suite", 1}, {"PF Iterate 16 Suite", 2}},
+-        stubs("Iterate16", 4));
+-    reg({{"PF World Suite", 1}, {"PF World Suite", 2}},
 +    auto dispose_world = [this](X86& c, bool& h) {
 +        uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
 +        if (data) rt.free_mem(data);
@@ -4959,25 +5468,15 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
          {[this](X86& c, bool& h) {  // new_world
               int w = s32(c.arg(1)), ht = s32(c.arg(2));
               int rb = w * 16;
-@@ -1243,43 +5793,29 @@
+@@ -1243,43 +5815,29 @@ void NativeAeHost::register_suites() {
               write_layer_def(c.arg(4), data, w, ht, rb, 3);
               h = true; return (int64_t)0;
           },
 -         [this](X86& c, bool& h) {
 -             uint64_t data = rt.cpu.read_raw_int(c.arg(1) + kLayerData, 8);
 -             if (data) rt.free_mem(data);
-+         dispose_world});
-+    reg({{"PF World Suite", 2}},
-+        {[this](X86& c, bool& h) {  // PF_NewWorld
-+             int w = s32(c.arg(1)), ht = s32(c.arg(2));
-+             uint32_t fmt = (uint32_t)c.arg(4);
-+             int px = fmt == 0x62677261 ? 4 : fmt == 0x36316561 ? 8 : 16;
-+             int rb = w * px;
-+             uint64_t data = rt.alloc(std::max(1, rb * ht));
-+             write_layer_def(c.arg(5), data, w, ht, rb,
-+                             (px > 4 ? 1 : 0) | 2);
-              h = true; return (int64_t)0;
-          },
+-             h = true; return (int64_t)0;
+-         },
 -         [this](X86& c, bool& h) {  // copy_world
 -             uint64_t s = c.arg(1), d = c.arg(2);
 -             int rows = std::min(s32(rt.cpu.read_raw_int(s + kLayerHeight, 4)),
@@ -4992,17 +5491,18 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 -                                  y * s32(rt.cpu.read_raw_int(d + kLayerRowbytes, 4)),
 -                              row.data(), n);
 -             }
-+         dispose_world,
-+         [this](X86& c, bool& h) {  // PF_GetPixelFormat
-+             int rb = s32(rt.cpu.read_raw_int(c.arg(0) + kLayerRowbytes, 4));
-+             int w = std::max(1, s32(rt.cpu.read_raw_int(
-+                                     c.arg(0) + kLayerWidth, 4)));
-+             int px = rb / w;
-+             uint32_t fmt = px == 4 ? 0x62677261
-+                            : px == 8 ? 0x36316561 : 0x32336561;
-+             if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
++         dispose_world});
++    reg({{"PF World Suite", 2}},
++        {[this](X86& c, bool& h) {  // PF_NewWorld
++             int w = s32(c.arg(1)), ht = s32(c.arg(2));
++             uint32_t fmt = (uint32_t)c.arg(4);
++             int px = fmt == 0x62677261 ? 4 : fmt == 0x36316561 ? 8 : 16;
++             int rb = w * px;
++             uint64_t data = rt.alloc(std::max(1, rb * ht));
++             write_layer_def(c.arg(5), data, w, ht, rb,
++                             (px > 4 ? 1 : 0) | 2);
               h = true; return (int64_t)0;
--         },
+          },
 -         [this](X86& c, bool& h) {  // fill_world (8bpc approx)
 -             uint64_t w = c.arg(3);
 -             int rb = s32(rt.cpu.read_raw_int(w + kLayerRowbytes, 4));
@@ -5016,17 +5516,183 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 -             for (int y = 0; y < ht; ++y)
 -                 rt.cpu.write(rt.cpu.read_raw_int(w + kLayerData, 8) + y * rb,
 -                              row.data(), rb);
--             h = true; return (int64_t)0;
++         dispose_world,
++         [this](X86& c, bool& h) {  // PF_GetPixelFormat
++             int rb = s32(rt.cpu.read_raw_int(c.arg(0) + kLayerRowbytes, 4));
++             int w = std::max(1, s32(rt.cpu.read_raw_int(
++                                     c.arg(0) + kLayerWidth, 4)));
++             int px = rb / w;
++             uint32_t fmt = px == 4 ? 0x62677261
++                            : px == 8 ? 0x36316561 : 0x32336561;
++             if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
+              h = true; return (int64_t)0;
 -         },
 -         stub("World[4]"), stub("World[5]")});
 +         }});
      auto pixel_data = [this](X86& c, bool& h) {
          rt.cpu.write_raw_int(c.arg(1),
                               rt.cpu.read_raw_int(c.arg(0) + kLayerData, 8), 8);
-@@ -1319,6 +5855,151 @@
-                              "PF Effect Custom UI Suite", "PF Path Data Suite",
+@@ -1316,9 +5874,307 @@ void NativeAeHost::register_suites() {
+          },
+          stub("ANSI[5]"), stub("ANSI[6]")});
+     for (const char* name : {"PF Helper Suite", "PF Effect UI Suite",
+-                             "PF Effect Custom UI Suite", "PF Path Data Suite",
++                             "PF Path Data Suite",
                               "PF Path Query Suite", "PF Color Param Suite"})
          reg({{name, 1}, {name, 2}}, stubs(name, 12));
++    // PF_PixelFormatSuite1 (Premiere), pf_abi field order.
++    // Registration recorded verbatim; premiere_render hands BGRA
++    // worlds only for a registered format, else ARGB conversion.
++    {
++        auto bitdepth_of = [](uint32_t fmt) {
++            return fmt == pf::kPixelFormatBgra16 ? 16
++                   : fmt == pf::kPixelFormatBgra32 ? 32 : 8;
++        };
++        auto black_white = [this, bitdepth_of](bool white) {
++            return [this, bitdepth_of, white](X86& c, bool& h) {
++                uint32_t fmt = (uint32_t)c.arg(0);
++                int bd = bitdepth_of(fmt);
++                bool bgra = fmt != pf::kPixelFormatArgb8;
++                suite_calls.push_back(white ? "PixelFormat.GetWhite"
++                                            : "PixelFormat.GetBlack");
++                h = true;
++                if (!c.arg(1)) return (int64_t)0;
++                if (bd == 8) {
++                    uint8_t v = white ? 255 : 0;
++                    uint8_t raw[4] = {v, v, v, 255};
++                    if (!bgra) { raw[0] = 255; raw[3] = v; }
++                    rt.cpu.write(c.arg(1), raw, 4);
++                } else if (bd == 16) {
++                    uint16_t v = white ? pf::kMaxChan16 : 0;
++                    uint16_t raw[4] = {v, v, v, pf::kMaxChan16};
++                    if (!bgra) { raw[0] = pf::kMaxChan16; raw[3] = v; }
++                    rt.cpu.write(c.arg(1), (const uint8_t*)raw, 8);
++                } else {
++                    float v = white ? 1.0f : 0.0f;
++                    float raw[4] = {v, v, v, 1.0f};
++                    if (!bgra) { raw[0] = 1.0f; raw[3] = v; }
++                    rt.cpu.write(c.arg(1), (const uint8_t*)raw, 16);
++                }
++                return (int64_t)0;
++            };
++        };
++        reg({{"PF Pixel Format Suite", 1}},
++            {[this](X86& c, bool& h) {  // AddSupportedPixelFormat
++                 uint32_t fmt = (uint32_t)c.arg(1);
++                 if (std::find(premiere_pixel_formats.begin(),
++                               premiere_pixel_formats.end(), fmt) ==
++                     premiere_pixel_formats.end())
++                     premiere_pixel_formats.push_back(fmt);
++                 suite_calls.push_back(
++                     "PixelFormat.AddSupportedPixelFormat");
++                 h = true; return (int64_t)0;
++             },
++             [this](X86&, bool& h) {  // ClearSupportedPixelFormats
++                 premiere_pixel_formats.clear();
++                 h = true; return (int64_t)0;
++             },
++             [this, bitdepth_of](X86& c, bool& h) {  // NewWorldOf...
++                 uint32_t fmt = (uint32_t)c.arg(1);
++                 int w = s32(c.arg(2)), ht = s32(c.arg(3));
++                 int bd = bitdepth_of(fmt);
++                 int px = bd == 8 ? 4 : bd == 16 ? 8 : 16;
++                 int rb = w * px;
++                 uint64_t data = rt.alloc(std::max(1, rb * ht));
++                 uint64_t world = rt.alloc(pf::kLayerDefSize + 64);
++                 write_layer_def(world, data, w, ht, rb,
++                                 bd > 8 ? 1 : 0);
++                 suite_world_formats_[world] = fmt;
++                 rt.cpu.write_raw_int(c.arg(4), world, 8);
++                 h = true; return (int64_t)0;
++             },
++             dispose_world,
++             [this](X86& c, bool& h) {  // GetPixelFormat
++                 uint32_t fmt = pf::kPixelFormatArgb8;
++                 auto it = suite_world_formats_.find(c.arg(0));
++                 if (it != suite_world_formats_.end()) fmt = it->second;
++                 else if (last_premiere_path == "bgra-direct") {
++                     int rb = s32(rt.cpu.read_raw_int(
++                         c.arg(0) + kLayerRowbytes, 4));
++                     int w = std::max(1, s32(rt.cpu.read_raw_int(
++                         c.arg(0) + kLayerWidth, 4)));
++                     int px = std::abs(rb) / w;
++                     fmt = px == 8 ? pf::kPixelFormatBgra16
++                           : px == 16 ? pf::kPixelFormatBgra32
++                                      : pf::kPixelFormatBgra8;
++                 }
++                 if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), fmt, 4);
++                 h = true; return (int64_t)0;
++             },
++             black_white(false), black_white(true),
++             [this, bitdepth_of](X86& c, bool& h) {  // ConvertColor...
++                 uint32_t fmt = (uint32_t)c.arg(1);
++                 int bd = bitdepth_of(fmt);
++                 bool bgra = fmt != pf::kPixelFormatArgb8;
++                 float argb[4];
++                 auto raw = rt.cpu.read(c.arg(2), 16);
++                 std::memcpy(argb, raw.data(), 16);
++                 float chans[4] = {argb[0], argb[1], argb[2], argb[3]};
++                 if (bgra) {
++                     chans[0] = argb[3]; chans[1] = argb[2];
++                     chans[2] = argb[1]; chans[3] = argb[0];
++                 }
++                 h = true;
++                 if (bd == 8) {
++                     uint8_t out[4];
++                     for (int i = 0; i < 4; i++)
++                         out[i] = (uint8_t)std::clamp(
++                             std::lround(chans[i] * 255.0f), 0L, 255L);
++                     rt.cpu.write(c.arg(3), out, 4);
++                 } else if (bd == 16) {
++                     uint16_t out[4];
++                     for (int i = 0; i < 4; i++)
++                         out[i] = (uint16_t)std::clamp(
++                             std::lround(chans[i] * pf::kMaxChan16),
++                             0L, (long)pf::kMaxChan16);
++                     rt.cpu.write(c.arg(3), (const uint8_t*)out, 8);
++                 } else {
++                     rt.cpu.write(c.arg(3), (const uint8_t*)chans, 16);
++                 }
++                 return (int64_t)0;
++             }});
++    }
++    // PF_EffectCustomUISuite entry 0 = PF_GetDrawingReference;
++    // modelled Drawbot suite records PaintRect (pf_abi.py).
++    {
++        auto v = stubs("CustomUI", 12);
++        v[0] = [this](X86& c, bool& h) {
++            uint64_t ref = rt.alloc(64);
++            draw_refs_[ref] = c.arg(0);
++            if (c.arg(1)) rt.cpu.write_raw_int(c.arg(1), ref, 8);
++            suite_calls.push_back("CustomUI.GetDrawingReference");
++            h = true; return (int64_t)0;
++        };
++        reg({{"PF Effect Custom UI Suite", 1},
++             {"PF Effect Custom UI Suite", 2}}, v);
++        reg({{"PF Drawbot Suite", 1}},
++            {[this](X86& c, bool& h) {  // GetSurface
++                 h = true;
++                 if (!draw_refs_.count(c.arg(0))) return (int64_t)516;
++                 uint64_t surface = rt.alloc(64);
++                 surfaces_[surface] = c.arg(0);
++                 if (c.arg(1))
++                     rt.cpu.write_raw_int(c.arg(1), surface, 8);
++                 return (int64_t)0;
++             },
++             [this](X86& c, bool& h) {  // PaintRect
++                 h = true;
++                 if (!surfaces_.count(c.arg(0))) return (int64_t)516;
++                 SwatchRecord sw;
++                 for (int i = 0; i < 4; i++)
++                     sw.rect[i] = s32(rt.cpu.read_raw_int(
++                         c.arg(1) + 4 * i, 4));
++                 auto raw = rt.cpu.read(c.arg(2), 16);
++                 std::memcpy(sw.color, raw.data(), 16);
++                 swatches.push_back(sw);
++                 suite_calls.push_back("Drawbot.PaintRect");
++                 return (int64_t)0;
++             }});
++    }
 +    if (gpu_framework != "NONE") {
 +        // PF GPU Device Suite v1, 15 entries in public-binding
 +        // order (pf_abi.PF_GPU_DEVICE_SUITE_FIELDS).  Only served
@@ -5175,7 +5841,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
  }
  GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
      GuestParam p;
-@@ -1358,9 +6039,9 @@
+@@ -1358,9 +6214,9 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
          p.has_value = true;
      } else if (t == "POPUP") {
          p.value = s32(rt.cpu.read_raw_int(u + 0, 4));
@@ -5187,7 +5853,17 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
          if (names_p) p.names = rt.cstr(names_p, 512);
          p.has_value = true;
      } else if (t == "ANGLE") {
-@@ -1424,8 +6105,8 @@
+@@ -1389,6 +6245,9 @@ GuestParam NativeAeHost::parse_param_def(uint64_t addr) {
+         p.dephault = s32(rt.cpu.read_raw_int(u + 8, 4)) / 65536.0;
+         p.dephault2 = s32(rt.cpu.read_raw_int(u + 12, 4)) / 65536.0;
+         p.has_value = true;
++    } else if (t == "BUTTON") {
++        uint64_t label_p = rt.cpu.read_raw_int(u + 0, 8);
++        if (label_p) p.button_label = rt.cstr(label_p, 128);
+     }
+     return p;
+ }
+@@ -1424,8 +6283,8 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
          rt.cpu.write_raw_int(u + 1, p.dephault ? 1 : 0, 1);
      } else if (t == "POPUP") {
          rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)v, 4);
@@ -5198,7 +5874,30 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      } else if (t == "ANGLE") {
          rt.cpu.write_raw_int(u + 0, (uint32_t)(int32_t)(v * 65536), 4);
          rt.cpu.write_raw_int(u + 4, (uint32_t)(int32_t)(p.dephault * 65536), 4);
-@@ -1489,8 +6170,8 @@
+@@ -1451,6 +6310,12 @@ void NativeAeHost::write_param_def(uint64_t addr, const GuestParam& p) {
+         rt.cpu.write_raw_int(u + 8, (uint32_t)(int32_t)(p.dephault * 65536), 4);
+         rt.cpu.write_raw_int(u + 12,
+             (uint32_t)(int32_t)(p.dephault2 * 65536), 4);
++    } else if (t == "BUTTON") {
++        // labelP points into the union tail holding the text.
++        std::string label = p.button_label.substr(0, 96);
++        rt.cpu.write(u + 16, (const uint8_t*)label.c_str(),
++                     label.size() + 1);
++        rt.cpu.write_raw_int(u + 0, u + 16, 8);
+     }
+ }
+ void NativeAeHost::write_layer_def(uint64_t addr, uint64_t data, int w, int h,
+@@ -1479,7 +6344,8 @@ void NativeAeHost::refresh_in_data() {
+     w32(kInQuality, 1);
+     rt.cpu.write_raw_int(in_addr_ + kInVersion, 13, 2);
+     rt.cpu.write_raw_int(in_addr_ + kInVersion + 2, 28, 2);
+-    w32(kInApplId, 0x46585443);
++    w32(kInApplId, appl == "Premiere" ? pf::kApplIdPremiere
++                                      : pf::kApplIdAfterEffects);
+     w32(kInNumParams, (uint32_t)params.size());
+     w32(kInCurrentTime,
+         (uint32_t)(int32_t)std::llround(time_seconds * 30.0));
+@@ -1489,8 +6355,8 @@ void NativeAeHost::refresh_in_data() {
      w32(kInTimeScale, 30);
      w32(kInWidth, (uint32_t)width);
      w32(kInHeight, (uint32_t)height);
@@ -5209,7 +5908,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      for (int off : {kInDownX, kInDownY, kInPar}) {
          w32(off, 1);
          w32(off + 4, 1);
-@@ -1527,6 +6208,14 @@
+@@ -1527,6 +6393,14 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
                           uint64_t extra) {
      auto it = cmd_map().find(cmd_name);
      if (it == cmd_map().end()) throw std::runtime_error("unknown PF cmd " + cmd_name);
@@ -5224,12 +5923,13 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      int cmd = it->second;
      if (cmd_name == "PARAMS_SETUP") {
          params.resize(1);
-@@ -1548,6 +6237,15 @@
+@@ -1548,6 +6422,16 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
      collecting_ = false;
      call_log.push_back(cmd_name);
      read_out_data();
 +    if (cmd_name == "GLOBAL_SETUP" ||
 +        cmd_name == "QUERY_DYNAMIC_FLAGS") {
++        global_out_flags = out.out_flags;
 +        global_out_flags2 = out.out_flags2;
 +        global_setup_done_ = true;
 +        gpu_declared_f32 =
@@ -5240,7 +5940,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
      if (err & 0xFFFFFFFFull)
          throw std::runtime_error("guest EffectMain PF_Err " +
                                   std::to_string(err & 0xFFFFFFFFull) +
-@@ -1558,7 +6256,105 @@
+@@ -1558,7 +6442,105 @@ PfOut NativeAeHost::send(const std::string& cmd_name, uint64_t output_addr,
      return out;
  }
  std::string NativeAeHost::about() { return send("ABOUT").return_msg; }
@@ -5347,7 +6047,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
  const std::vector<GuestParam>& NativeAeHost::params_setup() {
      send("PARAMS_SETUP");
      return params;
-@@ -1593,27 +6389,261 @@
+@@ -1593,27 +6575,279 @@ void NativeAeHost::set_param_at(int index, const double v[4]) {
      }
      p.has_value = true;
  }
@@ -5590,38 +6290,73 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +}
 +std::vector<uint8_t> NativeAeHost::legacy_render_raw(
 +        const uint8_t* data, size_t size, int w, int h, int px_size,
-+        int world_flags) {
++        int world_flags, bool bottom_up) {
++    // bottom_up models Premiere worlds: data points at the last
++    // row, rowbytes negative; guest addresses data + y*rowbytes.
 +    width = w;
 +    height = h;
 +    int rowbytes = w * px_size;
-+    uint64_t in_data = rt.alloc(rowbytes * h);
-+    uint64_t out_data = rt.alloc(rowbytes * h);
-+    rt.cpu.write(in_data, data,
-+                 std::min<size_t>(size, (size_t)rowbytes * h));
++    uint64_t in_base = rt.alloc(rowbytes * h);
++    uint64_t out_base = rt.alloc(rowbytes * h);
++    if (bottom_up) {
++        for (int y = 0; y < h; ++y) {
++            size_t off = (size_t)y * rowbytes;
++            if (off < size)
++                rt.cpu.write(in_base + (h - 1 - y) * rowbytes,
++                             data + off,
++                             std::min<size_t>(rowbytes, size - off));
++        }
++    } else {
++        rt.cpu.write(in_base, data,
++                     std::min<size_t>(size, (size_t)rowbytes * h));
++    }
++    uint64_t in_data = bottom_up ? in_base + (h - 1) * rowbytes
++                                 : in_base;
++    int in_rb = bottom_up ? -rowbytes : rowbytes;
      has_input_ = true;
      in_data_ptr_ = in_data;
 -    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = 1;
-+    in_w_ = w; in_h_ = h; in_rb_ = rowbytes; in_flags_ = world_flags;
++    in_w_ = w; in_h_ = h; in_rb_ = in_rb; in_flags_ = world_flags;
      send("FRAME_SETUP");
      int out_w = out.width ? out.width : w;
      int out_h = out.height ? out.height : h;
++    int out_rb_abs = out_w * px_size;
      if (out_w != w || out_h != h) {
 -        rowbytes = out_w * 16;
-+        rowbytes = out_w * px_size;
-         rt.free_mem(out_data);
-         out_data = rt.alloc(rowbytes * out_h);
+-        rt.free_mem(out_data);
+-        out_data = rt.alloc(rowbytes * out_h);
++        rt.free_mem(out_base);
++        out_base = rt.alloc(out_rb_abs * out_h);
      }
 -    write_layer_def(output_addr_, out_data, out_w, out_h, rowbytes, 1 | 2);
-+    write_layer_def(output_addr_, out_data, out_w, out_h, rowbytes,
++    uint64_t out_data = bottom_up
++        ? out_base + (out_h - 1) * out_rb_abs : out_base;
++    int out_rb = bottom_up ? -out_rb_abs : out_rb_abs;
++    write_layer_def(output_addr_, out_data, out_w, out_h, out_rb,
 +                    world_flags | 2);
      try {
          send("RENDER", output_addr_);
      } catch (...) {
-@@ -1626,11 +6656,44 @@
-     auto raw = rt.cpu.read(out_data, rowbytes * out_h);
-     rt.free_mem(in_data);
-     rt.free_mem(out_data);
+@@ -1623,14 +6857,266 @@ std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
+     }
+     send("FRAME_SETDOWN", output_addr_);
+     has_input_ = false;
+-    auto raw = rt.cpu.read(out_data, rowbytes * out_h);
+-    rt.free_mem(in_data);
+-    rt.free_mem(out_data);
 -    std::vector<float> result(out_w * out_h * 4);
++    std::vector<uint8_t> raw;
++    if (bottom_up) {
++        for (int y = 0; y < out_h; ++y) {
++            auto row = rt.cpu.read(
++                out_base + (out_h - 1 - y) * out_rb_abs, out_rb_abs);
++            raw.insert(raw.end(), row.begin(), row.end());
++        }
++    } else {
++        raw = rt.cpu.read(out_base, out_rb_abs * out_h);
++    }
++    rt.free_mem(in_base);
++    rt.free_mem(out_base);
 +    return raw;
 +}
 +std::vector<float> NativeAeHost::render(const std::vector<float>& pixels,
@@ -5642,19 +6377,229 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
 +            result[i] = out8[i] / 255.0f;
 +        return result;
 +    }
-+    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
++    if (appl == "AE" &&
++        (global_out_flags2 & pf::kOutFlag2SupportsSmartRender))
 +        return smart_render(pixels, w, h);
 +    auto raw = legacy_render_raw((const uint8_t*)pixels.data(),
 +                                 pixels.size() * 4, w, h, 16, 1);
 +    std::vector<float> result(raw.size() / 4);
++    std::memcpy(result.data(), raw.data(), raw.size());
++    return result;
++}
++std::vector<uint8_t> NativeAeHost::render8(
++        const std::vector<uint8_t>& pixels, int w, int h) {
++    if (appl == "AE" &&
++        (global_out_flags2 & pf::kOutFlag2SupportsSmartRender))
++        return smart_render8(pixels, w, h);
++    return legacy_render_raw(pixels.data(), pixels.size(), w, h, 4, 0);
++}
++std::vector<uint16_t> NativeAeHost::smart_render16(
++        const std::vector<uint16_t>& pixels, int w, int h) {
++    auto raw = smart_render_raw((const uint8_t*)pixels.data(),
++                                pixels.size() * 2, w, h, 8, 16, 1);
++    std::vector<uint16_t> result(w * h * 4);
++    std::memcpy(result.data(), raw.data(),
++                std::min(raw.size(), result.size() * 2));
++    return result;
++}
++std::vector<uint16_t> NativeAeHost::render16(
++        const std::vector<uint16_t>& pixels, int w, int h) {
++    // Non-DEEP guest: host converts 16->8->16 (mirrors Python).
++    if (global_setup_done_ &&
++        !(global_out_flags & pf::kOutFlagDeepColorAware)) {
++        std::vector<uint8_t> in8(pixels.size());
++        for (size_t i = 0; i < pixels.size(); ++i)
++            in8[i] = (uint8_t)std::clamp(
++                std::lround(pixels[i] * 255.0 / pf::kMaxChan16),
++                0L, 255L);
++        auto out8 = render8(in8, w, h);
++        std::vector<uint16_t> result(out8.size());
++        for (size_t i = 0; i < out8.size(); ++i)
++            result[i] = (uint16_t)std::lround(
++                out8[i] * (double)pf::kMaxChan16 / 255.0);
++        return result;
++    }
++    if (appl == "AE" &&
++        (global_out_flags2 & pf::kOutFlag2SupportsSmartRender))
++        return smart_render16(pixels, w, h);
++    auto raw = legacy_render_raw((const uint8_t*)pixels.data(),
++                                 pixels.size() * 2, w, h, 8, 1);
++    std::vector<uint16_t> result(raw.size() / 2);
++    std::memcpy(result.data(), raw.data(), raw.size());
++    return result;
++}
++std::vector<uint8_t> NativeAeHost::premiere_render_raw(
++        const uint8_t* data, size_t size, int w, int h,
++        int bitdepth) {
++    if (appl != "Premiere")
++        throw std::runtime_error(
++            "premiere_render needs appl=Premiere (set before "
++            "global_setup so the guest can register formats)");
++    uint32_t fmt = bitdepth == 8 ? pf::kPixelFormatBgra8
++                   : bitdepth == 16 ? pf::kPixelFormatBgra16
++                                    : pf::kPixelFormatBgra32;
++    int px_size = bitdepth == 8 ? 4 : bitdepth == 16 ? 8 : 16;
++    int flags = bitdepth == 8 ? 0 : 1;
++    bool registered = std::find(premiere_pixel_formats.begin(),
++                                premiere_pixel_formats.end(), fmt) !=
++                      premiere_pixel_formats.end();
++    if (registered) {
++        last_premiere_path = "bgra-direct";
++        return legacy_render_raw(data, size, w, h, px_size, flags,
++                                 true);
++    }
++    // Convert BGRA -> ARGB (channel rotation), render, convert back.
++    last_premiere_path = "argb-converted";
++    std::vector<uint8_t> argb(data, data + size);
++    int lane = px_size / 4;
++    for (size_t i = 0; i + px_size <= argb.size(); i += px_size) {
++        std::vector<uint8_t> px(argb.begin() + i,
++                                argb.begin() + i + px_size);
++        // (b,g,r,a) -> (a,r,g,b)
++        std::memcpy(&argb[i], &px[3 * lane], lane);
++        std::memcpy(&argb[i + lane], &px[2 * lane], lane);
++        std::memcpy(&argb[i + 2 * lane], &px[lane], lane);
++        std::memcpy(&argb[i + 3 * lane], &px[0], lane);
++    }
++    auto raw = legacy_render_raw(argb.data(), argb.size(), w, h,
++                                 px_size, flags);
++    for (size_t i = 0; i + px_size <= raw.size(); i += px_size) {
++        std::vector<uint8_t> px(raw.begin() + i,
++                                raw.begin() + i + px_size);
++        // (a,r,g,b) -> (b,g,r,a)
++        std::memcpy(&raw[i], &px[3 * lane], lane);
++        std::memcpy(&raw[i + lane], &px[2 * lane], lane);
++        std::memcpy(&raw[i + 2 * lane], &px[lane], lane);
++        std::memcpy(&raw[i + 3 * lane], &px[0], lane);
++    }
++    return raw;
++}
++std::vector<uint8_t> NativeAeHost::premiere_render8(
++        const std::vector<uint8_t>& pixels, int w, int h) {
++    return premiere_render_raw(pixels.data(), pixels.size(), w, h, 8);
++}
++std::vector<uint16_t> NativeAeHost::premiere_render16(
++        const std::vector<uint16_t>& pixels, int w, int h) {
++    if (global_setup_done_ &&
++        !(global_out_flags & pf::kOutFlagDeepColorAware)) {
++        std::vector<uint8_t> in8(pixels.size());
++        for (size_t i = 0; i < pixels.size(); ++i)
++            in8[i] = (uint8_t)std::clamp(
++                std::lround(pixels[i] * 255.0 / pf::kMaxChan16),
++                0L, 255L);
++        auto out8 = premiere_render8(in8, w, h);
++        std::vector<uint16_t> result(out8.size());
++        for (size_t i = 0; i < out8.size(); ++i)
++            result[i] = (uint16_t)std::lround(
++                out8[i] * (double)pf::kMaxChan16 / 255.0);
++        return result;
++    }
++    auto raw = premiere_render_raw((const uint8_t*)pixels.data(),
++                                   pixels.size() * 2, w, h, 16);
++    std::vector<uint16_t> result(raw.size() / 2);
++    std::memcpy(result.data(), raw.data(), raw.size());
++    return result;
++}
++std::vector<float> NativeAeHost::premiere_render32(
++        const std::vector<float>& pixels, int w, int h) {
++    if (global_setup_done_ &&
++        !(global_out_flags2 & pf::kOutFlag2FloatColorAware)) {
++        std::vector<uint8_t> in8(pixels.size());
++        for (size_t i = 0; i < pixels.size(); ++i)
++            in8[i] = (uint8_t)std::clamp(
++                std::lround(pixels[i] * 255.0f), 0L, 255L);
++        auto out8 = premiere_render8(in8, w, h);
++        std::vector<float> result(out8.size());
++        for (size_t i = 0; i < out8.size(); ++i)
++            result[i] = out8[i] / 255.0f;
++        return result;
++    }
++    auto raw = premiere_render_raw((const uint8_t*)pixels.data(),
++                                   pixels.size() * 4, w, h, 32);
++    std::vector<float> result(raw.size() / 4);
      std::memcpy(result.data(), raw.data(), raw.size());
      return result;
  }
-+std::vector<uint8_t> NativeAeHost::render8(
-+        const std::vector<uint8_t>& pixels, int w, int h) {
-+    if (global_out_flags2 & pf::kOutFlag2SupportsSmartRender)
-+        return smart_render8(pixels, w, h);
-+    return legacy_render_raw(pixels.data(), pixels.size(), w, h, 4, 0);
++std::vector<int> NativeAeHost::readback_changed_params() {
++    std::vector<int> changed;
++    for (size_t i = 1; i < params.size(); ++i) {
++        if (!params[i].addr) continue;
++        int change_flags =
++            s32(rt.cpu.read_raw_int(params[i].addr + 4, 4));
++        GuestParam fresh = parse_param_def(params[i].addr);
++        params[i].ui_flags = fresh.ui_flags;
++        if (change_flags & pf::kChangeFlagChangedValue) {
++            params[i].value = fresh.value;
++            params[i].value2 = fresh.value2;
++            params[i].value3 = fresh.value3;
++            params[i].value4 = fresh.value4;
++            params[i].has_value = fresh.has_value;
++            changed.push_back((int)i);
++        }
++    }
++    return changed;
++}
++std::pair<bool, std::vector<int>> NativeAeHost::user_changed_param(
++        int index) {
++    if (index <= 0 || index >= (int)params.size())
++        throw std::out_of_range("user_changed_param index");
++    if (!(params[index].flags & pf::kParamFlagSupervise))
++        return {false, {}};
++    uint64_t extra = rt.alloc(16);
++    std::vector<uint8_t> zeros(16, 0);
++    rt.cpu.write(extra, zeros.data(), zeros.size());
++    rt.cpu.write_raw_int(extra, (uint32_t)index, 4);
++    send("USER_CHANGED_PARAM", 0, extra);
++    return {true, readback_changed_params()};
++}
++std::pair<bool, std::vector<int>> NativeAeHost::press_button(
++        const std::string& name) {
++    for (size_t i = 0; i < params.size(); ++i)
++        if (params[i].name == name) return user_changed_param((int)i);
++    throw std::runtime_error("no param " + name);
++}
++std::vector<int> NativeAeHost::update_params_ui() {
++    // Only sent when the guest declared SEND_UPDATE_PARAMS_UI.
++    if (!(global_out_flags & pf::kOutFlagSendUpdateParamsUi))
++        return {};
++    send("UPDATE_PARAMS_UI");
++    return readback_changed_params();
++}
++EventResult NativeAeHost::send_event(int e_type, int param_index,
++                                     const int rect[4],
++                                     const int mouse[2]) {
++    EventResult r;
++    if (!custom_ui ||
++        !(custom_ui->events & pf::kCustomEFlagEffect))
++        return r;
++    static const int kRect[4] = {0, 0, 64, 32};
++    static const int kMouse[2] = {0, 0};
++    if (!rect) rect = kRect;
++    if (!mouse) mouse = kMouse;
++    uint64_t extra = rt.alloc(64);
++    std::vector<uint8_t> zeros(64, 0);
++    rt.cpu.write(extra, zeros.data(), zeros.size());
++    uint64_t context = rt.alloc(64);
++    rt.cpu.write_raw_int(extra + 0, context, 8);       // contextH
++    rt.cpu.write_raw_int(extra + 8, (uint32_t)e_type, 4);
++    rt.cpu.write_raw_int(extra + 12, (uint32_t)param_index, 4);
++    for (int i = 0; i < 4; i++)
++        rt.cpu.write_raw_int(extra + 16 + 4 * i, (uint32_t)rect[i], 4);
++    for (int i = 0; i < 2; i++)
++        rt.cpu.write_raw_int(extra + 32 + 4 * i, (uint32_t)mouse[i], 4);
++    rt.cpu.write_raw_int(extra + 40, 1, 4);            // effect_win
++    size_t before = swatches.size();
++    send("EVENT", 0, extra);
++    int out_flags = s32(rt.cpu.read_raw_int(extra + 60, 4));
++    r.sent = true;
++    r.handled = out_flags & pf::kEoHandledEvent;
++    r.changed = readback_changed_params();
++    r.swatches.assign(swatches.begin() + before, swatches.end());
++    return r;
++}
++EventResult NativeAeHost::draw_custom_ui(int param_index,
++                                         const int rect[4]) {
++    return send_event(pf::kEventDraw, param_index, rect);
 +}
  void NativeAeHost::shutdown() {
 +    if (gpu_setup_done) {
@@ -5664,6 +6609,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.cpp b/shared/cpp/ae_hostemu/pe_pf.cpp
          try { send(cmd); } catch (...) {}
      }
 diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
+index c9206d7..4e81575 100644
 --- a/shared/cpp/ae_hostemu/pe_pf.h
 +++ b/shared/cpp/ae_hostemu/pe_pf.h
 @@ -1,5 +1,7 @@
@@ -5689,11 +6635,10 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
  #include <vector>
  
  namespace hostemu {
-@@ -20,6 +26,232 @@
-     int code;
+@@ -21,6 +27,232 @@ struct GuestExit : std::runtime_error {
      explicit GuestExit(int c) : std::runtime_error("guest exit"), code(c) {}
  };
-+
+ 
 +class PeRuntime;
 +
 +// ---- SEH / C++ exception dispatch (port of ../seh.py) ----
@@ -5919,10 +6864,11 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
 +};
 +
 +}  // namespace seh
- 
++
  struct PeReport {
      bool is_64 = false;
-@@ -28,6 +260,7 @@
+     uint16_t machine = 0;
+@@ -28,6 +260,7 @@ struct PeReport {
      std::vector<std::string> exports, import_dlls, missing_imports;
      int imports = 0, relocations_applied = 0, tls_callbacks = 0;
      int exception_entries = 0;
@@ -5930,7 +6876,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
  };
  
  class PeRuntime {
-@@ -37,13 +270,35 @@
+@@ -37,13 +270,35 @@ class PeRuntime {
      std::map<std::string, uint64_t> exports;
      uint64_t load_base = 0;
      bool strict_imports = false;
@@ -5966,7 +6912,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
      PeReport load_pe(const std::vector<uint8_t>& data,
                       std::optional<uint64_t> base = std::nullopt,
                       bool run_entry = true);
-@@ -53,6 +308,10 @@
+@@ -53,6 +308,10 @@ class PeRuntime {
      std::string cstr(uint64_t addr, size_t limit = 8192) const;
      std::string wcstr(uint64_t addr, size_t limit = 4096) const;
      std::string format_guest(const std::string& fmt, X86& cpu, int first);
@@ -5977,7 +6923,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
      void run_atexit();
  
    private:
-@@ -63,15 +322,75 @@
+@@ -63,15 +322,75 @@ class PeRuntime {
      int depth_ = 0;
      uint32_t last_error_ = 0;
      std::map<uint64_t, uint64_t> tls_;
@@ -6053,7 +6999,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
  };
  
  // ---- PF ABI (offsets identical to pf_abi.py / ae_minimal.h) ----
-@@ -81,8 +400,192 @@
+@@ -81,9 +400,221 @@ constexpr int kParamUOffset = 56, kParamDefSize = 176;
  constexpr int kCmdAbout = 0, kCmdGlobalSetup = 1, kCmdGlobalSetdown = 3,
                kCmdParamsSetup = 4, kCmdSequenceSetup = 5,
                kCmdSequenceSetdown = 8, kCmdFrameSetup = 10,
@@ -6104,8 +7050,36 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
 +// lanes); recorded when a guest passes it to CreateGPUWorld, not
 +// used to reject (pf_abi.py: FOURCC spelling unverified).
 +constexpr uint32_t kPixelFormatGpuBgra128 = 0x41444340u;
++// Legacy / Premiere / custom-UI constants (slice A; provenance in
++// pf_abi.py): appl_id 'FXTC'/'PrMr', SUPERVISE gating
++// USER_CHANGED_PARAM, CustomEFlag EFFECT, PF_MAX_CHAN16=32768 and
++// the PixelFormatSuite field order are documented; CUSTOM_UI /
++// PUI / PF_Event / EO bits, Premiere FourCCs and the Drawbot
++// suite are modelled clean-room values.  Host behaviour does not
++// gate on a modelled bit where a documented signal exists.
++constexpr uint32_t kApplIdAfterEffects = 0x46585443;  // 'FXTC'
++constexpr uint32_t kApplIdPremiere = 0x50724D72;      // 'PrMr'
++constexpr uint32_t kOutFlagPixIndependent = 1u << 12;
++constexpr uint32_t kOutFlagDeepColorAware = 1u << 13;
++constexpr uint32_t kOutFlagSendUpdateParamsUi = 1u << 7;
++constexpr uint32_t kOutFlagCustomUi = 1u << 17;       // modelled
++constexpr int kParamFlagSupervise = 1 << 0;
++constexpr int kChangeFlagChangedValue = 1 << 0;       // modelled
++constexpr int kPuiControl = 1 << 4, kPuiTopic = 1 << 5,
++              kPuiDisabled = 1 << 6;                  // modelled
++constexpr int kCustomEFlagComp = 1 << 0, kCustomEFlagLayer = 1 << 1,
++              kCustomEFlagEffect = 1 << 2;
++constexpr int kEventNone = 0, kEventNewContext = 1, kEventActivate = 2,
++              kEventDraw = 3, kEventDoClick = 4, kEventDrag = 5,
++              kEventAdjustCursor = 6;                 // modelled
++constexpr int kEoHandledEvent = 1 << 0;               // modelled
++constexpr int kMaxChan16 = 32768;
++constexpr uint32_t kPixelFormatArgb8 = 0x41524742;    // 'ARGB'
++constexpr uint32_t kPixelFormatBgra8 = 0x42475241;    // 'BGRA'
++constexpr uint32_t kPixelFormatBgra16 = 0x42473631;   // modelled
++constexpr uint32_t kPixelFormatBgra32 = 0x42473332;   // modelled
  }  // namespace pf
-+
+ 
 +// ---- Emulated OpenCL device (port of ../gpu_device.py) ----
 +// NOT a real GPU.  OpenCL is the only AE GPU framework whose
 +// kernel registration crosses a plain C import boundary with the
@@ -6244,10 +7218,19 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
 +    uint64_t next_token_ = 0;
 +    uint64_t token();
 +};
- 
++
  struct GuestParam {
      std::string name;
-@@ -107,6 +610,35 @@
+     int param_type = 9, param_id = 0, flags = 0, ui_flags = 0;
+@@ -95,6 +626,7 @@ struct GuestParam {
+     double dephault2 = 0, dephault3 = 0, dephault4 = 0;
+     bool has_value = false;
+     std::string names;        // popup choices
++    std::string button_label; // BUTTON labelP text
+     int num_choices = 0;
+     double valid_min = 0, valid_max = 0, slider_min = 0, slider_max = 0;
+     uint64_t addr = 0;
+@@ -107,6 +639,54 @@ struct PfOut {
      std::string return_msg;
  };
  
@@ -6280,10 +7263,29 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
 +    bool owned = false;
 +};
 +
++// register_ui record (PF_CustomUIInfo, modelled layout).
++struct CustomUiRecord {
++    int events = 0;
++    int comp_ui_width = 0, comp_ui_height = 0, comp_ui_alignment = 0;
++    int layer_ui_width = 0, layer_ui_height = 0, layer_ui_alignment = 0;
++    int preview_ui_width = 0, preview_ui_height = 0,
++        preview_ui_alignment = 0;
++};
++// One modelled-Drawbot PaintRect the guest actually painted.
++struct SwatchRecord {
++    int rect[4] = {0, 0, 0, 0};
++    float color[4] = {0, 0, 0, 0};  // a,r,g,b
++};
++struct EventResult {
++    bool sent = false, handled = false;
++    std::vector<int> changed;
++    std::vector<SwatchRecord> swatches;
++};
++
  class NativeAeHost {
    public:
      PeRuntime& rt;
-@@ -114,10 +646,54 @@
+@@ -114,10 +694,54 @@ class NativeAeHost {
      int width = 0, height = 0;
      std::vector<GuestParam> params;
      std::vector<std::string> call_log, missing_suites, suite_calls;
@@ -6339,7 +7341,7 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
      PfOut send(const std::string& cmd_name, uint64_t output_addr = 0,
                 uint64_t extra = 0);
      std::string about();
-@@ -132,8 +708,22 @@
+@@ -132,8 +756,62 @@ class NativeAeHost {
      // Layer-local frame time for PF_InData.current_time (patch
      // 0042); time_scale stays 30, so current_time = seconds * 30.
      double time_seconds = 0;
@@ -6358,12 +7360,52 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
 +                                 int w, int h);
 +    std::vector<uint8_t> smart_render8(const std::vector<uint8_t>& pixels,
 +                                       int w, int h);
++    // Host application identity: "AE" ('FXTC') or "Premiere"
++    // ('PrMr'); set before global_setup().  Premiere never sends
++    // SmartFX selectors; see premiere_render*.
++    std::string appl = "AE";
++    uint32_t global_out_flags = 0;
++    std::vector<uint32_t> premiere_pixel_formats;
++    std::string last_premiere_path;  // "bgra-direct"/"argb-converted"
++    std::optional<CustomUiRecord> custom_ui;
++    std::vector<SwatchRecord> swatches;
++    // checkout_param (index,time,step,scale) asks; animated values
++    // are not modelled, current value is always returned.
++    std::vector<std::array<long long, 4>> checkout_times;
++    void set_time_seconds(double seconds) { time_seconds = seconds; }
++    // 16bpc ARGB (a,r,g,b) uint16 in 0..32768.  SmartFX guests
++    // get bitdepth=16; non-DEEP guests get host 8bpc conversion.
++    std::vector<uint16_t> render16(const std::vector<uint16_t>& pixels,
++                                   int w, int h);
++    std::vector<uint16_t> smart_render16(
++        const std::vector<uint16_t>& pixels, int w, int h);
++    // Premiere BGRA (b,g,r,a) in/out.  Registered format -> BGRA
++    // worlds bottom-up (negative rowbytes); otherwise ARGB
++    // conversion.  Throws unless appl=="Premiere".
++    std::vector<uint8_t> premiere_render8(
++        const std::vector<uint8_t>& pixels, int w, int h);
++    std::vector<uint16_t> premiere_render16(
++        const std::vector<uint16_t>& pixels, int w, int h);
++    std::vector<float> premiere_render32(
++        const std::vector<float>& pixels, int w, int h);
++    // PF_Cmd_USER_CHANGED_PARAM for a supervised param (button).
++    // Returns {sent, changed indices}; unsupervised is never sent.
++    std::pair<bool, std::vector<int>> user_changed_param(int index);
++    std::pair<bool, std::vector<int>> press_button(
++        const std::string& name);
++    std::vector<int> update_params_ui();
++    // PF_Cmd_EVENT, gated on register_ui ECW registration.
++    EventResult send_event(int e_type, int param_index = 0,
++                           const int rect[4] = nullptr,
++                           const int mouse[2] = nullptr);
++    EventResult draw_custom_ui(int param_index = 0,
++                               const int rect[4] = nullptr);
 +    uint32_t global_out_flags2 = 0;
 +    bool global_setup_done_ = false;
      void shutdown();
  
    private:
-@@ -148,14 +738,40 @@
+@@ -148,14 +826,47 @@ class NativeAeHost {
      uint64_t in_data_ptr_ = 0;
      int in_w_ = 0, in_h_ = 0, in_rb_ = 0, in_flags_ = 0;
  
@@ -6400,7 +7442,14 @@ diff --git a/shared/cpp/ae_hostemu/pe_pf.h b/shared/cpp/ae_hostemu/pe_pf.h
 +                                          int bitdepth, int world_flags);
 +    std::vector<uint8_t> legacy_render_raw(const uint8_t* data, size_t size,
 +                                           int w, int h, int px_size,
-+                                           int world_flags);
++                                           int world_flags,
++                                           bool bottom_up = false);
++    std::vector<uint8_t> premiere_render_raw(const uint8_t* data,
++                                             size_t size, int w, int h,
++                                             int bitdepth);
++    std::vector<int> readback_changed_params();
++    std::map<uint64_t, uint64_t> draw_refs_, surfaces_;
++    std::map<uint64_t, uint32_t> suite_world_formats_;
      GuestParam parse_param_def(uint64_t addr);
      void write_param_def(uint64_t addr, const GuestParam& p);
      void write_layer_def(uint64_t addr, uint64_t data, int w, int h,

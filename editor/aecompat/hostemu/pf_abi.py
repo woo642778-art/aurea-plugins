@@ -215,6 +215,9 @@ U_ANGLE = _layout([                 # PF_AngleDef (ad), PF_Fixed degrees
 U_CUSTOM = _layout([                # PF_CustomDef (cust_d) approx
     ("data", "ptr"), ("refconP", "ptr"),
 ])[0]
+U_BUTTON = _layout([                # PF_ButtonDef (button_d), modelled:
+    ("labelP", "ptr"),              # button label string (PF_ADD_BUTTON)
+])[0]
 
 LAYOUTS = {
     "PF_InData": IN_DATA, "PF_OutData": OUT_DATA,
@@ -328,6 +331,111 @@ PF_ERR_OUT_OF_MEMORY = 4
 PF_ERR_INVALID_INDEX = 513
 PF_ERR_BAD_CALLBACK_PARAM = 516
 
+# --- Legacy / Premiere / custom-UI constants (slice A) -------------
+# Provenance, honestly split.  Documented in public SDK-guide /
+# community material: appl_id 'FXTC' (AE) vs 'PrMr' (Premiere),
+# PF_ParamFlag_SUPERVISE gating USER_CHANGED_PARAM,
+# PF_CustomEFlag_EFFECT for ECW events, PF_PixelFormatSuite1 field
+# order, PF_MAX_CHAN16 = 32768 (AE 16bpc range is 0..32768, not
+# 0..65535).  Modelled (clean-room, NOT verified against an SDK
+# header; a real guest using different values is recorded, and the
+# host falls back instead of faking): CUSTOM_UI out-flag bit,
+# PUI ui_flags bits, PF_Event enum values, EO handled bit,
+# Premiere pixel-format FourCCs, Drawbot suite name/order, and the
+# PF_UserChangedParamExtra / PF_CustomUIInfo / PF_EventExtra layouts
+# below.  Host behaviour never gates on a modelled bit alone where a
+# documented signal exists (register_ui events, SUPERVISE).
+PF_APPL_ID = {"AE": 0x46585443, "Premiere": 0x50724D72}  # 'FXTC'/'PrMr'
+PF_OUT_FLAG = {
+    "PIX_INDEPENDENT": 1 << 12,
+    "DEEP_COLOR_AWARE": 1 << 13,
+    "SEND_UPDATE_PARAMS_UI": 1 << 7,
+    "CUSTOM_UI": 1 << 17,           # modelled (after PIIP 1<<16)
+}
+PF_PARAM_FLAG = {
+    # ae_host.py PF_ParamFlag ordering (SUPERVISE first); an
+    # earlier community-doc reading of 1<<6 conflicts with that
+    # ordering, where 1<<6 is EXCLUDE_FROM_HAVE_INPUTS_CHANGED.
+    "SUPERVISE": 1 << 0,
+}
+PF_CHANGE_FLAG = {
+    "CHANGED_VALUE": 1 << 0,        # modelled
+}
+PF_PUI_FLAG = {                     # modelled ui_flags bits
+    "CONTROL": 1 << 4,
+    "TOPIC": 1 << 5,
+    "DISABLED": 1 << 6,
+}
+PF_CUSTOM_EFLAG = {
+    "COMP": 1 << 0,                 # modelled
+    "LAYER": 1 << 1,                # modelled
+    "EFFECT": 1 << 2,               # community SDK docs (ECW)
+}
+PF_EVENT = {                        # modelled enum values
+    "NONE": 0, "NEW_CONTEXT": 1, "ACTIVATE": 2, "DRAW": 3,
+    "DO_CLICK": 4, "DRAG": 5, "ADJUST_CURSOR": 6,
+}
+PF_EO_FLAG = {
+    "HANDLED_EVENT": 1 << 0,        # modelled
+}
+PF_MAX_CHAN16 = 32768
+# Premiere BGRA pixel formats (modelled FourCC spellings; channel
+# order B,G,R,A in memory, alpha last -- the rotation from ARGB,
+# not an R/B swap).  A guest registering some other value is
+# recorded verbatim and simply never matches, so the host converts
+# to ARGB for it, as Premiere does for unregistered formats.
+PF_PIXEL_FORMAT = {
+    "ARGB_4444_8u": 0x41524742,     # 'ARGB'
+    "BGRA_4444_8u": 0x42475241,     # 'BGRA'
+    "BGRA_4444_16u": 0x42473631,    # 'BG61' modelled
+    "BGRA_4444_32f": 0x42473332,    # 'BG32' modelled
+}
+PF_PIXEL_FORMAT_BITDEPTH = {
+    PF_PIXEL_FORMAT["ARGB_4444_8u"]: 8,
+    PF_PIXEL_FORMAT["BGRA_4444_8u"]: 8,
+    PF_PIXEL_FORMAT["BGRA_4444_16u"]: 16,
+    PF_PIXEL_FORMAT["BGRA_4444_32f"]: 32,
+}
+# PF_PixelFormatSuite1 field order (public bindings):
+# AddSupportedPixelFormat, ClearSupportedPixelFormats,
+# NewWorldOfPixelFormat, DisposeWorld, GetPixelFormat,
+# GetBlackForPixelFormat, GetWhiteForPixelFormat,
+# ConvertColorToPixelFormattedData.
+PF_PIXEL_FORMAT_SUITE = ("PF Pixel Format Suite", 1)
+PF_PIXEL_FORMAT_SUITE_FIELDS = [
+    "AddSupportedPixelFormat", "ClearSupportedPixelFormats",
+    "NewWorldOfPixelFormat", "DisposeWorld", "GetPixelFormat",
+    "GetBlackForPixelFormat", "GetWhiteForPixelFormat",
+    "ConvertColorToPixelFormattedData",
+]
+# Custom-UI drawing: PF_EffectCustomUISuite entry 0 is
+# PF_GetDrawingReference(contextH, &drawRef) in the SDK guide.
+# The Drawbot suite name/order below is modelled; PaintRect
+# records the rect+colour the guest actually painted so a swatch
+# is measurable instead of stubbed.
+PF_CUSTOM_UI_SUITE = ("PF Effect Custom UI Suite", 1)
+PF_DRAWBOT_SUITE = ("PF Drawbot Suite", 1)   # modelled name
+PF_DRAWBOT_SUITE_FIELDS = ["GetSurface", "PaintRect"]
+# Modelled extra layouts (see provenance note above).
+USER_CHANGED_PARAM_EXTRA = _layout([
+    ("param_index", "i32"), ("reserved", "i32"),
+])
+CUSTOM_UI_INFO = _layout([
+    ("reserved", "i32"), ("events", "i32"),
+    ("comp_ui_width", "i32"), ("comp_ui_height", "i32"),
+    ("comp_ui_alignment", "i32"),
+    ("layer_ui_width", "i32"), ("layer_ui_height", "i32"),
+    ("layer_ui_alignment", "i32"),
+    ("preview_ui_width", "i32"), ("preview_ui_height", "i32"),
+    ("preview_ui_alignment", "i32"),
+])
+EVENT_EXTRA = _layout([
+    ("contextH", "ptr"), ("e_type", "i32"), ("param_index", "i32"),
+    ("rect", ("array", "i32", 4)), ("mouse", ("array", "i32", 2)),
+    ("effect_win", "i32"), ("reserved", "i32"),
+    ("cbs", "ptr"), ("evt_in_flags", "i32"), ("evt_out_flags", "i32"),
+])
+
 
 def _w(mem, addr, fmt, value):
     mem.write(addr, struct.pack(fmt, value))
@@ -405,6 +513,11 @@ def parse_param_def(mem, addr):
     elif t == "ANGLE":
         p.value = _r(mem, u + U_ANGLE["value"], "<i") / 65536.0
         p.dephault = _r(mem, u + U_ANGLE["dephault"], "<i") / 65536.0
+    elif t == "BUTTON":
+        label_p = _r(mem, u + U_BUTTON["labelP"], "<Q")
+        if label_p:
+            raw = mem.read(label_p, 128).split(b"\0")[0]
+            p.extra["button_label"] = raw.decode("utf-8", "replace")
     elif t == "LAYER":
         p.extra["dephault"] = _r(mem, u + LAYER_DEF[0]["dephault"], "<i")
     if p.value is None and p.dephault is not None:
@@ -451,6 +564,17 @@ def write_param_def(mem, addr, p: GuestParam):
            int(p.extra.get("num_choices", 0)))
     elif t == "COLOR" and v is not None:
         mem.write(u + U_COLOR["value"], bytes(v)[:4].ljust(4, b"\0"))
+        d = p.dephault if p.dephault is not None else v
+        mem.write(u + U_COLOR["dephault"], bytes(d)[:4].ljust(4, b"\0"))
+    elif t == "BUTTON":
+        # labelP points into the union tail, where the label text
+        # itself is stored (host-materialised defs own no other
+        # guest allocation for it).
+        label = str(p.extra.get("button_label", "")).encode(
+            "utf-8", "replace")[:96]
+        text_addr = u + 16
+        mem.write(text_addr, label + b"\0")
+        _w(mem, u + U_BUTTON["labelP"], "<Q", text_addr)
     elif t == "POINT" and v is not None:
         _w(mem, u + U_POINT["value_x"], "<i", int(v[0] * 65536))
         _w(mem, u + U_POINT["value_y"], "<i", int(v[1] * 65536))

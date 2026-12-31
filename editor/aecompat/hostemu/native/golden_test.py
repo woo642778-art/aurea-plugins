@@ -100,6 +100,19 @@ def amx_cfg(shapes, start_row=0):
         buf[48 + i] = rows
     return bytes(buf)
 
+def evex_minmax(dest, src1, src2, imm, pp=1, w=0, ll=0, op=0x52,
+                mask=0, zeroing=False, broadcast=False, mem=False):
+    """AVX10.2 VMINMAX EVEX 0F3A 52/53 as a .byte asm line
+    (clang here does not assemble the mnemonic)."""
+    p0 = 0xF0 | 3
+    p1 = (w << 7) | ((~src1 & 0xF) << 3) | (1 << 2) | pp
+    p2 = (int(zeroing) << 7) | (ll << 5) | (int(broadcast) << 4) \
+        | (1 << 3) | mask
+    modrm = ((0 if mem else 3) << 6) | (dest << 3) | src2
+    bs = [0x62, p0, p1, p2, op, modrm, imm]
+    return ".byte " + ",".join(hex(b) for b in bs)
+
+
 # (name, asm, init) init keys: regs{idx:val}, ymm{idx:32bytes},
 # zmm{idx:64bytes}, k{idx:val}, mem{addr:bytes}, flags "cf pf af zf sf of df"
 CASES = [
@@ -1683,6 +1696,100 @@ CASES = [
      "mov rax, 0x20000\n ldtilecfg [rax]\n"
      "tdpfp16ps tmm0, tmm1, tmm2\n ret",
      {"mem": {DATA: amx_cfg([(1, 4), (1, 4), (1, 4)])}}),
+    # CET shadow stack / IBT (slice C; opt-in via WRMSR, CPUID
+    # CET-SS/CET-IBT unadvertised).  Shadow stack at DATA+0x100,
+    # restore token at DATA+0xF8 holding (DATA+0x100)|1.
+    ("cet_shadow_call_ret",
+     "mov ecx, 0x6a0\n mov eax, 1\n xor edx, edx\n wrmsr\n"
+     "mov rax, 0x200f8\n .byte 0xf3,0x0f,0x01,0x28\n"  # rstorssp
+     "call 1f\n jmp 2f\n1: .byte 0xf3,0x0f,0x1e,0xfa\n"
+     "mov rbx, 42\n ret\n"
+     "2: .byte 0xf3,0x48,0x0f,0x1e,0xcb\n"              # rdsspq rbx
+     "mov eax, 1\n .byte 0xf3,0x48,0x0f,0xae,0xe8\n"   # incsspq
+     "mov ecx, 0x6a0\n xor eax, eax\n xor edx, edx\n wrmsr\n"
+     "ret",
+     {"mem": {DATA + 0xF8: struct.pack("<Q", (DATA + 0x100) | 1)},
+      "dumps": [(DATA + 0xE0, 0x40)]}),
+    ("cet_ibt_indirect_ok",
+     "mov ecx, 0x6a0\n mov eax, 4\n xor edx, edx\n wrmsr\n"
+     "lea rax, [rip+4]\n call rax\n jmp 2f\n"
+     ".byte 0xf3,0x0f,0x1e,0xfa\n mov rbx, 11\n ret\n2: ret",
+     {}),
+    ("trap_cet_ibt_no_endbr",
+     "mov ecx, 0x6a0\n mov eax, 4\n xor edx, edx\n wrmsr\n"
+     "lea rax, [rip+4]\n call rax\n jmp 2f\n"
+     "mov rbx, 11\n ret\n2: ret",
+     {}),
+    ("trap_cet_ret_mismatch",
+     "mov ecx, 0x6a0\n mov eax, 1\n xor edx, edx\n wrmsr\n"
+     "mov rax, 0x200f8\n .byte 0xf3,0x0f,0x01,0x28\n"
+     "call 1f\n jmp 2f\n1: mov rax, 0x200f0\n"
+     "mov qword ptr [rax], 0x9999\n ret\n2: ret",
+     {"mem": {DATA + 0xF8: struct.pack("<Q", (DATA + 0x100) | 1)}}),
+    ("cet_wruss_saveprevssp",
+     "mov ecx, 0x6a0\n mov eax, 3\n xor edx, edx\n wrmsr\n"
+     "mov rax, 0x200f8\n .byte 0xf3,0x0f,0x01,0x28\n"  # rstorssp A
+     "mov eax, 1\n .byte 0xf3,0x48,0x0f,0xae,0xe8\n"   # incsspq
+     "mov rax, 0x201f8\n .byte 0xf3,0x0f,0x01,0x28\n"  # rstorssp B
+     ".byte 0xf3,0x0f,0x01,0xea\n"                      # saveprevssp
+     "mov rax, 0x20180\n mov rcx, 0x1122334455667788\n"
+     ".byte 0x66,0x48,0x0f,0x38,0xf5,0x08\n"            # wrussq
+     "mov ecx, 0x6a0\n xor eax, eax\n xor edx, edx\n wrmsr\n"
+     "ret",
+     {"mem": {DATA + 0xF8: struct.pack("<Q", (DATA + 0x100) | 1),
+              DATA + 0x1F8: struct.pack("<Q", (DATA + 0x200) | 1)},
+      "dumps": [(DATA + 0xE0, 0x40), (DATA + 0x180, 8),
+                (DATA + 0x1F0, 0x10)]}),
+    ("cet_setssbsy_clrssbsy",
+     "mov ecx, 0x6a2\n mov eax, 1\n xor edx, edx\n wrmsr\n"
+     "mov ecx, 0x6a4\n mov eax, 0x20100\n xor edx, edx\n wrmsr\n"
+     ".byte 0xf3,0x0f,0x01,0xe8\n"                      # setssbsy
+     "mov rax, 0x20100\n .byte 0xf3,0x0f,0xae,0x30\n"  # clrssbsy
+     "setc bl\n movzx ebx, bl\n ret",
+     {"mem": {DATA + 0x100: struct.pack("<Q", DATA + 0x100)},
+      "dumps": [(DATA + 0x100, 8)]}),
+    # AVX10.2 VMINMAX (slice C; executed, AVX10 unadvertised)
+    ("vminmaxps_min_number",
+     evex_minmax(0, 1, 2, 0x14) + "\n ret",
+     {"zmm": {1: struct.pack("<4f", 2.0, -0.0, float("nan"), 1.0)
+              + bytes(48),
+              2: struct.pack("<4f", -3.0, 0.0, 1.0, float("nan"))
+              + bytes(48)}}),
+    ("vminmaxpd_maxmag_512",
+     evex_minmax(0, 1, 2, 0x07, w=1, ll=2) + "\n ret",
+     {"zmm": {1: struct.pack("<8d", -5.0, 5.0, 1.0, -1.0,
+                             0.0, -0.0, 100.0, -100.0),
+              2: struct.pack("<8d", 5.0, -5.0, -2.0, 2.0,
+                             -0.0, 0.0, -99.0, 99.0)}}),
+    ("vminmaxph_min",
+     evex_minmax(0, 1, 2, 0x04, pp=0) + "\n ret",
+     {"zmm": {1: struct.pack("<8H", 0x4000, 0x8000, 0x7E00,
+                             0x3C00, 0, 0, 0, 0) + bytes(48),
+              2: struct.pack("<8H", 0xC200, 0x0000, 0x3C00,
+                             0x7E00, 0, 0, 0, 0) + bytes(48)}}),
+    ("vminmaxss_scalar_mem",
+     "mov rax, 0x20000\n" + evex_minmax(0, 1, 0, 0x04, op=0x53,
+                                         mem=True) + "\n ret",
+     {"zmm": {1: struct.pack("<fI", 7.0, 0xDEADBEEF) + bytes(56)},
+      "mem": {DATA: struct.pack("<f", 2.0)}}),
+    ("vminmaxsd_scalar_nan",
+     evex_minmax(0, 1, 2, 0x15, w=1, op=0x53) + "\n ret",
+     {"zmm": {1: struct.pack("<d", float("nan")) + bytes(56),
+              2: struct.pack("<d", 4.0) + bytes(56)}}),
+    ("vminmaxsh_scalar",
+     evex_minmax(0, 1, 2, 0x05, pp=0, op=0x53) + "\n ret",
+     {"zmm": {1: struct.pack("<H", 0x4000) + bytes(62),
+              2: struct.pack("<H", 0xC200) + bytes(62)}}),
+    ("vminmaxps_mask_broadcast_sae",
+     "mov rax, 0x20000\n"
+     + evex_minmax(0, 1, 0, 0x05, mask=1, zeroing=True,
+                   broadcast=True, mem=True) + "\n"
+     + evex_minmax(3, 1, 2, 0x04, broadcast=True) + "\n ret",
+     {"zmm": {1: struct.pack("<4f", 1.0, 5.0, -2.0, 9.0)
+              + bytes(48),
+              2: struct.pack("<16f", *([6.0] * 16))},
+      "k": {1: 0b0101},
+      "mem": {DATA: struct.pack("<f", 3.0)}}),
     # traps / unsupported (error class must match)
     ("trap_int3", "int3\n ret", {}),
     ("trap_ud2", "ud2\n ret", {}),

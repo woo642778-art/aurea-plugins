@@ -334,3 +334,36 @@ C++/Python × CPU/GPU 4경로 64x64 비트 동일). 실제 서드파티 GPU
   미광고로 두되, AVX10이 게이트하는 SM4 EVEX형 자체는 실행한다.
   CET은 endbr64/incsspq nop·rdsspq 0으로 실행만 하고, 섀도
   스택/IBT 강제가 없어 CET-SS/CET-IBT를 광고하지 않는다.
+
+## 슬라이스 C: CET 섀도스택/IBT 기초 + AVX10.2 VMINMAX (2026-12-31)
+
+- CET 강제 코어(Python+C++): IA32_U_CET(0x6A0)
+  SH_STK_EN/WR_SHSTK_EN/ENDBR_EN, IA32_S_CET(0x6A2),
+  IA32_PL0..3_SSP(0x6A4-7) MSR 모델. 기본 비활성이라 일반
+  게스트 무영향(endbr/incssp/rstorssp nop, rdssp 레지스터
+  무변경 — 기존 rdsspq 0 기록은 탐지 관용구를 깨는 오류라
+  수정). 활성화는 호스트(OS 역할)가 .cet_u/.ssp 설정 또는
+  게스트 WRMSR(특권 검사 없음, IA32_XFD와 동일 정책).
+  call은 섀도 스택(게스트 메모리 @ssp)에 복귀 주소 push,
+  ret 대조 불일치 #CP(Trap "cp"), 간접 call/jmp는 ENDBR_EN
+  시 ENDBR64/32 착지 검사(호스트 트램폴린 면제). RDSSPD/Q,
+  INCSSPD/Q, WRSSD/Q·WRUSSD/Q(WR_SHSTK_EN 게이트, 아니면
+  #GP), RSTORSSP/SAVEPREVSSP 복원 토큰 전환(CF 4바이트 홀
+  포함), SETSSBSY/CLRSSBSY 감독자 토큰 busy 비트(CF 결과).
+- AVX10.2 VMINMAXPS/PD/PH + VMINMAXSS/SD/SH(EVEX 0F3A 52/53,
+  writemask/broadcast/{sae}, imm8[7:5] 예약 거부): IEEE
+  754-2019 minimum/maximum·magnitude·Number 변형과 부호 제어
+  imm8 전부. AVX10.2 실하드웨어가 아직 없어(2027 예정)
+  스펙 요약 기준 구현, 실측 대조 not-run.
+- CPUID 광고는 둘 다 미광고 유지(재검토 결론): CET-SS/IBT
+  광고는 CET_U/CET_S XSAVE 컴포넌트 11/12, 섀도스택 페이지
+  타입, arch_prctl/시그널 프레임 SSP, 감독자 전이라는 OS
+  계약을 약속하는데 이 호스트에 없어, 비트를 믿은 게스트가
+  없는 경로로 활성화를 시도하게 된다. AVX10 광고 계약은
+  AVX10.1 전체 + AVX10.2 96개 명령(BF16 산술, FP8/포화 변환,
+  VCOMX, EVEX VNNI-INT16 등)이라 VMINMAX+SM4 EVEX 실행만으로
+  광고하면 게스트가 UnsupportedOpcode로 떨어진다.
+- 검증: `test_x86_cet_avx10.py` 23개, 골든 13케이스 추가
+  (365케이스). 패치 0036 내장 x86_64.cpp/h 재생성.
+- not-run: AVX10.2/CET 실하드웨어 대조, CET XSAVE/페이지
+  타입/far 전이, Kotlin/JUnit, iOS 빌드/IPA, 디바이스 실행.

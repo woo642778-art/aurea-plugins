@@ -88,8 +88,12 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     (vector + by-element), bfmmla, bfcvt (scalar s->bf16),
     bfcvtn/bfcvtn2.  BF16->FP32 widening is exact; FP32->BF16
     rounds to nearest even.
-  SVE/SVE2 subset at a fixed VL of 128 bits (z0-z31 128-bit,
-    p0-p15 byte predicates; cntb=16): ptrue/pfalse (all patterns),
+  SVE/SVE2 subset at a selectable VL of 128/256/384/512 bits
+    (ZCR_EL1 LEN, clamped to 512; z0-z31 VL-bit, p0-p15 byte
+    predicates; cntb = VL/8).  Core SVE below is VL-generic;
+    SME2 multi-vector/LUTI/ZA-group ops, FP8 SVE/SME forms
+    and multi-vector AES/PMULL stay VL/SVL=128-only and
+    report UnsupportedInstruction at other lengths: ptrue/pfalse (all patterns),
     whilelt/whilele/whilelo/whilels, cnt{b,h,w,d}/inc{b,h,w,d}/
     dec{b,h,w,d}, rdvl/addvl/addpl, unpredicated add/sub/mul and
     and/orr/eor/bic, predicated add/sub/mul/mla/mls/smax/smin/
@@ -103,19 +107,21 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     ld1s{b,h,w} (zeroing; merging via movprfx, scalar+imm and
     scalar+scalar addressing, sign/zero extension) and
     st1{b,h,w,d}, ld1rqb/ld1rqh/ld1rqw/ld1rqd.
-  SME subset at SVL=128: smstart/smstop (sm/za/both, state
+  SME subset at a selectable SVL of 128/256/384/512 bits
+    (SMCR_EL1 LEN, clamped to 512; effective VL is SVL in
+    streaming mode): smstart/smstop (sm/za/both, state
     tracked), zero {za} and zero {za<tile>}, fmopa/fmops (.s/.d),
     bfmopa/bfmops, smopa/smops/umopa/umops/usmopa/sumopa (.s from
     .b, .d from .h), rdsvl, mova tile-slice <-> z (horizontal and
-    vertical slices, h/s/d/q element views).  ZA is a 16x16-byte
-    array; tiles are views into it.
-  SVE gather/scatter at VL=128: ld1{b,h,w,d}/ld1s{b,h,w} gather
+    vertical slices, h/s/d/q element views).  ZA is an
+    (SVL/8)x(SVL/8)-byte array; tiles are views into it.
+  SVE gather/scatter (VL-generic): ld1{b,h,w,d}/ld1s{b,h,w} gather
     and st1{b,h,w,d} scatter, scalar+vector (uxtw/sxtw/lsl and
     unscaled) and vector+imm forms, .s (4 lanes) and .d (2 lanes)
     index elements, zeroing loads.  ldff1 gather executes as ld1
     (this interpreter models no memory faults, so first-fault
     suppression is unobservable).
-  SME2 subset at SVL=128 (VL/SVL fixed at 128 bits): multi-vector
+  SME2 subset at SVL=128: multi-vector
     contiguous ld1/st1 {b,h,w,d} x2/x4 governed by a PN
     predicate-as-counter, whilelt/le/lo/ls/gt/ge/hi/hs pn (vlx2/
     vlx4) and ptrue pn, multi-vector add (b/h/w/d x2/x4, single
@@ -138,7 +144,8 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     behaviour, but the memory image of a stored PN register
     differs from hardware.
 
-  SVE2 crypto at VL=128: AESE/AESD/AESMC/AESIMC and PMULLB/PMULLT
+  SVE2 crypto (single-vector forms VL-generic, AES/SM4 per
+    128-bit segment): AESE/AESD/AESMC/AESIMC and PMULLB/PMULLT
     (.h/.d/.q destination elements; FEAT_SVE_AES/PMULL128),
     multi-vector AESE/AESD/AESEMC/AESDIMC x2/x4 and PMULL/PMLAL
     x2 (FEAT_SVE_AES2; the round-key index is architecturally
@@ -189,20 +196,21 @@ AAPCS64 helpers: args()/set_ret() for x0-x7, stack args, s/d args.
     by-element/indexed (NEON and SVE); FMMLA .h/.s (NEON and
     SVE); FMOPA FP8 .h/.s into ZA tiles (predicated); and
     FSCALE .h/.s/.d (NEON, predicated SVE, SME2 x2/x4).
-    MOVT vector-to-ZT0 (all four VL offsets) completes
-    FEAT_SME_LUTv2 alongside the quad-.b LUTI4 forms.  No
+    MOVT vector-to-ZT0 (all VL offsets that fit the 64-byte
+    ZT0 at the current vector length) completes
+    FEAT_SME_LUTv2 alongside the quad-.b LUTI4 forms; SME ZA
+    FMLAL (ZA.h VGx2) / FMLALL (ZA.s VGx4) widening forms
+    execute in single/multiple/indexed operand forms.  No
     FP8 feature is advertised in any ID register
-    (ID_AA64ISAR2_EL1 is not implemented and the SME FP8
-    fields stay 0) because the full FP8 instruction sets are
-    not here -- the SME ZA FMLAL/FMLALL widening forms and
-    FVDOT remain unimplemented -- even though the forms
-    above execute.
+    (ID_AA64ISAR2_EL1 and ID_AA64PFR2_EL1 read as 0 and the
+    SME FP8 fields stay 0) because the full FP8 instruction
+    sets are not here -- FVDOT remains unimplemented -- even
+    though the forms above execute.
 
 NOT implemented (raise UnsupportedInstruction with pc + encoding):
   the rest of SVE/SME (SME2 multi-vector mova/clamp, LUTI6
-  vector-table forms needing VL>=512, SME ZA FP8
-  FMLAL/FMLALL, FVDOT, streaming-mode VL changes -- VL/SVL
-  are fixed at 128 bits here), exceptions
+  vector-table forms, FVDOT, SME2/FP8/multi-vector-crypto
+  forms at VL/SVL other than 128, EXT at VL>128), exceptions
   (svc/brk/hlt), FPCR/FPSR rounding modes (round-to-nearest-even
   only), denormal flushing control, precise FP exception flags,
   and system registers other than the ones listed above.
@@ -247,16 +255,18 @@ SUPPORTED = (
     "fp16 scalar h arith/convert/fcmp/fcsel/fmadd",
     "neon fp16 .4h/.8h three-same/two-reg/by-element/pairwise",
     "bf16 bfdot/bfmlal/bfmmla/bfcvt/bfcvtn",
-    "sve vl128 ptrue/while/cnt/inc/rdvl, predicated int+fp arith",
+    "sve vl128-512 ptrue/while/cnt/inc/rdvl, predicated int+fp arith",
     "sve ld1/st1 contiguous, compares, predicate logic, sel/dup",
-    "sme svl128 smstart/smstop/zero/fmopa/bfmopa/smopa/mova",
+    "sme svl128-512 smstart/smstop/zero/fmopa/bfmopa/smopa/mova",
     "sve ld1 gather / st1 scatter (scalar+vec, vec+imm, ldff1=ld1)",
     "sme2 multi-vector ld1/st1 x2/x4 + pn while/ptrue (vl128)",
     "sme2 multi-vector add/fmul single-operand x2/x4, ldr/str zt0",
     "sme2 luti2/luti4 single/pair/quad .b/.h/.s, zero zt0",
     "sme2p1 strided luti2/luti4 pair/quad .b/.h",
     "luti6 single/quad .b consecutive+strided, lutv2 quad .b luti4",
-    "movt zt0 vector-to-table all vl offsets (lutv2 complete)",
+    "movt zt0 vector-to-table vl offsets fitting zt0 (lutv2)",
+    "fp8 fmlal za.h vgx2 / fmlall za.s vgx4 single/multi/indexed",
+    "zcr_el1/smcr_el1 len vl/svl select, isar2/pfr2 read 0",
     "fp8 fdot neon vector+by-element .2s/.4s/.4h/.8h, fpmr",
     "fp8 fdot sve vector+indexed .s/.h",
     "fp8 fdot za.h/za.s multi+single/multi/indexed vgx2/vgx4",
@@ -855,7 +865,9 @@ class ARM64CPU:
         self.x = [0] * 31          # x0-x30 (x30 = lr)
         self.sp = 0
         self.pc = 0
-        self.n = self.z = self.c = self.v = 0
+        # NZCV flags; the Z flag is zflag because self.z holds
+        # the SVE Z registers (the two must never alias).
+        self.n = self.zflag = self.c = self.v = 0
         self.q = [0] * 32          # v0-v31 as 128-bit ints
         self.hosts = {}            # addr -> callable(cpu) -> int|None
         self.halted = False
@@ -871,12 +883,24 @@ class ARM64CPU:
         self.cntvct_base = 0
         self.pac_ops = 0           # PAC instructions executed (identity)
         self.exclusive = None      # (addr, size, expected_bytes)
-        # SVE state: fixed VL=128 bits.  z regs are 128-bit ints,
-        # p regs are 16-bit byte predicates (bit i = byte lane i).
+        # SVE state: VL (non-streaming) and SVL (streaming) are
+        # selectable in {128, 256, 384, 512} bits via ZCR_EL1 /
+        # SMCR_EL1 LEN (or set_vl/set_svl); the effective vector
+        # length is SVL in streaming mode, VL otherwise.  z regs
+        # are ints masked to the effective VL, p regs are byte
+        # predicates (bit i = byte lane i).  Core SVE and base
+        # SME (outer product, mova, zero) are VL/SVL-generic;
+        # SME2 multi-vector/LUTI/ZA-group ops, FP8 SVE/SME forms
+        # and multi-vector AES/PMULL remain SVL/VL=128-only and
+        # report UnsupportedInstruction at other lengths rather
+        # than computing a 128-bit result.
+        self.vl = 128
+        self.svl = 128
         self.z = [0] * 32
         self.p = [0] * 16
-        # SME state: SVL=128, ZA is a 16x16-byte array (row-major),
-        # streaming-mode flags tracked for smstart/smstop.
+        # SME state: ZA is an (SVL/8)x(SVL/8)-byte array
+        # (row-major), streaming-mode flags tracked for
+        # smstart/smstop.
         self.za = bytearray(256)
         self.streaming_mode = False
         self.za_enabled = False
@@ -905,17 +929,47 @@ class ARM64CPU:
         self.set_x(reg, value & MASK32, sp_ok)
 
     @property
+    def eff_vl(self):
+        """Effective vector length in bits: SVL in streaming
+        mode, VL otherwise."""
+        return self.svl if self.streaming_mode else self.vl
+
+    def _mask_vec_state(self):
+        mask = (1 << self.eff_vl) - 1
+        self.z = [v & mask for v in self.z]
+        pmask = (1 << (self.eff_vl // 8)) - 1
+        # PN predicate-as-counter masks (p8-p15) may span up to
+        # four vectors; keep those bits.
+        self.p = [v & (pmask if i < 8 else (1 << (self.eff_vl // 2)) - 1)
+                  for i, v in enumerate(self.p)]
+
+    def set_vl(self, bits):
+        if bits not in (128, 256, 384, 512):
+            raise ValueError(f"unsupported VL {bits}")
+        self.vl = bits
+        self._mask_vec_state()
+
+    def set_svl(self, bits):
+        if bits not in (128, 256, 384, 512):
+            raise ValueError(f"unsupported SVL {bits}")
+        self.svl = bits
+        # ZA storage follows SVL; a length change zeroes it
+        # (architecturally the contents are not preserved).
+        self.za = bytearray((bits // 8) ** 2)
+        self._mask_vec_state()
+
+    @property
     def nzcv(self):
-        return (self.n << 3) | (self.z << 2) | (self.c << 1) | self.v
+        return (self.n << 3) | (self.zflag << 2) | (self.c << 1) | self.v
 
     def set_nzcv(self, value):
         self.n = (value >> 3) & 1
-        self.z = (value >> 2) & 1
+        self.zflag = (value >> 2) & 1
         self.c = (value >> 1) & 1
         self.v = value & 1
 
     def cond_holds(self, cond):
-        n, z, c, v = self.n, self.z, self.c, self.v
+        n, z, c, v = self.n, self.zflag, self.c, self.v
         return (z == 1, z == 0, c == 1, c == 0, n == 1, n == 0,
                 v == 1, v == 0, c == 1 and z == 0, c == 0 or z == 1,
                 n == v, n != v, z == 0 and n == v, z == 1 or n != v,
@@ -1052,7 +1106,7 @@ class ARM64CPU:
         result = total & mask
         sign = 1 << (bits - 1)
         self.n = 1 if result & sign else 0
-        self.z = 1 if result == 0 else 0
+        self.zflag = 1 if result == 0 else 0
         self.c = 1 if total >> bits else 0
         self.v = 1 if ((a ^ result) & (b ^ result) & sign) else 0
         return result
@@ -1061,7 +1115,7 @@ class ARM64CPU:
         mask = (1 << bits) - 1
         result &= mask
         self.n = 1 if result >> (bits - 1) & 1 else 0
-        self.z = 1 if result == 0 else 0
+        self.zflag = 1 if result == 0 else 0
         self.c = 0
         self.v = 0
         return result
@@ -1149,13 +1203,13 @@ class ARM64CPU:
         # adc/adcs/sbc/sbcs: sf op S 11010000 Rm 000000 Rn Rd
         if ((w >> 21) & 0xFF) == 0b11010000 and ((w >> 10) & 0x3F) == 0:
             a, b = self.get_x(rn) & mask, self.get_x(rm) & mask
-            saved = (self.n, self.z, self.c, self.v)
+            saved = (self.n, self.zflag, self.c, self.v)
             if (w >> 30) & 1:                         # sbc: a + ~b + c
                 result = self._add_with_carry(a, ~b & mask, self.c, bits)
             else:                                     # adc: a + b + c
                 result = self._add_with_carry(a, b, self.c, bits)
             if not ((w >> 29) & 1):                   # adc/sbc: no flags
-                self.n, self.z, self.c, self.v = saved
+                self.n, self.zflag, self.c, self.v = saved
             self.set_x(rd, result)
             return
         # fmadd/fmsub/fnmadd/fnmsub: 0 0 0 11111 ftype o1 Rm o0 Ra Rn Rd
@@ -1484,8 +1538,9 @@ class ARM64CPU:
         0x4020: "ID_AA64PFR0_EL1", 0x4021: "ID_AA64PFR1_EL1",
         0x4024: "ID_AA64ZFR0_EL1", 0x4025: "ID_AA64SMFR0_EL1",
         0x4028: "ID_AA64DFR0_EL1", 0x4030: "ID_AA64ISAR0_EL1",
-        0x4031: "ID_AA64ISAR1_EL1", 0x4038: "ID_AA64MMFR0_EL1",
-        0x4090: "ZCR_EL1", 0x5A12: "SVCR",
+        0x4031: "ID_AA64ISAR1_EL1", 0x4032: "ID_AA64ISAR2_EL1",
+        0x4022: "ID_AA64PFR2_EL1", 0x4038: "ID_AA64MMFR0_EL1",
+        0x4090: "ZCR_EL1", 0x4096: "SMCR_EL1", 0x5A12: "SVCR",
     }
 
     def _system(self, pc, w):
@@ -1509,10 +1564,11 @@ class ARM64CPU:
             which = (imm >> 4) & 7    # 1=sm, 2=za, 3=both
             if which in (1, 3):
                 self.streaming_mode = start
+                self._mask_vec_state()
             if which in (2, 3):
                 self.za_enabled = start
                 if start:
-                    self.za = bytearray(256)
+                    self.za = bytearray((self.svl // 8) ** 2)
             return True
         if (w & 0xFFFFF000) in (0xD5033000, 0xD5034000):
             return True
@@ -1570,7 +1626,18 @@ class ARM64CPU:
                     # SME2p1/SME2p3 forms that execute.
                     value = (1 << 56) | (1 << 60)
                 elif name == "ZCR_EL1":
-                    value = 0               # LEN=0 -> VL 128
+                    value = self.vl // 128 - 1   # LEN field
+                elif name == "SMCR_EL1":
+                    value = self.svl // 128 - 1  # LEN field
+                elif name in ("ID_AA64ISAR2_EL1", "ID_AA64PFR2_EL1"):
+                    # All fields 0: no FP8 (or other ISAR2/PFR2)
+                    # feature is advertised, matching the
+                    # implemented sets -- guest probing reads 0
+                    # instead of trapping.  FP8 forms execute
+                    # but the full FP8 feature sets are not here
+                    # (FVDOT remains unimplemented), so nothing
+                    # is advertised.
+                    value = 0
                 elif name == "SVCR":
                     value = (1 if self.streaming_mode else 0) | \
                         (2 if self.za_enabled else 0)
@@ -1607,6 +1674,13 @@ class ARM64CPU:
                 elif name == "FPMR":
                     # RES0 bits63-38, bit23 and bits13-9 read as 0
                     self.fpmr = value & 0x3F_FF7F_C1FF
+                elif name == "ZCR_EL1":
+                    # LEN requests VL=(LEN+1)*128; clamp to the
+                    # implemented maximum (512) -- RDVL and the
+                    # ZCR readback then agree on the actual VL.
+                    self.set_vl((min(value & 0xF, 3) + 1) * 128)
+                elif name == "SMCR_EL1":
+                    self.set_svl((min(value & 0xF, 3) + 1) * 128)
                 # CTR/DCZID/CNTFRQ/ID regs are read-only: ignore writes
             return True
         # sys / sysl: cache, TLB, address-translation maintenance.
@@ -1794,26 +1868,28 @@ class ARM64CPU:
 
     def _pred_from_count(self, esize, count):
         result = 0
-        for i in range(min(count, 128 // esize)):
+        for i in range(min(count, self.eff_vl // esize)):
             result |= 1 << (i * (esize // 8))
         return result
 
     def _pattern_count(self, pattern, esize):
-        lanes = 128 // esize
+        lanes = self.eff_vl // esize
         table = {0: None, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7,
                  8: 8, 9: 16, 10: 32, 11: 64, 12: 128, 13: 256,
                  29: lanes // 4 * 4, 30: lanes // 3 * 3, 31: lanes}
         if pattern == 0:                      # pow2: largest pow2 <= lanes
             return 1 << (lanes.bit_length() - 1)
-        return table.get(pattern)
+        count = table.get(pattern)
+        return None if count is None else min(count, lanes)
 
     def _set_pred_flags(self, value):
         self.n = value & 1
-        self.z = 1 if value == 0 else 0
-        self.c = (value >> 15) & 1
+        self.zflag = 1 if value == 0 else 0
+        self.c = (value >> (self.eff_vl // 8 - 1)) & 1
         self.v = 0
 
     def _sve_sme(self, pc, w):
+        vl = self.eff_vl
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 22) & 3
         esize = 8 << size
@@ -1821,13 +1897,13 @@ class ARM64CPU:
         top = (w >> 24) & 0xFF
 
         def lanes_of(reg, es):
-            return self._lanes(self.z[reg], es, 128)
+            return self._lanes(self.z[reg], es, vl)
 
         def pack_merging(values, es, pg_reg):
             old = lanes_of(rd, es)
             out = [values[i] if self._pred_active(pg_reg, es, i)
-                   else old[i] for i in range(128 // es)]
-            self.z[rd] = self._pack_lanes(out, es, 128)
+                   else old[i] for i in range(vl // es)]
+            self.z[rd] = self._pack_lanes(out, es, vl)
 
         # ---------------- SVE2 crypto ----------------
         if top == 0x45:
@@ -1846,14 +1922,21 @@ class ARM64CPU:
             return True
         # MOVT (vector to table), FEAT_SME_LUTv2: copy Z[Zt] to
         # ZT0 at VL offset off2 (bits13-12); offset 0 also zeroes
-        # the rest of ZT0, other offsets preserve it.  At
-        # SVL=128 the chunk is 16 bytes.
+        # the rest of ZT0, other offsets preserve it.  The chunk
+        # is one vector (eff_vl/8 bytes); an offset whose chunk
+        # would fall outside the 64-byte ZT0 is not a valid
+        # encoding at that vector length.
         if (w & 0xFFFFCFE0) == 0xC04F03E0:
             offset = (w >> 12) & 3
+            chunk_bytes = vl // 8
+            if (offset + 1) * chunk_bytes > 64:
+                return False
             if offset == 0:
                 self.zt = bytearray(64)
-            chunk = (self.z[w & 31] & MASK128).to_bytes(16, "little")
-            self.zt[offset * 16:(offset + 1) * 16] = chunk
+            chunk = (self.z[w & 31]
+                     & ((1 << vl) - 1)).to_bytes(chunk_bytes, "little")
+            self.zt[offset * chunk_bytes:
+                    (offset + 1) * chunk_bytes] = chunk
             return True
         if top == 0xC1 and self._sme_fp8(pc, w):
             return True
@@ -1895,7 +1978,7 @@ class ARM64CPU:
             bit4 = (w >> 4) & 1
             av, bv = lanes_of(rn, esize), lanes_of(rm, esize)
             result = 0
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 if not self._pred_active(pg, esize, i):
                     continue
                 sa, sb = _sext(av[i], esize), _sext(bv[i], esize)
@@ -1943,14 +2026,21 @@ class ARM64CPU:
                 self.set_x(rd, self.get_x(rd) + count)
             return True
         if (w & 0xFFFFF800) in (0x04BF5000, 0x04BF5800):
-            # rdvl / rdsvl xd, #imm6 (imm6 in bits10-5)
-            self.set_x(rd, _sext((w >> 5) & 0x3F, 6) * 16)
+            # rdvl / rdsvl xd, #imm6 (imm6 in bits10-5): the
+            # unit is VL bytes for rdvl (0x04BF5000) and SVL
+            # bytes for rdsvl (0x04BF5800), regardless of mode.
+            unit = (self.svl if (w & 0xFFFFF800) == 0x04BF5800
+                    else self.vl) // 8
+            self.set_x(rd, _sext((w >> 5) & 0x3F, 6) * unit)
             return True
         if ((w >> 13) & 7) == 2 and size in (0, 1) and \
-                ((w >> 21) & 1) == 0:
+                ((w >> 21) & 1) == 1:
             # addvl (size0) / addpl (size1): xd = xn + imm6 * unit,
+            # bit21 set distinguishes them from predicated MLA
+            # (cls 010 with bit21 clear); assembler-verified
+            # addvl 04215020 / addpl 04615020 / mla 04824020.
             # xn in bits20-16, imm6 in bits10-5 (verified samples)
-            unit = 16 if size == 0 else 2
+            unit = vl // 8 if size == 0 else vl // 64
             self.set_x(rd, self.get_x(rm)
                        + _sext((w >> 5) & 0x3F, 6) * unit)
             return True
@@ -1976,8 +2066,8 @@ class ARM64CPU:
                 start = reg_val(rn)
                 step = reg_val(rm)
             out = [(start + i * step) & ((1 << esize) - 1)
-                   for i in range(128 // esize)]
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+                   for i in range(vl // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         # predicated unary integer: bits15-13 = 101, opc selects
         if ((w >> 13) & 7) == 5 and opc >= 16:
@@ -2047,14 +2137,14 @@ class ARM64CPU:
             if ((w >> 13) & 6) == 2:          # mla/mls
                 bv = lanes_of(rm, esize)
                 nv = lanes_of(rn, esize)
-                for i in range(128 // esize):
+                for i in range(vl // esize):
                     delta = nv[i] * bv[i]
                     r = av[i] - delta if bit13 else av[i] + delta
                     out.append(r & ((1 << esize) - 1))
                 pack_merging(out, esize, pg)
                 return True
             bv = lanes_of(rn, esize)
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 a, b = av[i], bv[i]
                 sa, sb = _sext(a, esize), _sext(b, esize)
                 if opc == 0:
@@ -2088,7 +2178,7 @@ class ARM64CPU:
         if low in (0, 1, 32, 48):
             av, bv = lanes_of(rn, esize), lanes_of(rm, esize)
             out = []
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 a, b = av[i], bv[i]
                 if low == 0:
                     r = a + b
@@ -2099,11 +2189,12 @@ class ARM64CPU:
                 else:                         # logical: size selects
                     r = (a & b, a | b, a ^ b, a & ~b)[size]
                 out.append(r & ((1 << esize) - 1))
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         return False
 
     def _sve_misc(self, pc, w):
+        vl = self.eff_vl
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 22) & 3
         esize = 8 << size
@@ -2114,7 +2205,7 @@ class ARM64CPU:
         # extended byte-lane mask; see module docstring.
         if (w & 0xFF3FE000) == 0x25206000 and (rd >> 4) == 1:
             pg = 8 + (rd & 7)
-            count = 4 * 128 // esize
+            count = 4 * vl // esize
             mask = 0
             for i in range(count):
                 mask |= 1 << (i * (esize // 8))
@@ -2136,7 +2227,7 @@ class ARM64CPU:
                 count = sa - sb - 1 + variant
             else:                             # hi/hs (unsigned)
                 count = a - b - 1 + variant
-            count = max(0, min(count, vlx * 128 // esize))
+            count = max(0, min(count, vlx * vl // esize))
             mask = 0
             for i in range(count):
                 mask |= 1 << (i * (esize // 8))
@@ -2172,7 +2263,7 @@ class ARM64CPU:
                 count = sa - sb - 1 + variant
             else:                             # hi/hs (unsigned)
                 count = a - b - 1 + variant
-            count = max(0, min(count, 128 // esize))
+            count = max(0, min(count, vl // esize))
             self.p[rd & 15] = self._pred_from_count(esize, count)
             return True
         # ptest pg, pn
@@ -2184,7 +2275,7 @@ class ARM64CPU:
         # incp/decp: bits15-10 = 100010, bit16 = dec
         if ((w >> 10) & 0x3F) == 34:
             count = sum(self._pred_active(rn & 15, esize, i)
-                        for i in range(128 // esize))
+                        for i in range(vl // esize))
             if (w >> 16) & 1:
                 self.set_x(rd, self.get_x(rd) - count)
             else:
@@ -2194,7 +2285,7 @@ class ARM64CPU:
         if ((w >> 13) & 7) == 4 and ((w >> 16) & 0x3F) == 32:
             pg = (w >> 10) & 7
             value = self.p[pg] & self.p[rn & 15]
-            count = sum(1 for i in range(128 // esize)
+            count = sum(1 for i in range(vl // esize)
                         if (value >> (i * (esize // 8))) & 1)
             self.set_x(rd, count)
             return True
@@ -2215,7 +2306,7 @@ class ARM64CPU:
                 3: (g & a) | (~g & b),        # sel
                 7: g & ~(a & b),              # nand
             }
-            result = table[key] & 0xFFFF
+            result = table[key] & ((1 << (vl // 8)) - 1)
             self.p[rd & 15] = result
             if (w >> 22) & 1:                 # S bit: ands/orrs/...
                 self._set_pred_flags(result)
@@ -2226,13 +2317,13 @@ class ARM64CPU:
             src = self.p[rn & 15] & self.p[pg]
             result = 0
             if (w >> 23) & 1:                 # brkb: before first set
-                for i in range(16):
+                for i in range(vl // 8):
                     if (src >> i) & 1:
                         break
                     result |= 1 << i
             else:                             # brka: from first set
                 seen = False
-                for i in range(16):
+                for i in range(vl // 8):
                     if (src >> i) & 1:
                         seen = True
                     if seen:
@@ -2247,9 +2338,9 @@ class ARM64CPU:
             imm = _sext(rm, 5)
             kind = (w >> 13) & 7
             variant = (w >> 4) & 1
-            av = self._lanes(self.z[rn], esize, 128)
+            av = self._lanes(self.z[rn], esize, vl)
             result = 0
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 if not self._pred_active(pg, esize, i):
                     continue
                 sa = _sext(av[i], esize)
@@ -2275,16 +2366,16 @@ class ARM64CPU:
                 if opc == 25:                 # fmov imm
                     value = _fp_imm8(imm8)
                     out = [_fp_to_bits(value, esize)
-                           for _ in range(128 // esize)]
+                           for _ in range(vl // esize)]
                 else:                         # dup imm (signed imm8)
                     imm = _sext(imm8, 8) << shift
                     out = [imm & ((1 << esize) - 1)
-                           for _ in range(128 // esize)]
-                self.z[rd] = self._pack_lanes(out, esize, 128)
+                           for _ in range(vl // esize)]
+                self.z[rd] = self._pack_lanes(out, esize, vl)
                 return True
             if opc in (0, 1, 4, 5) and rn == rd:
                 imm = imm8 << shift
-                av = self._lanes(self.z[rd], esize, 128)
+                av = self._lanes(self.z[rd], esize, vl)
                 out = []
                 for v in av:
                     sv = _sext(v, esize)
@@ -2300,11 +2391,12 @@ class ARM64CPU:
                         out.append(self._sat(v + imm, esize, False))
                         continue
                     out.append(r & ((1 << esize) - 1))
-                self.z[rd] = self._pack_lanes(out, esize, 128)
+                self.z[rd] = self._pack_lanes(out, esize, vl)
                 return True
         return False
 
     def _sve_int_misc(self, pc, w):
+        vl = self.eff_vl
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 22) & 3
         esize = 8 << size
@@ -2313,7 +2405,7 @@ class ARM64CPU:
         if ((w >> 13) & 7) == 1 and ((w >> 16) & 0x3F) == 32:
             elem = self.get_x(rn) & ((1 << esize) - 1)
             self.z[rd] = self._pack_lanes(
-                [elem] * (128 // esize), esize, 128)
+                [elem] * (vl // esize), esize, vl)
             return True
         # dup from element / rev: bits15-13 = 100
         if ((w >> 13) & 7) == 4:
@@ -2323,8 +2415,9 @@ class ARM64CPU:
             # all-ones pattern distinguished by bits21-16)
             imm = (w >> 16) & 0x1F
             if imm == 0x18 and size == 3:
-                # rev z.b, z.b (byte reverse)
-                raw = (self.z[rn] & MASK128).to_bytes(16, "little")
+                # rev z.b, z.b (byte reverse over the full VL)
+                raw = (self.z[rn] & ((1 << vl) - 1)).to_bytes(
+                    vl // 8, "little")
                 self.z[rd] = int.from_bytes(raw[::-1], "little")
                 return True
             # tsz field: lowest set bit of imm gives element size
@@ -2338,19 +2431,23 @@ class ARM64CPU:
             elem = (self.z[rn] >> (index * elem_esize)) \
                 & ((1 << elem_esize) - 1)
             self.z[rd] = self._pack_lanes(
-                [elem] * (128 // elem_esize), elem_esize, 128)
+                [elem] * (vl // elem_esize), elem_esize, vl)
             return True
         # sel: bits15-13 = 110
         if ((w >> 13) & 7) == 6:
-            av = self._lanes(self.z[rn], esize, 128)
-            bv = self._lanes(self.z[rm], esize, 128)
+            av = self._lanes(self.z[rn], esize, vl)
+            bv = self._lanes(self.z[rm], esize, vl)
             out = [av[i] if self._pred_active(pg, esize, i) else bv[i]
-                   for i in range(128 // esize)]
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+                   for i in range(vl // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         # ext: bits15-10 = imm4, opc bits21-16 = 32? verified
         # 05200cc4: size0, rm=6, imm4=3 in bits13-10
         if ((w >> 16) & 0x3F) == 32 and ((w >> 14) & 3) == 0:
+            if vl != 128:
+                # EXT imm4 covers a 16-byte window; the wider
+                # immediate encoding at VL>128 is not decoded.
+                return False
             imm4 = (w >> 10) & 0xF
             concat = ((self.z[rm] & MASK128) << 128) \
                 | (self.z[rd] & MASK128)
@@ -2359,15 +2456,16 @@ class ARM64CPU:
         # movprfx predicated: 04912020 (size2, opc bits21-16=17,
         # bits15-13=001) -- merging copy under predicate
         if ((w >> 16) & 0x3F) == 17 and ((w >> 13) & 7) == 1:
-            av = self._lanes(self.z[rn], esize, 128)
-            old = self._lanes(self.z[rd], esize, 128)
+            av = self._lanes(self.z[rn], esize, vl)
+            old = self._lanes(self.z[rd], esize, vl)
             out = [av[i] if self._pred_active(pg, esize, i)
-                   else old[i] for i in range(128 // esize)]
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+                   else old[i] for i in range(vl // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         return False
 
     def _sve_fp(self, pc, w):
+        vl = self.eff_vl
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 22) & 3
         esize = 8 << size
@@ -2379,12 +2477,12 @@ class ARM64CPU:
         # FP compares to predicate (register): opc=7
         if cls in (2, 3) and ((w >> 21) & 1) == 0:
             av = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rn], esize, 128)]
+                  for v in self._lanes(self.z[rn], esize, vl)]
             bv = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rm], esize, 128)]
+                  for v in self._lanes(self.z[rm], esize, vl)]
             bit4 = (w >> 4) & 1
             result = 0
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 if not self._pred_active(pg, esize, i):
                     continue
                 fa, fb = av[i], bv[i]
@@ -2403,10 +2501,10 @@ class ARM64CPU:
         # FP compare with 0.0: opc 16 (gt/ge) / 18 (eq/ne)
         if opc in (16, 18) and cls == 6:
             av = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rn], esize, 128)]
+                  for v in self._lanes(self.z[rn], esize, vl)]
             bit4 = (w >> 4) & 1
             result = 0
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 if not self._pred_active(pg, esize, i):
                     continue
                 fa = av[i]
@@ -2426,19 +2524,19 @@ class ARM64CPU:
         # Zn in bits9-5 (verified 65a714c4 / 65a734c4)
         if cls in (0, 1) and ((w >> 21) & 1):
             av = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rn], esize, 128)]
+                  for v in self._lanes(self.z[rn], esize, vl)]
             bv = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rm], esize, 128)]
+                  for v in self._lanes(self.z[rm], esize, vl)]
             acc = [_bits_to_fp(v, esize)
-                   for v in self._lanes(self.z[rd], esize, 128)]
+                   for v in self._lanes(self.z[rd], esize, vl)]
             out = [_fp_to_bits(
                 acc[i] - av[i] * bv[i] if cls == 1
                 else acc[i] + av[i] * bv[i], esize)
-                for i in range(128 // esize)]
-            old = self._lanes(self.z[rd], esize, 128)
+                for i in range(vl // esize)]
+            old = self._lanes(self.z[rd], esize, vl)
             self.z[rd] = self._pack_lanes(
                 [out[i] if self._pred_active(pg, esize, i) else old[i]
-                 for i in range(128 // esize)], esize, 128)
+                 for i in range(vl // esize)], esize, vl)
             return True
         # predicated unary FP / converts: cls = 101
         if cls == 5:
@@ -2456,7 +2554,7 @@ class ARM64CPU:
                 src_esize = 32
             elif opc == 8:
                 src_esize = 64 if size == 3 else 32
-            av = self._lanes(self.z[rn], src_esize, 128)
+            av = self._lanes(self.z[rn], src_esize, vl)
             out = []
             for v in av:
                 fa = _bits_to_fp(v, src_esize)
@@ -2484,15 +2582,16 @@ class ARM64CPU:
                                & ((1 << esize) - 1))
                 else:
                     return False
-            old = self._lanes(self.z[rd], esize, 128)
+            old = self._lanes(self.z[rd], esize, vl)
             self.z[rd] = self._pack_lanes(
-                [out[i] if self._pred_active(pg, esize, i) else old[i]
-                 for i in range(128 // esize)], esize, 128)
+                [out[i] if i < len(out)
+                 and self._pred_active(pg, esize, i) else old[i]
+                 for i in range(vl // esize)], esize, vl)
             return True
         # unpredicated frecpe/frsqrte: cls = 110, opc 14/15
         if cls == 6 and opc in (14, 15):
             av = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rn], esize, 128)]
+                  for v in self._lanes(self.z[rn], esize, vl)]
             out = []
             for fa in av:
                 if opc == 15:
@@ -2501,16 +2600,16 @@ class ARM64CPU:
                 else:
                     r = _fdiv(1.0, fa)
                 out.append(_fp_to_bits(r, esize))
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         # predicated binary FP: cls = 100
         if cls == 4:
             av = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rd], esize, 128)]
+                  for v in self._lanes(self.z[rd], esize, vl)]
             bv = [_bits_to_fp(v, esize)
-                  for v in self._lanes(self.z[rn], esize, 128)]
+                  for v in self._lanes(self.z[rn], esize, vl)]
             out = []
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 fa, fb = av[i], bv[i]
                 if opc == 0:
                     val = fa + fb
@@ -2535,15 +2634,16 @@ class ARM64CPU:
                 else:
                     return False
                 out.append(_fp_to_bits(val, esize))
-            old = self._lanes(self.z[rd], esize, 128)
+            old = self._lanes(self.z[rd], esize, vl)
             self.z[rd] = self._pack_lanes(
                 [out[i] if self._pred_active(pg, esize, i) else old[i]
-                 for i in range(128 // esize)], esize, 128)
+                 for i in range(vl // esize)], esize, vl)
             return True
         return False
 
     def _sve_gather_scatter(self, pc, w):
-        """SVE gather load / scatter store at VL=128.
+        vl = self.eff_vl
+        """SVE gather load / scatter store (VL-generic).
 
         Encodings clang-verified.  Fields: msize bits24-23 (memory
         element 8<<msize), Zm/imm5 bits20-16, Pg bits12-10,
@@ -2568,7 +2668,7 @@ class ARM64CPU:
 
         def addresses(dest_esize, imm_form, sxtw):
             lanes = self._lanes(self.z[rn if imm_form else rm],
-                                dest_esize, 128)
+                                dest_esize, vl)
             out = []
             if imm_form:
                 offset = rm * mem_bytes
@@ -2598,7 +2698,7 @@ class ARM64CPU:
                 return False
             if mem_esize > dest_esize:
                 return False
-            vals = self._lanes(self.z[rd], dest_esize, 128)
+            vals = self._lanes(self.z[rd], dest_esize, vl)
             for i, addr in enumerate(addrs):
                 if self._pred_active(pg, dest_esize, i):
                     self.mem.write_int(addr, vals[i], mem_bytes)
@@ -2623,7 +2723,7 @@ class ARM64CPU:
                 out.append(v)
             else:
                 out.append(0)                 # /z zeroing
-        self.z[rd] = self._pack_lanes(out, dest_esize, 128)
+        self.z[rd] = self._pack_lanes(out, dest_esize, vl)
         return True
 
     def _sme2_multi_ldst(self, pc, w):
@@ -2632,6 +2732,8 @@ class ARM64CPU:
         (offset = imm4 * count * VL bytes), cls bits15-13 =
         msize | (x4 ? 4 : 0), PN bits12-10 (pn8+field), Rn, Zt
         group base.  PN mask representation: see module docstring."""
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         rd, rn = w & 31, (w >> 5) & 31
         if (w >> 20) & 1:
             return False
@@ -2678,6 +2780,8 @@ class ARM64CPU:
         (destructive: destination group is the first source);
         fmul: cls 7, bits20-16 = Zm*2 + (x4 ? 1 : 0), Zn group
         base bits9-5, Zd group base bits4-0."""
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         size = (w >> 22) & 3
         esize = 8 << size
@@ -2717,7 +2821,11 @@ class ARM64CPU:
         return False
 
     def _sve2_crypto(self, pc, w):
-        """SVE2 crypto at VL=128 (encodings assembler-verified).
+        """SVE2 crypto (encodings assembler-verified).
+        Single-vector forms are VL-generic (AES/SM4 operate
+        per 128-bit segment); multi-vector AES/PMULL remain
+        VL=128-only (round-key index semantics at VL>128
+        are not decoded) and return False there.
 
         0x45 space: field bits15-10 selects the operation group.
           56/57 with bits23-16 = 0x20: AESMC/AESIMC (Zn field 0)
@@ -2757,15 +2865,17 @@ class ARM64CPU:
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         top = (w >> 24) & 0xFF
         field = (w >> 10) & 0x3F
+        vl = self.eff_vl
+        vmask = (1 << vl) - 1
         if top == 0x04:
             if field == 14 and ((w >> 21) & 7) in (1, 3):
                 if (w >> 21) & 7 == 1:         # eor3
                     self.z[rd] = (self.z[rd] ^ self.z[rm]
-                                  ^ self.z[rn]) & MASK128
+                                  ^ self.z[rn]) & vmask
                 else:                          # bcax
                     self.z[rd] = (self.z[rd]
                                   ^ (self.z[rm] & ~self.z[rn])) \
-                        & MASK128
+                        & vmask
                 return True
             if field == 13:
                 imm_field = (w >> 16) & 0xFF
@@ -2777,9 +2887,9 @@ class ARM64CPU:
                     return False
                 lanes = [(_ror(a ^ b, rot, 64))
                          for a, b in zip(
-                             self._lanes(self.z[rd], 64, 128),
-                             self._lanes(self.z[rn], 64, 128))]
-                self.z[rd] = self._pack_lanes(lanes, 64, 128)
+                             self._lanes(self.z[rd], 64, vl),
+                             self._lanes(self.z[rn], 64, vl))]
+                self.z[rd] = self._pack_lanes(lanes, 64, vl)
                 return True
             return False
         if top != 0x45:
@@ -2787,36 +2897,57 @@ class ARM64CPU:
         if field in (56, 57):
             inverse = field == 57
             tag = (w >> 16) & 0xFF
-            state = (self.z[rd] & MASK128).to_bytes(16, "little")
-            if tag == 0x20 and rn == 0:        # aesmc / aesimc
-                result = _aes_mix_columns(state, inverse)
-            elif tag == 0x22:                  # aese / aesd
-                key = (self.z[rn] & MASK128).to_bytes(16, "little")
-                xored = bytes(a ^ b for a, b in zip(state, key))
-                shifted = _aes_shift_rows(xored, inverse)
-                table = _AES_INV_SBOX if inverse else _AES_SBOX
-                result = bytes(table[b] for b in shifted)
-            elif tag == 0x23 and not inverse:  # sm4e
-                lanes = _sm4_four_rounds(
-                    self._lanes(self.z[rd], 32, 128),
-                    self._lanes(self.z[rn], 32, 128), False)
-                self.z[rd] = self._pack_lanes(lanes, 32, 128)
+            if tag == 0x23 and not inverse:  # sm4e (per segment
+                # via the 32-bit lane form: four rounds use only
+                # lanes within each 128-bit segment)
+                out = []
+                for seg_base in range(0, vl // 32, 4):
+                    out += _sm4_four_rounds(
+                        self._lanes(self.z[rd], 32, vl)[seg_base:
+                                                         seg_base + 4],
+                        self._lanes(self.z[rn], 32, vl)[seg_base:
+                                                         seg_base + 4],
+                        False)
+                self.z[rd] = self._pack_lanes(out, 32, vl)
                 return True
-            else:
+            if not ((tag == 0x20 and rn == 0) or tag == 0x22):
                 return False
-            self.z[rd] = int.from_bytes(result, "little")
+            # aesmc/aesimc (tag 0x20) and aese/aesd (tag 0x22)
+            # operate independently on each 128-bit segment.
+            result = bytearray()
+            state_all = (self.z[rd] & vmask).to_bytes(vl // 8,
+                                                       "little")
+            key_all = (self.z[rn] & vmask).to_bytes(vl // 8,
+                                                     "little")
+            for off in range(0, vl // 8, 16):
+                state = bytes(state_all[off:off + 16])
+                if tag == 0x20:
+                    result += _aes_mix_columns(state, inverse)
+                else:
+                    key = bytes(key_all[off:off + 16])
+                    xored = bytes(a ^ b
+                                  for a, b in zip(state, key))
+                    shifted = _aes_shift_rows(xored, inverse)
+                    table = _AES_INV_SBOX if inverse else _AES_SBOX
+                    result += bytes(table[b] for b in shifted)
+            self.z[rd] = int.from_bytes(bytes(result), "little")
             return True
         if field in (60, 61) and ((w >> 21) & 7) == 1:
             if field == 60:                    # sm4ekey
-                lanes = _sm4_four_rounds(
-                    self._lanes(self.z[rn], 32, 128),
-                    self._lanes(self.z[rm], 32, 128), True)
-                self.z[rd] = self._pack_lanes(lanes, 32, 128)
+                out = []
+                for seg_base in range(0, vl // 32, 4):
+                    out += _sm4_four_rounds(
+                        self._lanes(self.z[rn], 32, vl)[seg_base:
+                                                         seg_base + 4],
+                        self._lanes(self.z[rm], 32, vl)[seg_base:
+                                                         seg_base + 4],
+                        True)
+                self.z[rd] = self._pack_lanes(out, 32, vl)
             else:                              # rax1
                 lanes = [a ^ _rol(b, 1, 64) for a, b in zip(
-                    self._lanes(self.z[rn], 64, 128),
-                    self._lanes(self.z[rm], 64, 128))]
-                self.z[rd] = self._pack_lanes(lanes, 64, 128)
+                    self._lanes(self.z[rn], 64, vl),
+                    self._lanes(self.z[rm], 64, vl))]
+                self.z[rd] = self._pack_lanes(lanes, 64, vl)
             return True
         if field in (26, 27) and ((w >> 21) & 1) == 0:
             size = (w >> 22) & 3
@@ -2825,11 +2956,11 @@ class ARM64CPU:
                 return False
             src_esize = esize // 2
             offset = 1 if field == 27 else 0  # pmullt: odd elements
-            a = self._lanes(self.z[rn], src_esize, 128)
-            b = self._lanes(self.z[rm], src_esize, 128)
+            a = self._lanes(self.z[rn], src_esize, vl)
+            b = self._lanes(self.z[rm], src_esize, vl)
             out = [_poly_mul(a[2 * i + offset], b[2 * i + offset])
-                   for i in range(128 // esize)]
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+                   for i in range(vl // esize)]
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         if field in (44, 45, 46) and ((w >> 21) & 1) == 0:
             # BEXT (44) / BDEP (45) / BGRP (46), per element:
@@ -2839,8 +2970,8 @@ class ARM64CPU:
             # rest zero); BGRP groups mask-1 bits low and mask-0
             # bits high, each preserving order.
             esize = 8 << ((w >> 22) & 3)
-            src = self._lanes(self.z[rn], esize, 128)
-            mask = self._lanes(self.z[rm], esize, 128)
+            src = self._lanes(self.z[rn], esize, vl)
+            mask = self._lanes(self.z[rm], esize, vl)
             out = []
             for value, m in zip(src, mask):
                 if field == 45:                # bdep
@@ -2865,10 +2996,12 @@ class ARM64CPU:
                                 hbit += 1
                         result = low | (high << bit)
                 out.append(result)
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         if field in (58, 59) and ((w >> 22) & 3) == 0 \
                 and ((w >> 21) & 1) and ((w >> 16) & 3) in (2, 3):
+            if vl != 128:
+                return False
             # Multi-vector AESE/AESD/AESEMC/AESDIMC.  At VL=128
             # the encoded round-key index is forced to 0, so Zm
             # itself is the round key for every vector in the
@@ -2899,6 +3032,8 @@ class ARM64CPU:
             return True
         if field in (62, 63) and ((w >> 22) & 3) == 0 \
                 and ((w >> 21) & 1):
+            if vl != 128:
+                return False
             # Multi-vector PMULL (62) / PMLAL (63): the two
             # 64-bit halves of Zn and Zm give the pair of 128-bit
             # carryless products in the destination pair.
@@ -2954,6 +3089,8 @@ class ARM64CPU:
         0-3/16-19 (+4/+8/+12); consecutive bases are aligned
         to the group size.
         """
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         if ((w >> 10) & 3) != 0:
             return False
         kind = (w >> 18) & 7
@@ -3118,12 +3255,27 @@ class ARM64CPU:
         unsigned), 01 USDOT.  Mixed-sign .d forms do not exist
         and are rejected.  The ZA operand is nreg single-vector
         groups: group r is ZA byte row
-        ((Wv + off3) mod (16/nreg)) + r*(16/nreg).  FP
+        ((Wv + off3) mod (16/nreg)) + r*(16/nreg).  FP8
+        FMLAL (ZA.h, VGx2, marker 010) and FMLALL (ZA.s, VGx4,
+        marker 000) widening forms also execute in all three
+        operand forms (sz=0, bits4-3=00 in single/multiple;
+        Zn field = Zn+1 in multiple/indexed, Zn+2 for indexed
+        FMLALL; indexed FMLAL tag 100 marker 100/101 with the
+        byte index in marker-bit0:sign-bits:off-bit2, indexed
+        FMLALL tag 000 marker 000 with the index in off
+        bits2-1).  Their ZA offset field is scaled: FMLAL
+        off3 = 4 + vec/2, FMLALL off3 = 2 + vec/4.  Row r,
+        element e accumulates the FP8 product of byte
+        (group*e + r) of the Zn/Zm vectors (group = 2 for .h,
+        4 for .s), i.e. the FMLALB/T and FMLALLBB/BT/TB/TT
+        byte selections distributed over the ZA rows.  FP
         accumulation is fused with a single rounding (see
         _fma_bits / _fma_bits_fmt); FADD is the exact FP add.
         Neighbouring encodings outside this table return False
         and are reported unsupported by the caller.
         """
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         if (w >> 24) & 0xFF != 0xC1:
             return False
         rv = 8 + ((w >> 13) & 3)
@@ -3133,6 +3285,7 @@ class ARM64CPU:
         sign_bits = (w >> 3) & 3
         form = op = None
         esize = index = subtract = None
+        vec_offset = offset
         dot_signs = None               # (zn_unsigned, zm_unsigned)
 
         def dot_decode():
@@ -3172,6 +3325,14 @@ class ARM64CPU:
                     and sign_bits in (1, 3):
                 op = "fdot"                    # FP8, .h / .s
                 esize = 32 if sign_bits == 3 else 16
+            elif marker == 2 and not sz and not sign_bits \
+                    and nreg == 2 and offset & 4:
+                op, esize = "fmlal", 16        # FP8 ZA.h VGx2
+                vec_offset = (offset & 3) * 2
+            elif marker == 0 and not sz and not sign_bits \
+                    and nreg == 4 and (offset & 6) == 2:
+                op, esize = "fmlall", 32       # FP8 ZA.s VGx4
+                vec_offset = (offset & 1) * 4
             else:
                 return False
         elif ((w >> 23) & 1) and ((w >> 21) & 1):
@@ -3191,7 +3352,7 @@ class ARM64CPU:
                         return False
                     nreg, n = 2, ((w >> 6) & 0xF) * 2
                 m = None
-            elif marker in (4, 5, 6):
+            elif marker in (0, 2, 4, 5, 6):
                 form = "multiple"
                 if marker == 4 and ((w >> 3) & 1):
                     op = "bfmla" if sz else "fmla"
@@ -3199,6 +3360,14 @@ class ARM64CPU:
                 elif marker == 4 and not sz and ((w >> 5) & 1):
                     op = "fdot"                # FP8, .h / .s
                     esize = 32 if (w >> 4) & 1 else 16
+                elif marker == 2 and not sz and not sign_bits \
+                        and offset < 4:
+                    op, esize = "fmlal", 16
+                    vec_offset = offset * 2
+                elif marker == 0 and not sz and not sign_bits \
+                        and offset < 2:
+                    op, esize = "fmlall", 32
+                    vec_offset = offset * 4
                 elif marker == 6:
                     esize = 64 if sz else 32
                     if (w >> 4) & 1:
@@ -3223,10 +3392,14 @@ class ARM64CPU:
                     m = ((w >> 18) & 7) * 4
                 else:
                     return False
-                if op == "fdot":
+                if op in ("fdot", "fmlal", "fmlall"):
                     # Zn field bits9-5 holds Zn+1
                     n = ((w >> 5) & 31) - 1
                     if n < 0 or n % nreg:
+                        return False
+                    if op == "fmlal" and nreg != 2:
+                        return False
+                    if op == "fmlall" and nreg != 4:
                         return False
                 elif nreg == 2:
                     if (w >> 5) & 1:
@@ -3266,6 +3439,28 @@ class ARM64CPU:
                 if fdot_n < 0 or fdot_n % nreg:
                     return False
                 n, m = fdot_n, (w >> 16) & 0xF
+            elif tag == 4 and not vgx4 and marker in (4, 5) \
+                    and sign_bits in (2, 3):
+                # FP8 FMLAL ZA.h indexed: byte index =
+                # marker-bit0 : (sign_bits-2) : off-bit2
+                op, esize = "fmlal", 16
+                index = ((marker & 1) << 2) \
+                    | ((sign_bits - 2) << 1) | (offset >> 2)
+                vec_offset = (offset & 3) * 2
+                n = zn_field - 1
+                if n < 0 or n % 2:
+                    return False
+                nreg, m = 2, (w >> 16) & 0xF
+            elif tag == 0 and vgx4 and marker == 0:
+                # FP8 FMLALL ZA.s indexed: byte index in
+                # off bits2-1, Zn field = Zn+2
+                op, esize = "fmlall", 32
+                index = (offset >> 1) & 3
+                vec_offset = (offset & 1) * 4
+                n = zn_field - 2
+                if n < 0 or n % 4:
+                    return False
+                nreg, m = 4, (w >> 16) & 0xF
             elif tag == 0 and ((w >> 12) & 1):
                 op = "bfmla" if flag5 else "fmla"
                 esize = 16
@@ -3294,7 +3489,7 @@ class ARM64CPU:
                     op, subtract = "fmla", (w >> 4) & 1
             else:
                 return False
-            if fdot_n is None:
+            if fdot_n is None and op not in ("fmlal", "fmlall"):
                 m = (w >> 16) & 0xF
                 if (w >> 15) & 1:              # VGx4
                     if (w >> 6) & 1:
@@ -3307,7 +3502,7 @@ class ARM64CPU:
 
         elements = 128 // esize
         vstride = 16 // nreg
-        vec = (self.get_w(rv) + offset) % vstride
+        vec = (self.get_w(rv) + vec_offset) % vstride
         # snapshot the vector sources: ZA rows are written in
         # place, and a source group may wrap modulo 32
         zn_values = [self.z[(n + r) % 32] for r in range(nreg)]
@@ -3375,6 +3570,22 @@ class ARM64CPU:
                         a_bytes[e * group:(e + 1) * group],
                         b_groups[e], self.fpmr)
                     out.append(result)
+            elif op in ("fmlal", "fmlall"):
+                group = esize // 8
+                a_bytes = self._lanes(zn_values[r], 8, 128)
+                if form == "indexed":
+                    b_group = [self._lanes(zm_values[r], 8,
+                                           128)[index]] * elements
+                    b_bytes = None
+                else:
+                    b_bytes = self._lanes(zm_values[r], 8, 128)
+                out = []
+                for e in range(elements):
+                    b_byte = b_group[e] if form == "indexed" \
+                        else b_bytes[group * e + r]
+                    out.append(_fp8_mul_add(
+                        acc[e], esize, a_bytes[group * e + r],
+                        b_byte, self.fpmr))
             elif op == "fadd":
                 out = [_fma_bits(acc[e], a[e], one_bits, esize,
                                  False) for e in range(elements)]
@@ -3405,6 +3616,7 @@ class ARM64CPU:
         return True
 
     def _sve_ldst(self, pc, w):
+        vl = self.eff_vl
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         pg = (w >> 10) & 7
         # scatter shares the 0xE4/0xE5 top byte with contiguous
@@ -3430,7 +3642,7 @@ class ARM64CPU:
             esize = 8 << (dtype >> 2)
             raw = self.mem.read(base, 16)
             out = []
-            for i in range(128 // esize):
+            for i in range(vl // esize):
                 if self._pred_active(pg, esize, i):
                     out.append(int.from_bytes(
                         raw[(i * esize // 8) % 16:
@@ -3438,10 +3650,10 @@ class ARM64CPU:
                         "little"))
                 else:
                     out.append(0)
-            self.z[rd] = self._pack_lanes(out, esize, 128)
+            self.z[rd] = self._pack_lanes(out, esize, vl)
             return True
         if cls == 5:                          # scalar + imm (mul vl)
-            addr = base + _sext((w >> 16) & 0xF, 4) * 16
+            addr = base + _sext((w >> 16) & 0xF, 4) * (vl // 8)
         elif cls == 2:                        # scalar + scalar
             mem_esize = load_table[dtype][0]
             addr = base + (self.get_x(rm)
@@ -3451,7 +3663,7 @@ class ARM64CPU:
             addr = base + (self.get_x(rm)
                            << ((mem_esize // 8).bit_length() - 1))
         elif cls == 7:                        # store scalar + imm
-            addr = base + _sext((w >> 16) & 0xF, 4) * 16
+            addr = base + _sext((w >> 16) & 0xF, 4) * (vl // 8)
         elif cls == 3:                        # store scalar + scalar
             mem_esize = load_table[dtype][0]
             addr = base + (self.get_x(rm)
@@ -3460,14 +3672,14 @@ class ARM64CPU:
             return False
         mem_esize, dest_esize, signed = load_table[dtype]
         if (w >> 30) & 1:                     # store
-            vals = self._lanes(self.z[rd], dest_esize, 128)
+            vals = self._lanes(self.z[rd], dest_esize, vl)
             for i, v in enumerate(vals):
                 if self._pred_active(pg, dest_esize, i):
                     self.mem.write_int(
                         addr + i * (mem_esize // 8), v, mem_esize // 8)
             return True
         out = []
-        for i in range(128 // dest_esize):
+        for i in range(vl // dest_esize):
             if self._pred_active(pg, dest_esize, i):
                 v = self.mem.read_int(addr + i * (mem_esize // 8),
                                       mem_esize // 8)
@@ -3476,33 +3688,44 @@ class ARM64CPU:
                 out.append(v)
             else:
                 out.append(0)
-        self.z[rd] = self._pack_lanes(out, dest_esize, 128)
+        self.z[rd] = self._pack_lanes(out, dest_esize, vl)
         return True
 
     # ---------------- SME ----------------
+    def _za_ensure(self):
+        need = (self.svl // 8) ** 2
+        if len(self.za) < need:
+            self.za = bytearray(self.za) + bytearray(
+                need - len(self.za))
+
     def _za_tile(self, tile, esize):
-        """(rows, cols) element view helpers for ZA at SVL=128.
+        """(rows, cols) element view helpers for ZA (SVL-generic).
         There are esize/8 tiles of each element size (.h 2,
-        .s 4, .d 8), each with 128/esize rows; in the
+        .s 4, .d 8, .q 16), each with SVL/esize rows; in the
         architectural layout tile row slices interleave: ZA
-        byte row (r * num_tiles + t) holds row r of tile t.
+        byte row (r * num_tiles + t) holds row r of tile t,
+        and each byte row is SVL/8 bytes wide.
         Returns list of lists of raw element ints."""
-        n = 128 // esize
+        self._za_ensure()
+        width = self.svl // 8
+        n = self.svl // esize
         rows = []
         for r in range(n):
             byte_row = r * (esize // 8) + tile
-            raw = self.za[byte_row * 16:(byte_row + 1) * 16]
+            raw = self.za[byte_row * width:(byte_row + 1) * width]
             rows.append([int.from_bytes(
                 raw[c * (esize // 8):(c + 1) * (esize // 8)], "little")
                 for c in range(n)])
         return rows
 
     def _za_write_tile(self, tile, esize, rows):
-        n = 128 // esize
+        self._za_ensure()
+        width = self.svl // 8
+        n = self.svl // esize
         for r in range(n):
             byte_row = r * (esize // 8) + tile
             for c in range(n):
-                start = byte_row * 16 + c * (esize // 8)
+                start = byte_row * width + c * (esize // 8)
                 self.za[start:start + esize // 8] = (
                     rows[r][c] & ((1 << esize) - 1)).to_bytes(
                         esize // 8, "little")
@@ -3514,12 +3737,13 @@ class ARM64CPU:
         if (w & 0xFFFF0000) == 0xC0080000:
             mask = w & 0xFF
             if mask == 0xFF:
-                self.za = bytearray(256)
+                self.za = bytearray((self.svl // 8) ** 2)
                 return True
-            # tile mask bits select .d tiles (8) at SVL=128
+            # tile mask bits select .d tiles (8 at any SVL)
             for tile in range(8):
                 if mask & (1 << tile):
-                    rows = [[0] * 2 for _ in range(2)]
+                    n = self.svl // 64
+                    rows = [[0] * n for _ in range(n)]
                     self._za_write_tile(tile, 64, rows)
             return True
         # mova z, pg/m, za<tile>h/v.esize[w12, imm] and reverse:
@@ -3571,13 +3795,13 @@ class ARM64CPU:
             if rd & ~((num_tiles - 1) | flag_bit):
                 return False
             rows = self._za_tile(tile, dest_esize)
-            n = 128 // dest_esize
+            n = self.svl // dest_esize
             if top in (0x80, 0x81):           # FP / BF16 outer product
                 src_esize = dest_esize
                 if form == 5 and top == 0x80:  # FP8 fmopa .h/.s
                     per = dest_esize // 8
-                    a = self._lanes(self.z[rn], 8, 128)
-                    b = self._lanes(self.z[rm], 8, 128)
+                    a = self._lanes(self.z[rn], 8, self.svl)
+                    b = self._lanes(self.z[rm], 8, self.svl)
                     for i in range(n):
                         if not self._pred_active(pn, dest_esize, i):
                             continue
@@ -3592,8 +3816,8 @@ class ARM64CPU:
                     self._za_write_tile(tile, dest_esize, rows)
                     return True
                 if form == 5:                 # fmopa .s, FP16 pairs
-                    a = self._lanes(self.z[rn], 16, 128)
-                    b = self._lanes(self.z[rm], 16, 128)
+                    a = self._lanes(self.z[rn], 16, self.svl)
+                    b = self._lanes(self.z[rm], 16, self.svl)
                     for i in range(n):
                         if not self._pred_active(pn, 32, i):
                             continue
@@ -3651,9 +3875,9 @@ class ARM64CPU:
                 if top == 0x81 and dest_esize == 32:
                     # bfmopa: bf16 pairs
                     a = [_bf_to_f(v) for v in
-                         self._lanes(self.z[rn], 16, 128)]
+                         self._lanes(self.z[rn], 16, self.svl)]
                     b = [_bf_to_f(v) for v in
-                         self._lanes(self.z[rm], 16, 128)]
+                         self._lanes(self.z[rm], 16, self.svl)]
                     for i in range(n):
                         if not self._pred_active(pn, dest_esize, i):
                             continue
@@ -3669,9 +3893,9 @@ class ARM64CPU:
                     self._za_write_tile(tile, dest_esize, rows)
                     return True
                 a = [_bits_to_fp(v, src_esize) for v in
-                     self._lanes(self.z[rn], src_esize, 128)]
+                     self._lanes(self.z[rn], src_esize, self.svl)]
                 b = [_bits_to_fp(v, src_esize) for v in
-                     self._lanes(self.z[rm], src_esize, 128)]
+                     self._lanes(self.z[rm], src_esize, self.svl)]
                 for i in range(n):
                     if not self._pred_active(pn, dest_esize, i):
                         continue
@@ -3688,8 +3912,8 @@ class ARM64CPU:
             # integer outer product: src esize = dest/4 (.b->.s,
             # .h->.d); signedness from top byte / bit21..16 fields
             src_esize = dest_esize // 4
-            a = self._lanes(self.z[rn], src_esize, 128)
-            b = self._lanes(self.z[rm], src_esize, 128)
+            a = self._lanes(self.z[rn], src_esize, self.svl)
+            b = self._lanes(self.z[rm], src_esize, self.svl)
             # verified: smopa a0812000, umopa a1a12000; sumopa/
             # usmopa differ in bits20-16 -- decode conservatively:
             # verified: smopa a0832040, sumopa a0a32040,
@@ -3722,7 +3946,7 @@ class ARM64CPU:
         return False
 
     def _sme_mova(self, pc, w):
-        # Verified encodings (SVL=128), e.g.
+        # Verified encodings (SVL=128 samples), e.g.
         #   mova z4.s, p5/m, za1h.s[w12, 2]  c08214c4
         #   mova za1v.s[w12, 2], p5/m, z4.s  c0809486
         # Fields: bits23-21 = 2/4/6 for h/s/d-q, bits20-16 = 2
@@ -3748,8 +3972,12 @@ class ARM64CPU:
         vertical = (w >> 15) & 1
         rs = 12 + ((w >> 13) & 3)
         pg = (w >> 10) & 7
-        n = 128 // esize
-        imm_bits = n.bit_length() - 1
+        n = self.svl // esize
+        # The descriptor layout is fixed by element size, not
+        # SVL: imm occupies log2(128/esize) bits and the tile
+        # number sits above it; larger SVL only widens the
+        # slice-index range reached via Rs + imm.
+        imm_bits = (128 // esize).bit_length() - 1
         if to_z:
             descriptor = (w >> 5) & 0x1F
             zd = w & 31
@@ -3759,7 +3987,7 @@ class ARM64CPU:
         tile = descriptor >> imm_bits if imm_bits else descriptor
         imm = descriptor & ((1 << imm_bits) - 1) if imm_bits else 0
         slice_index = self.get_w(rs) + imm
-        if esize < 128 and tile >= esize // 8:
+        if tile >= esize // 8:
             return False
         rows = self._za_tile(tile, esize)
         if to_z:
@@ -3767,12 +3995,12 @@ class ARM64CPU:
                 vals = [rows[r][slice_index % n] for r in range(n)]
             else:
                 vals = list(rows[slice_index % n])
-            old = self._lanes(self.z[zd], esize, 128)
+            old = self._lanes(self.z[zd], esize, self.svl)
             out = [vals[i] if self._pred_active(pg, esize, i)
                    else old[i] for i in range(n)]
-            self.z[zd] = self._pack_lanes(out, esize, 128)
+            self.z[zd] = self._pack_lanes(out, esize, self.svl)
             return True
-        vals = self._lanes(self.z[zd], esize, 128)
+        vals = self._lanes(self.z[zd], esize, self.svl)
         for i in range(n):
             if not self._pred_active(pg, esize, i):
                 continue
@@ -4122,6 +4350,8 @@ class ARM64CPU:
         (z0-z7), index bits20-19 (.s, 4-byte group) or
         bits20-19:bit11 (.h, 2-byte group).  Zd is the
         accumulator.  Returns False for other encodings."""
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         rd, rn = w & 31, (w >> 5) & 31
         if ((w >> 23) & 1) or not ((w >> 21) & 1):
             return False
@@ -4308,6 +4538,8 @@ class ARM64CPU:
         converts, FCVTN .h interleaved narrowing convert and
         predicated FSCALE .h/.s/.d, at VL=128.  Returns False
         for other encodings."""
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         top = (w >> 24) & 0xFF
         if top == 0x64:
@@ -4447,6 +4679,8 @@ class ARM64CPU:
         with a single exponent vector.  Sources are snapshotted
         before destination writes (groups may overlap).
         Returns False for other encodings."""
+        if self.eff_vl != 128:
+            return False       # 128-bit-only subset (see docstring)
         rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
         # Widening: destination pair base in bits4-1, bit0 =
         # CVTL (deinterleaved); bit23 = F2, bit22 = BF.
@@ -4920,13 +5154,13 @@ class ARM64CPU:
 
     def _fp_compare(self, a, b):
         if math.isnan(a) or math.isnan(b):
-            self.n, self.z, self.c, self.v = 0, 0, 1, 1
+            self.n, self.zflag, self.c, self.v = 0, 0, 1, 1
         elif a == b:
-            self.n, self.z, self.c, self.v = 0, 1, 1, 0
+            self.n, self.zflag, self.c, self.v = 0, 1, 1, 0
         elif a < b:
-            self.n, self.z, self.c, self.v = 1, 0, 0, 0
+            self.n, self.zflag, self.c, self.v = 1, 0, 0, 0
         else:
-            self.n, self.z, self.c, self.v = 0, 0, 1, 0
+            self.n, self.zflag, self.c, self.v = 0, 0, 1, 0
 
     # ======================================================================
     def _neon(self, pc, w):

@@ -327,6 +327,45 @@ def build_exception_sample(out_dir):
     return os.path.join(out_dir, "exception_sample.aex")
 
 
+def build_legacy_sample(out_dir):
+    """Build legacy_sample_plugin.c (legacy RENDER 8/16/32, Premiere
+    BGRA, button USER_CHANGED_PARAM, custom-UI swatch, time-varying
+    gain) into legacy_sample.aex.  Returns path or None when
+    clang/ld.lld unavailable (not-run)."""
+    clang = shutil.which("clang")
+    lld = shutil.which("ld.lld")
+    if not clang or not lld:
+        print("build_legacy_sample: clang/ld.lld unavailable "
+              f"(clang={clang}, ld.lld={lld}) -- not-run")
+        return None
+    os.makedirs(os.path.join(out_dir, "shim"), exist_ok=True)
+    for name, body in SHIM.items():
+        with open(os.path.join(out_dir, "shim", name), "w") as f:
+            f.write(body)
+    for name, body in (("ucrt_stubs.c", UCRT_STUBS),
+                       ("kernel_stubs.c", KERNEL_STUBS)):
+        with open(os.path.join(out_dir, name), "w") as f:
+            f.write(body)
+    cc = [clang, "--target=x86_64-pc-windows-msvc", "-O2",
+          "-fno-stack-protector"]
+    link = [lld, "-flavor", "link", "/dll", "/nodefaultlib",
+            "/entry:DllMain"]
+    _run(cc + ["-c", "ucrt_stubs.c", "-o", "ucrt_stubs.obj"], out_dir)
+    _run(cc + ["-c", "kernel_stubs.c", "-o", "kernel_stubs.obj"],
+         out_dir)
+    _run(link + ["/out:ucrtbase.dll", "/implib:ucrtbase.lib",
+                 "ucrt_stubs.obj"], out_dir)
+    _run(link + ["/out:KERNEL32.dll", "/implib:KERNEL32.lib",
+                 "kernel_stubs.obj"], out_dir)
+    _run(cc + ["-nostdinc", "-Ishim", "-DAE_SAMPLE_PE_DLL", f"-I{HERE}",
+               "-c", os.path.join(HERE, "legacy_sample_plugin.c"),
+               "-o", "legacy_sample.obj"], out_dir)
+    _run(link + ["/export:EffectMain", "/out:legacy_sample.aex",
+                 "legacy_sample.obj", "ucrtbase.lib", "KERNEL32.lib"],
+         out_dir)
+    return os.path.join(out_dir, "legacy_sample.aex")
+
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         HERE, "sample_pe")

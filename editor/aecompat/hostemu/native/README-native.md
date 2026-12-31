@@ -230,9 +230,10 @@ AcquireSuite 실패→게스트 C++ 예외. (3) TLS 템플릿 셋업 누락으�
   BITALG·VP2INTERSECT·SHA512·SM3·SM4는 Python+C++ 양쪽 구현
   완료(2026-12-30, CPUID 광고 포함; 골든 342케이스 비트 일치,
   `test_x86_vp2_sha512_sm.py`). AMX(타일 상태 블록)·AVX10 광고
-  (수렴 ISA 계약이 실구현보다 넓음; SM4 EVEX형은 실행)·CET 광고
-  (섀도 스택/IBT 없음)는 미지원 유지, 사유는 README-hostemu
-  해당 절 참조.
+  (수렴 ISA 계약이 실구현보다 넓음; SM4 EVEX형·AVX10.2
+  VMINMAX 계열은 실행)·CET 광고(강제 코어는 슬라이스 C에서
+  opt-in 구현, OS 계약 부재로 미광고)는 미지원 유지, 사유는
+  README-hostemu 슬라이스 C 절 참조. 골든 365케이스.
   GPU는 에뮬레이션 OpenCL 디바이스까지 구현(기본 CPU 폴백,
   opt-in OPENCL; 자체 샘플 PE CPU/GPU·Python 4경로 비트 동일,
   `test_gpu_native.py` 5개 + `gpu-selftest` 11개). 실제 GPU

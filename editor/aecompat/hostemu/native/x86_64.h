@@ -86,6 +86,15 @@ class X86 {
     int tile_colsb[8] = {};
     uint8_t tmm[8][1024] = {};
     uint64_t xfd = 0, xfd_err = 0;
+    // CET state (slice C, mirror of x86_min.py): IA32_U_CET /
+    // IA32_S_CET MSR models, shadow-stack pointer, IA32_PL0..3_SSP.
+    // All zero (disabled) by default; enforcement (call pushes /
+    // ret checks / IBT) starts only when the enable bits are set
+    // by the host (acting as OS) or guest WRMSR.  CET-SS/CET-IBT
+    // stay unadvertised in CPUID: no CET XSAVE components, no
+    // shadow-stack page type, no OS transition contract.
+    uint64_t cet_u = 0, cet_s = 0, ssp = 0;
+    uint64_t pl_ssp[4] = {};
     void sync_zmm_in();   // zmm[i].low256 = ymm[i]   (i < 16)
     void sync_zmm_out();  // ymm[i] = zmm[i].low256   (i < 16)
     std::vector<double> st;           // x87 stack, st[0] is top (as Python)
@@ -153,6 +162,13 @@ class X86 {
     void set_reg(int idx, uint64_t val, int size, bool rex);
     void push(uint64_t val, int size = 8);
     uint64_t pop(int size = 8);
+    // CET helpers (mirror of Python _cet_*): no-ops while the
+    // IA32_U_CET enable bits are clear.
+    bool cet_shstk_en() const { return cet_u & 1; }
+    bool cet_ibt_en() const { return cet_u & 4; }
+    void cet_call_push(uint64_t ret_addr, uint64_t start);
+    void cet_ret_check(uint64_t target, uint64_t start);
+    void cet_ibt_check(uint64_t target, uint64_t start);
     uint64_t set_szpf(uint64_t result, int bits);
     uint64_t set_flags(uint64_t result, int bits, bool cf_, bool of_);
     uint64_t alu(int op, uint64_t a, uint64_t b, int bits);  // _ALU order
